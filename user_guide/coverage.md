@@ -23,6 +23,8 @@ rustest tests/ --cov                         # measure the whole rootdir
 rustest --cov=src --cov=plugins tests/       # two source trees
 rustest --cov=src --cov-report=xml tests/    # Cobertura XML at coverage.xml
 rustest --cov=src --cov-report=xml:build/cov.xml --cov-report=term tests/
+rustest --cov=src --cov-report=html --cov-fail-under=90 tests/   # HTML in htmlcov/, fail below 90%
+rustest --cov=src --no-cov tests/            # coverage off, whatever else says otherwise
 ```
 
 `--cov` takes a **path to a directory**. With no value it measures the rootdir, meaning the
@@ -43,41 +45,67 @@ coverage html          # or: coverage report, coverage json, coverage lcov, cove
 ```
 
 Your project's `[report]` settings (`[tool.coverage.report]` in `pyproject.toml`, or the
-`[report]` section of `.coveragerc`) apply to the terminal and XML output, because those
-reports *are* coverage.py's: `exclude_lines`, `exclude_also`, `omit`, `include`, `precision`,
-`skip_covered`, `sort`. `fail_under` is **read but not acted on**: rustest's exit code belongs
-to the tests, so a coverage shortfall does not change it. Run `coverage report` after the run
-if you want `fail_under` enforced.
+`[report]` section of `.coveragerc`) apply to every report, because those reports *are*
+coverage.py's: `exclude_lines`, `exclude_also`, `omit`, `include`, `precision`,
+`skip_covered`, `sort`, `fail_under`.
+
+## Reports
+
+`--cov-report` takes pytest-cov's types, repeatable; for each type the last one given wins:
+
+| `--cov-report=` | Writes |
+| --- | --- |
+| `term` | the terminal table; the default when `--cov` is given |
+| `term-missing` | the table with a `Missing` column |
+| `term:skip-covered`, `term-missing:skip-covered` | the same, without the fully covered files |
+| `html[:DIR]` | an HTML report, default `htmlcov` |
+| `xml[:PATH]` | Cobertura, default `coverage.xml` |
+| `json[:PATH]` | default `coverage.json` |
+| `lcov[:PATH]` | default `coverage.lcov` |
+| `annotate[:DIR]` | annotated source files |
+| `markdown[:PATH]`, `markdown-append[:PATH]` | a Markdown table, written or appended |
+| *(empty)*: `--cov-report=` | no report at all; the data file is still written |
+
+Each file report prints pytest-cov's line afterwards (`Coverage HTML written to dir htmlcov`).
+
+## Failing under a threshold
+
+`--cov-fail-under MIN` (or `fail_under` in the `[report]` section) fails the run when the
+total is below `MIN`. A run that was otherwise green, exit 0 or 5, exits **1**, with
+pytest-cov's messages: `ERROR: Coverage failure: total of ... is less than fail-under=...`
+and a `FAIL Required test coverage of N%` line. A run that already failed keeps its own code.
+
+## Switching it off
+
+`--no-cov` turns coverage off whatever else says otherwise, so a project whose `addopts`
+carries `--cov` can still run one quick pass without it. `--cov-report`,
+`--cov-fail-under` and `--cov-branch` without `--cov` do nothing, as under pytest-cov.
 
 ## What is supported
 
 | | |
 | --- | --- |
 | `--cov[=DIR]` | Yes, repeatable; no value means the rootdir |
-| `--cov-report=term` | Yes, and the default when `--cov` is given |
-| `--cov-report=xml[:PATH]` | Yes, Cobertura, default `coverage.xml` |
-| `--cov-report=html`, `json`, `lcov`, `annotate`, `term-missing` | No. Run the `coverage` CLI on the `.coverage` file rustest wrote |
-| `--cov-branch` | No, **refused loudly**. See below |
-| `branch = True` in `.coveragerc` / `[tool.coverage.run]` | No, refused the same way, before the run. See below |
-| `--cov-append`, `--cov-config`, `--cov-context`, `--cov-fail-under`, `--no-cov` | Not implemented |
+| `--cov-report` | Yes, every pytest-cov type; see [Reports](#reports) |
+| `--cov-fail-under`, `--no-cov` | Yes |
+| `--cov-branch`, `branch = True` in `.coveragerc` / `[tool.coverage.run]` | Handed to pytest. See below |
+| `--cov` with `--collect-only` | Handed to pytest |
+| `--cov-append`, `--cov-config`, `--cov-context` | Not implemented |
 
-## Branch coverage is deferred, not approximated
+## Branch coverage goes to pytest
 
-`--cov-branch` exits 4 rather than measuring lines and calling it branches. Reporting line
-coverage against a threshold a user set for *branches* overstates it, and a coverage tool that
-reports a number higher than the truth is worse than one that refuses.
-
-**`branch = True` in your coverage configuration is refused the same way**, and that is the
-case worth knowing about, because it is invisible on the command line. On a suite whose honest
-branch coverage is 75%, the silently degraded line report reads 81%, with no Branch or BrPart
-columns to hint that the setting was ignored. rustest exits 4 before running anything instead:
+rustest measures lines only, and reporting a line percentage against a threshold a user set
+for *branches* would overstate it. So a session that asks for branches, with `--cov-branch`
+or with `branch = True` in your coverage configuration, is **handed to pytest**, where
+pytest-cov measures them, and runs at pytest's speed. With `--no-pytest-fallback` it is
+refused instead, exit 4:
 
 ```
 ERROR: branch = True in the coverage configuration asks for branch coverage, which rustest
 does not implement: it measures line coverage only. ...
 ```
 
-If you need branch data today:
+To keep rustest's speed and still get branch data:
 
 ```bash
 coverage run --branch --source=src -m rustest tests/

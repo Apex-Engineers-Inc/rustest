@@ -5,7 +5,10 @@
 `rustest tests/` runs your existing pytest suite. `import pytest` inside a test module
 resolves to rustest's own implementation, always. There is no flag to turn it on, because
 there is no configuration in which it is off. The boundary is pytest's plugin and hook
-system, which rustest does not support; see [plugins](pytest-plugins.md).
+system: rustest runs the conftest hooks most suites define itself, and a session that needs
+the rest, or a plugin rustest does not run, is
+[handed to pytest whole](#when-rustest-hands-a-session-to-pytest); see also
+[plugins](pytest-plugins.md).
 
 ```bash
 # no installation needed
@@ -57,8 +60,10 @@ the same territory: what works, what does not yet, and what the gap costs you.
 ### Built-in fixtures
 
 The engine provides **`tmp_path`, `tmp_path_factory`, `tmpdir`, `tmpdir_factory`,
-`monkeypatch`, `capsys`, `capfd`, `caplog`, `cache`, `mocker`, `pytestconfig`, `recwarn`**
-and `request`.
+`monkeypatch`, `capsys`, `capfd`, `caplog`, `cache`, `mocker`, `pytestconfig`, `recwarn`,
+`record_property`, `doctest_namespace`** and `request`. The fixture objects are the classes
+rustest exports, so `type(request) is rustest.FixtureRequest` and
+`isinstance(cache, rustest.Cache)` hold.
 
 `capfd` captures at the **file-descriptor** level, as pytest's does, so a `subprocess`, a C
 extension or a bare `os.write(1, ...)` is captured and not just a `print()`. As under
@@ -78,9 +83,10 @@ error that names it rather than pytest's generic `fixture 'x' not found`. "Not f
 send you hunting for a missing `@fixture` that was never yours to write:
 
 ```text
-FixtureLookupError: fixture 'pytester' is not supported by the rustest worker yet
+FixtureLookupError: fixture 'capsysbinary' is not supported by the rustest worker yet
 (supported builtins: tmp_path_factory, tmp_path, tmpdir_factory, tmpdir, monkeypatch,
-capsys, capfd, caplog, cache, mocker, pytestconfig, recwarn, record_property)
+capsys, capfd, caplog, cache, mocker, pytestconfig, recwarn, record_property,
+doctest_namespace)
 ```
 
 The full not-yet list: `capfdbinary`, `capsysbinary`, `capteesys`,
@@ -88,7 +94,10 @@ The full not-yet list: `capfdbinary`, `capsysbinary`, `capteesys`,
 already exists. The `*binary` capture pair and `capteesys` need a bytes-flavoured capture
 class, and `capteesys` a tee besides; `record_testsuite_property` and
 `record_xml_attribute` write JUnit XML and there is no XML report (`record_property` only
-appends to the test's `user_properties`, which rustest has); `pytester` and `testdir` are pytest's own in-process harness.
+appends to the test's `user_properties`, which rustest has); `pytester` and `testdir` are
+pytest's own in-process harness, so a test file that uses `pytester` runs under pytest (see
+[Test files that use `pytester`](#test-files-that-use-pytester)). `doctest_namespace` is an
+empty session dict, as in pytest: rustest runs no doctests.
 
 ### The `request` object
 
@@ -128,34 +137,23 @@ naming the attribute is a worse morning and a better outcome.
 
 `request.config` exists but is a **subset**, and it is loud past its edge. It answers
 `rootpath`, `rootdir`, `inipath` (always `None`, because the worker is not told which
-config file was found), `invocation_params.dir`, `cache`, `getini` and `getoption`.
-`pytestconfig` and `node.config` return the same object.
+config file was found), `invocation_params.dir`, `cache`, `option`, `workerinput` (in a
+pool of two or more), `getini` and `getoption`. `pytestconfig` and `node.config` return the
+same object.
 
-`getini` answers for the six values the run carries to the worker: `python_files`,
+`getini` answers for the ini keys a conftest's `pytest_addoption` declared with
+`parser.addini`, and for the six values the run carries to the worker: `python_files`,
 `python_classes`, `python_functions`, `asyncio_mode`, `asyncio_default_fixture_loop_scope`
 and `asyncio_default_test_loop_scope`. Any other name raises, and the two refusals are
 worded apart. A real pytest ini this engine does not carry says so; an unrecognised name
 gets pytest's `unknown configuration value`.
 
-`getoption(name, default)` returns the default. Without one it raises `no option named
-'x'`, because no command-line option travels to the worker and a fabricated answer would
-let a suite report on a mode it never ran in. If you have
-`request.config.getoption("--db-url")` in a conftest, read the environment instead for now:
-
-```python
-import os
-
-import pytest
-
-
-def connect(url):
-    return {"url": url}
-
-
-@pytest.fixture
-def database():
-    return connect(os.environ.get("DB_URL", "sqlite:///:memory:"))
-```
+`getoption` answers for the options a conftest's `pytest_addoption` declared, with the value
+the command line gave (`rustest --db-url x tests/` and `request.config.getoption("--db-url")`
+work as under pytest). For any other name, rustest's and pytest's own flags included, it
+returns the default you pass, and without one raises `no option named 'x'`: those flags do
+not travel to the worker, and a fabricated answer would let a suite report on a mode it never
+ran in.
 
 ### Configuration files
 
@@ -188,7 +186,14 @@ ones rustest's hook runtime models: `pytest_addoption`, `pytest_configure`,
 `pytest_sessionstart` and `pytest_collection_modifyitems` (including `trylast`/`tryfirst`
 ordering around `-k` and `-m`, `item.add_marker`, reordering, and
 `config.hook.pytest_deselected`). `config.getoption`, `config.getini`, `config.option` and
-attributes a `pytest_configure` sets on `config` answer from what those hooks declared.
+attributes a `pytest_configure` sets on `config` answer from what those hooks declared, and
+`config.inicfg` and `config.stash` are there too.
+
+`pytest_generate_tests` runs natively as well, in a conftest, in a test module and on a test
+class, with a `metafunc` that answers `fixturenames`, `function`, `cls`, `module`, `config`,
+`definition` and `parametrize`; the ids come out in pytest's order.
+`metafunc.parametrize(scope=...)` with a scope wider than the function hands the session to
+pytest.
 
 The per-test hooks run natively as well, in every worker as each pytest-xdist worker runs
 them: `pytest_runtest_setup`, `pytest_runtest_call`, `pytest_runtest_teardown`,
@@ -244,7 +249,7 @@ the session's end does not model, and -- because rustest's collection does not e
 -- `--collect-only` or a run with nothing to collect (or a `-k` usage error) where a
 session-end hook exists, hand the session to pytest, like any other gap.
 
-Everything else (`pytest_generate_tests`, `pytest_runtest_protocol`, a
+Everything else (`pytest_runtest_protocol`, `pytest_collect_file`, a
 `pytest_runtest_teardown` that reads `nextitem` or runs `trylast`, ...), and any use of
 `config`, `item`, `report` or
 `session` that the runtime does not provide, is handed to pytest whole, see
@@ -284,14 +289,14 @@ turns it off.
 
 | What rustest finds | Why |
 |---|---|
-| A `conftest.py`, or a module a `pytest_plugins` assignment names, defines a `pytest_*` hook that is neither one rustest runs natively (see [the hook system](#not-supported)) nor one of the three terminal-text hooks below: `pytest_generate_tests`, `pytest_runtest_protocol` and the rest | They change what runs, how it is reported, or the exit status |
-| A native hook uses something the hook runtime does not provide (for example `config.pluginmanager.getplugin`, reading a parametrized item's markers, or `report.sections`) | The runtime cannot answer it the way pytest would, so the session goes to pytest rather than guess. Found while a test runs, the results so far are discarded |
+| A `conftest.py`, or a module a `pytest_plugins` assignment names, defines a `pytest_*` hook that is neither one rustest runs natively (see [the hook system](#not-supported)) nor one of the three terminal-text hooks below: `pytest_runtest_protocol`, `pytest_collect_file` and the rest | They change what runs, how it is reported, or the exit status |
+| A native hook uses something the hook runtime does not provide (for example `config.pluginmanager.getplugin`, `report.sections`, or `metafunc.parametrize(scope="module")`) | The runtime cannot answer it the way pytest would, so the session goes to pytest rather than guess. Found while a test runs, the results so far are discarded |
 | A conftest, or a module it names, raises when rustest's worker imports it (`rustest could not import tests/conftest.py: ...`) | Conftests that import `_pytest` internals rustest does not provide are exactly the hook-writing ones |
 | `-p NAME` (not `-p no:NAME`) | Loads a pytest plugin |
-| A pytest plugin is installed and auto-loads (`pytest11`) that rustest does not run. Allowed, because running without them changes no outcome: pytest-xdist, pytest-cov, pytest-asyncio, pytest-mock, pytest-icdiff, pytest-rich, pytest-codeblocks; and hypothesis 6.140 to 6.170 and later releases whose plugin is unchanged, which rustest emulates (the function-scoped-fixture health check, the usage errors, the `hypothesis` mark, the fixture ban and the initialization-window warning; its `--hypothesis-*` options, a side-effect warning while conftests import, and an unpruned `.hypothesis` directory go to pytest) | The plugin may change outcomes. `-p no:NAME` or `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` opts out, as for pytest |
+| A pytest plugin is installed and auto-loads (`pytest11`) that rustest does not run. Allowed, because running without them changes no outcome: pytest-xdist, pytest-cov, pytest-asyncio, pytest-mock, pytest-icdiff, pytest-rich, pytest-codeblocks, and pytest-sugar and pytest-instafail, which only change terminal output; pytest-env, whose `env` ini lines or `[tool.pytest_env]` table rustest applies itself before any worker starts; the plugins that [only act when used](#plugins-that-only-act-when-used), until a test uses one; and hypothesis 6.140 to 6.170 and later releases whose plugin is unchanged, which rustest emulates (the function-scoped-fixture health check, the usage errors, the `hypothesis` mark, the fixture ban and the initialization-window warning; its `--hypothesis-*` options, a side-effect warning while conftests import, and an unpruned `.hypothesis` directory go to pytest) | The plugin may change outcomes. `-p no:NAME` or `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` opts out, as for pytest |
 | `-o KEY=VALUE` arriving through `addopts` or `PYTEST_ADDOPTS` (rustest reads only the command line's `-o`) | pytest applies it |
-| An argument neither rustest nor an initial conftest's `pytest_addoption` declares: `--doctest-modules`, `--timeout=5`, `-n auto`, a typo. Abbreviations count: `--report=html` is not `--report-json`. A conftest's own option (`--runslow tests/`, `--db-url x`, `--pair 1 2`) runs natively, parsed by its declaration as pytest's second pass parses it; it goes to pytest when the declaration takes the words after it differently from how rustest's command line split them (an existing path taken as a value, a `nargs="+"` swallowing a path), when only a later conftest declares it, or when it does not parse | pytest may know it. A typo gets pytest's own usage error, exit 4 |
-| `-o KEY=VALUE` for any key other than `addopts` | pytest accepts any ini key |
+| An argument neither rustest nor an initial conftest's `pytest_addoption` declares: `--doctest-modules`, `--timeout=5`, `--runxfail`, `-W error`, `-n auto`, a typo. Abbreviations count, as pytest's parser does not expand them either: `--report=html` is not `--report-json`, and `--work 4` is not `--workers 4`. A conftest's own option (`--runslow tests/`, `--db-url x`, `--pair 1 2`) runs natively, parsed by its declaration as pytest's second pass parses it; it goes to pytest when the declaration takes the words after it differently from how rustest's command line split them (an existing path taken as a value, a `nargs="+"` swallowing a path), when only a later conftest declares it, or when it does not parse | pytest may know it. A typo gets pytest's own usage error, exit 4 |
+| `-o KEY=VALUE` for any key other than `addopts` and `cache_dir` | pytest accepts any ini key |
 | `PYTEST_PLUGINS` is set, or `PYTEST_ADDOPTS` contains something rustest does not understand | pytest applies them; rustest does not |
 
 Hooks that do **not** hand the session over, because they only change terminal text:
@@ -325,7 +330,10 @@ relocates its pytest cache will find `.rustest_cache` created in the rootdir ins
   as written, with pytest's own semantics. `--pattern`, `--marks`, `--no-capture` and
   `--color always|never` are respelled `-k`, `-m`, `-s` and `--color yes|no`.
 - `-n` and `--workers` become `-n`, and work only if pytest-xdist is installed; otherwise they
-  are dropped, the notice says so, and the run is serial.
+  are dropped, the notice says so, and the run is serial. `-n 1` runs plain pytest rather than
+  pytest-xdist with one worker, which starts slower for the same result.
+- `--deselect`, `--ignore` and `--ignore-glob`, which rustest also runs natively, go to pytest
+  as written.
 - `--cov` goes through, so pytest-cov is needed.
 - **A `.md` argument is refused** (exit 4): pytest cannot run rustest's documentation code
   blocks, and pytest-codeblocks numbers and skips them differently.
@@ -371,8 +379,15 @@ a second of pool start and imports). A test module's import-time code runs twice
 rustest's workers and once in pytest. When pytest-xdist is installed and nothing chose a
 worker count (no `-n`, `--dist` or `--tx` on the command line, in `addopts` or
 `PYTEST_ADDOPTS`, no `--pdb`, xdist not blocked), pytest is given rustest's own `-n`, so a
-handed-off suite keeps the parallelism rustest would have used. The speed figures on this
-site were measured with `--no-pytest-fallback`.
+handed-off suite keeps the parallelism rustest would have used, with `PYTHONHASHSEED` pinned
+(when you have not set it) so every xdist worker collects the same parametrize ids. The speed
+figures on this site were measured with `--no-pytest-fallback`.
+
+When rustest found the reason only after it had started (collecting, or running part of the
+session), it remembers that reason in the cache directory, and the next identical invocation
+goes straight to pytest without collecting first. "Identical" means the same arguments, the
+same rustest and Python versions, and every `.py` and config file under the rootdir
+unchanged; edit any of them and rustest finds out again.
 
 ### Plugins that only act when used
 
@@ -381,20 +396,37 @@ itself while nothing does:
 
 | Plugin | Used when a selected test has | Switched on for the whole session by |
 |---|---|---|
-| anyio | the `anyio` mark, or `anyio_backend` / `free_*_port*` fixtures | `anyio_mode = auto`, `--anyio-mode` |
-| pytest-timeout | the `timeout` mark | the `timeout` or `session_timeout` ini key, `PYTEST_TIMEOUT`, its flags |
+| anyio | the `free_*_port*` fixtures | `anyio_mode = auto`, `--anyio-mode` |
+| pytest-timeout | — | the `session_timeout` or `timeout_func_only` ini key, its flags (`--timeout`) |
 | syrupy | the `snapshot` fixture, the `syrupy_snapshot` mark | its `--snapshot-*` flags |
 | pytest-textual-snapshot | the `snap_compare` fixture | `--snapshot-report` |
 | platformdirs, hydra, Faker | their fixtures (`platformdirs_isolated`, `hydra_*`, `faker`) | — |
 | typeguard | — | any `typeguard-*` ini key, its flags |
+| pytest-rerunfailures | the `flaky` mark | the `reruns`, `only_rerun` or `rerun_except` ini key, its flags |
+| pytest-benchmark | the `benchmark` mark or fixture | its flags (tuning flags such as `--benchmark-sort` are dropped) |
+| pytest-repeat | the `repeat` mark | `--count` |
+| pytest-order | the `order` mark | its flags |
+| pytest-socket | the `disable_socket`, `enable_socket` and `allow_hosts` marks, the `socket_disabled` / `socket_enabled` fixtures | its flags |
+| time-machine | the `time_machine` mark or fixture | — |
+| pytest-run-parallel | the `parallel_threads`, `force_parallel_threads` and `iterations` marks, its fixtures | its flags |
 
 "Uses a fixture" means the name is in the test's fixture closure and nothing else defines it,
-or a definition that requests it in turn (`def faker(faker)`); `anyio_backend` counts however
-it is defined, because anyio acts on the name. A `request.getfixturevalue("faker")` with a
-literal name counts too; a computed name fails at run time with a message naming the plugin.
-anyio changes node ids at collection, so a test that uses it hands the session to pytest even
-when `-k`, `-m` or a node id would deselect it; the others count only once selected. A mark of
-one of these plugins added by a `pytest_collection_modifyitems` hook hands the session off.
+or a definition that requests it in turn (`def faker(faker)`). A
+`request.getfixturevalue("faker")` with a literal name counts too; a computed name fails at
+run time with a message naming the plugin. A test counts only once selected. A mark of one of
+these plugins added by a `pytest_collection_modifyitems` hook hands the session off.
+
+Two of them are partly run by rustest itself:
+
+- **anyio.** An `async def` test marked `anyio` runs natively: it gets the `anyio_backend`
+  fixture as under pytest (ids such as `test_x[asyncio]` and `test_x[trio]`), and the test
+  and its async fixtures run on anyio's own test runner for that backend, trio included.
+  `anyio_mode = auto` and the `free_tcp_port` family of fixtures still hand off.
+- **pytest-timeout.** The `timeout` mark, the `timeout` and `timeout_method` ini keys and
+  `PYTEST_TIMEOUT` bound a test as the plugin does: where `SIGALRM` exists the test fails
+  with the plugin's message; with `method="thread"`, or on Windows, the worker process ends
+  and the run reports it. Without pytest-timeout installed the mark bounds nothing, as under
+  pytest.
 
 ### Test files that use `pytester`
 
@@ -463,12 +495,14 @@ Under `-n`, a test file's tests can run in more than one worker, as they can und
 -n`. The grouping differs: rustest cuts them into contiguous slices, in collection order,
 fixed before any test runs, and each slice runs on its own worker as its own module
 instance, so a module- or class-scoped fixture sets up once per slice. rustest splits a file
-only when the previous run's recorded call times say that file alone costs more than its
-share of the pool (`total / workers`), and then into at most one slice per worker, each
-carrying at least half a second of recorded tests, cut at a class boundary where one is
-close. Whole files remain the rule without `-n` (pytest-xdist installed or not), with no
-recorded call times, when node ids, `--lf` or `--ff` narrow the run, on a `--watch` rerun,
-and for a file whose name another test file shares. `--llm` prints one `split` line per
+when the previous run's recorded call times say that file alone costs more than its share of
+the pool (`total / workers`), and then into at most one slice per worker, each carrying at
+least half a second of recorded tests, cut at a class boundary where one is close. A first
+run has no record (nor does a CI job without a cached `.rustest_cache`), so there a file that
+is more than one worker's share of the suite by size is split evenly by test count instead.
+Whole files remain the rule without `-n` (pytest-xdist installed or not), when node ids,
+`--lf` or `--ff` narrow the run, on a `--watch` rerun, and for a file whose name another test
+file shares. `--llm` prints one `split` line per
 split file, and `RUSTEST_SCHEDULE_TRACE=1` prints the same on stderr. A test that only
 passes after another test in the same file has run in the same process can fail when its
 slice moves, as it can under `pytest -n`.
@@ -479,7 +513,8 @@ These can still make rustest and pytest disagree without a notice, because ruste
 yet look for them:
 
 - **Ini keys rustest does not honour that belong to no plugin rustest knows of**: rustest
-  reads the keys of the plugins it allows (`timeout`, `anyio_mode`, `typeguard-*`); a key of a
+  reads the keys of the plugins it allows (`timeout`, `anyio_mode`, `reruns`, `env`,
+  `typeguard-*`); a key of a
   plugin it does not know is only seen through that plugin's entry point, which hands off.
 - **A `conftest.py` in a directory with no test files**: rustest only follows the conftests above
   directories that hold tests, so its session-wide hooks are not seen. (pytest registers it
@@ -493,16 +528,16 @@ in the corpus, so none of them can regress unnoticed or be quietly forgotten.
 | gap | what happens | cost |
 | --- | --- | --- |
 | **Selecting a class that contains no tests** | `rustest test_m.py::TestEmpty` exits 4 (`ERROR: not found`), where pytest exits 5 (no tests collected). | Loud, and never runs the wrong tests; only the exit code differs. |
-| **`pytest.exit(returncode=N)`** | `pytest.exit()` itself stops the session and exits 2, pytest's answer. The `returncode=` payload is not honoured (the worker exit code is the whole channel), and an `exit()` at *import* time surfaces as exit 3 rather than 2. | A custom exit code is lost. Corpus case `marks/pytest-exit`. |
+| **`pytest.exit()` at import time** | A `pytest.exit()` while a test module imports ends the run at exit 3 rather than pytest's 2. Called from a test, a fixture or a hook it matches pytest, `returncode=N` included. | Only the exit code differs. Corpus case `marks/pytest-exit`. |
 | **Session fixtures across workers** | A `session`-scoped fixture is built once per **worker** process, and a worker is handed a subset of the files. At `-n 1` that is pytest's behaviour exactly; across a pool it is pytest-xdist's. | Cross-file shared state works within a worker, not across the pool. Corpus case `fixtures/session-scope`. |
 | **No item reordering** | pytest groups tests that share a higher-scoped parametrized fixture; rustest keeps source order. | A module-scoped `params=["a", "b"]` fixture costs 2 setups under pytest and 4 here. Corpus case `fixtures/module-param-reorder`. |
 | **`package` scope** | Cached for the worker's lifetime; not torn down at the package boundary. | Late teardown. |
-| **Async concurrency** | Async tests in the same loop scope run sequentially, as they do under pytest-asyncio, which drives each coroutine through a non-re-entrant `asyncio.Runner.run`. | No wall-clock overlap, and none under pytest either. Listed so it is not mistaken for a divergence; `loop_scope` itself is implemented. |
-| **`PYTEST_ADDOPTS`** | The `addopts` **ini** is applied; the environment variable is not. | Options exported into the environment are ignored. Set them in the ini or on the command line. |
+| **Async concurrency** | Async tests in the same loop scope run sequentially, as they do under pytest-asyncio, which drives each coroutine through a non-re-entrant `asyncio.Runner.run`. | No wall-clock overlap, and none under pytest either. Listed so it is not mistaken for a divergence; `loop_scope` itself is implemented. Overlap is available as an opt-in that is *not* pytest's behaviour: see "Overlapping tests" in [Async testing](async-testing.md). |
 | **Markdown code blocks** | Off by default; `--codeblocks`, or `[tool.rustest] codeblocks = true`, turns it on. With it off, a `.md` argument is a usage error and rustest's answer matches pytest's **exactly**, so this is no longer a divergence. With it on, rustest collects python fences out of a `.md` file **named as an argument**; a *directory* walk still collects none. | `rustest user_guide/` runs nothing either way, so name the files once enabled: `rustest user_guide/*.md --codeblocks`. pytest has no equivalent without a plugin, which is why the walk does not, even with the tier on. |
 | **Reporting-only flags** | Accepted and ignored, with a note on stderr naming each one. | See the table below. |
 | **`capsys` is stream-level** | `sys.stdout`/`sys.stderr` are redirected, not the file descriptors, exactly as pytest's `capsys` is. | Use `capfd` for a subprocess or a C extension; it redirects the descriptors and does catch them (probed both ways). |
-| **`--runxfail`** | Not implemented. | Remove the `xfail` mark to see the test's own result. |
+| **pytest 9's `strict_config` and `strict_parametrization_ids`** | Set directly or through `strict = true`, they are not implemented: a config warning stays a warning, and duplicate parametrize ids are made unique, where pytest 9 errors on both. pytest's "Unknown config option" warning is not printed either. | A project whose pytest 9 run is clean under them is unaffected. |
+| **`--runxfail`** | Not implemented natively: it hands the session to pytest. | The run is at pytest's speed. |
 | **Warnings** | The `filterwarnings` ini and `@pytest.mark.filterwarnings` are applied as pytest applies them, around collection and around each test, so `filterwarnings = error` fails the same tests. Unraisable exceptions (a `__del__` that raises, an unclosed file) and exceptions in threads become `PytestUnraisableExceptionWarning` / `PytestUnhandledThreadExceptionWarning`, and an unregistered mark is `PytestUnknownMarkWarning`, as in pytest. Warnings that are not errors are listed in a warnings summary and counted in the summary line. `-W` on the command line, and `-p no:warnings`, hand the session to pytest. | Four counts differ: `--collect-only` lists no warnings; a warning raised while a skipped directory's `conftest.py` is imported under `--lf` is applied but not counted; with `-n` above 1 a warning raised while a conftest or a library is imported is counted once per worker, and a `once` filter means once per worker; a mark used inside a `conftest.py` is never checked against the registry (pytest checks the ones imported after `pytest_configure`). |
 | **Unknown `pytest.*` attributes** | `pytest.Item`, `pytest.Collector` and any other public name this shim does not define return an inert generated stub class rather than raising `AttributeError`. The catch-all exists so a module that *imports* a pytest internal still loads — the `pytest_asyncio` shim depends on it. | An `isinstance()` or `issubclass()` check against one of these is silently false rather than loudly wrong. This is the one place the shim answers plausibly instead of refusing; `request.node`'s missing attributes go the other way, and deliberately. Not yet a conformance corpus case. |
 
@@ -520,7 +555,6 @@ that changes what runs must never be ignored quietly.
 | `--tb=...` | Tracebacks are rendered rustest's way. |
 | `--durations=...`, `--durations-min=...` | No timing table. Per-test durations are in `--report-json`. |
 | `--strict-config` | Unknown ini keys are never an error here. |
-| `-p <plugin>` / `-p no:<plugin>` | rustest has no plugin manager to load or disable. |
 | `--import-mode=...` | Import mode is not configurable. |
 | `--showlocals` / `-l`, `--full-trace` | Traceback detail is not configurable. |
 
@@ -531,16 +565,24 @@ line coloured as a whole in the run's main colour (pytest colours each count sep
 failure sections plain. `--ascii` draws the terminal display with ASCII only. See
 [CLI usage](cli.md#output-control).
 
-The same stderr channel carries one more `NOTE:` line, for a conftest's `pytest_*` hooks, which
-are not run; see [The hook system](#not-supported) above.
+`-p` is not on this list because it is not ignored: `-p NAME` hands the session to pytest,
+and `-p no:NAME` is honoured, as it is by pytest.
+
+The same stderr channel carries one more `NOTE:` line under `--no-pytest-fallback`, naming
+each conftest `pytest_*` hook rustest does not run natively; see
+[The hook system](#not-supported) above.
 
 `--maxfail=N` **is** implemented. With more than one worker it stops dispatching at N
 rather than mid-flight, so a parallel run can report a few more than N, which is the same
 granularity `pytest-xdist` has.
 
-Two behaviours that used to be gaps are worth naming, because a suite written against the
+Behaviours that used to be gaps are worth naming, because a suite written against the
 older versions may still be working around them:
 
+- **`PYTEST_ADDOPTS`** is read as `addopts` is. A value rustest does not understand (a CI's
+  `--junitxml=...`, say) hands the session to pytest; a reporting flag from the table above
+  is noted and ignored.
+- **`pytest.exit(returncode=N)`** exits N.
 - **`pythonpath` ini** is read, `type="paths"` and all, and applied to the worker's
   `sys.path` before anything is imported. A `src/` layout works with no editable install.
 - **`indirect=`** is *pytest's* `indirect=`: the value is routed through a fixture of the

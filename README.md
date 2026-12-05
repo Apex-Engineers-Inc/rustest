@@ -47,8 +47,9 @@ live CPU-frequency reading, and tests that race a process's start or exit under 
 run (pytest-xdist fails one of them too). **rich**'s `test_suppress` introspects the
 *identity* of the `pytest` module object rather than using its API, and that is the one class
 of test rustest structurally cannot pass. Two of the thirteen MATCH, **fastapi** and
-**werkzeug**, use a plugin rustest does not run, so rustest hands those sessions to pytest
-whole, as it would yours.
+**werkzeug**, were handed to pytest whole when measured, as yours would be, because each used
+a plugin rustest did not run. werkzeug's was pytest-timeout's `timeout` mark, which rustest
+now runs itself.
 
 Underneath the sweep sits a conformance corpus that diffs rustest against real pytest on
 node ids, outcome tallies and exit codes, case by case, on every commit.
@@ -180,7 +181,7 @@ rustest --cov=src            # Coverage, no plugin needed
 | `@mark.asyncio`, loop scopes | pytest-asyncio |
 | The `mocker` fixture | pytest-mock |
 | `--cov` / `--cov-report` (via `sys.monitoring`) | pytest-cov |
-| A worker pool, `-n` | pytest-xdist (at file granularity) |
+| A worker pool, `-n` | pytest-xdist (by file; a long file in slices) |
 | `--lf` / `--ff` / `-x` / `--maxfail` | built into pytest |
 | Python fences in `.md` files run as tests (off by default; `--codeblocks`) | pytest-codeblocks |
 | `--llm` JSONL, `--report-json` | no pytest equivalent |
@@ -190,11 +191,14 @@ rustest --cov=src            # Coverage, no plugin needed
 Compatibility is the default behaviour, not a mode. It is not total, and the gaps are
 documented rather than discovered. rustest does **not** have:
 
-- **A plugin system or hook system.** By design. A conftest's fixtures load; its hooks are
-  not run, and a `NOTE:` on stderr names them. [Why, and what replaces the ten most popular plugins](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-plugins.html)
-- **Nine built-in fixtures**, including `pytester`, `testdir`, `capfdbinary` and
-  `record_property`. Requesting one is a loud, named error, never a silent skip
-- **`--runxfail`**
+- **A plugin system.** By design. A conftest's fixtures load, and the hooks most conftests
+  define (`pytest_configure`, `pytest_collection_modifyitems`, `pytest_generate_tests`, the
+  per-test and session-end hooks) run natively; any other hook, or an installed plugin that
+  changes outcomes, hands the session to pytest. [Why, and what replaces the most popular plugins](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-plugins.html)
+- **Seven built-in fixtures**, including `testdir`, `capfdbinary` and
+  `record_xml_attribute`. Requesting one is a loud, named error, never a silent skip. A test
+  file that uses `pytester` runs under pytest, and only that file
+- **`--runxfail`**, which hands the session to pytest
 - **Item reordering** for shared higher-scoped parametrized fixtures
 
 The complete, current list is
@@ -217,7 +221,8 @@ uv add "rustest==1.0.0rc1"
 
 `--pytest-compat` and `--v1` are removed and now exit 4; `rustest.run()` is keyword-only and
 returns an exit code rather than a `RunReport`; `indirect=` parametrization follows pytest's
-semantics; and `--llm` output is schema 3. See the
+semantics; `--llm` output is schema 5; option abbreviations (`--work 4`) are no longer
+accepted; and the public fixture classes are now the ones a test receives. See the
 **[upgrade guide](https://apex-engineers-inc.github.io/rustest/user-guide/migration-guide.html)**
 and the **[changelog](https://apex-engineers-inc.github.io/rustest/user-guide/changelog.html)**.
 

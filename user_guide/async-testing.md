@@ -6,7 +6,10 @@ the engine ports pytest-asyncio's model directly, including loop scopes, the
 options, and the `@mark.asyncio` marker itself. It adds one keyword pytest-asyncio has no
 equivalent for, `timeout`.
 
-Only asyncio is supported. anyio, trio, tornasync and twisted have no equivalent handling.
+rustest's own async support is asyncio's. With anyio installed, a test marked `anyio` runs
+natively too, on anyio's own test runner for each `anyio_backend` (asyncio and trio), as under
+anyio's pytest plugin; `anyio_mode = auto` and anyio's `free_tcp_port` family of fixtures hand
+the session to pytest. tornasync and twisted have no equivalent handling.
 
 ## What is Async? (for beginners)
 
@@ -1067,7 +1070,7 @@ async def test_with_timeout():
 | Per-test timeout | Needs pytest-timeout or a manual wrapper | `@mark.asyncio(timeout=...)` |
 | Session-scoped loop lifetime | Once per run | Once per worker process |
 | `asyncio_debug` ini option | Supported | Not read |
-| pytest hooks in `conftest.py` | Run | Not run; rustest has no hook system |
+| pytest hooks in `conftest.py` | Run | The common ones run natively; any other hands the session to pytest |
 
 ## Common patterns
 
@@ -1129,7 +1132,8 @@ async def test_with_shared_pool():
 ## Limitations
 
 - Tests sharing a loop scope run one at a time. Parallelism comes from the worker pool, which
-  distributes files rather than tests, unless you opt in to
+  distributes files (under `-n`, a long file in slices) rather than single tests, unless you
+  opt in to
   [overlapping tests](#overlapping-tests-opt-in-not-pytests-behaviour).
 - `asyncio_debug` is not on the worker protocol, so the loop always runs with debug mode off.
   It changes the loop's own diagnostics and no test outcome.
@@ -1137,7 +1141,8 @@ async def test_with_shared_pool():
   `asyncio_default_test_loop_scope` or an explicit `loop_scope`.
 - Package scope shares a teardown boundary with session scope, so a package-scoped loop is
   closed later than pytest-asyncio would close it.
-- Only asyncio is handled. anyio, trio, tornasync and twisted have no support.
+- rustest's own handling is asyncio's. anyio-marked tests (trio included) run on anyio's own
+  runner when anyio is installed; tornasync and twisted have no support.
 
 ## Next steps
 

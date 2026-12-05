@@ -70,8 +70,8 @@ Then read:
 - [pytest compatibility](user-guide/pytest-compat.md), the honest gap list, including the things
   rustest does not do and why
 - [Comparison with pytest](user-guide/comparison.md), feature by feature
-- [Plugin replacements](user-guide/pytest-plugins.md). rustest supports no plugins by design; this is
-  what replaces the ten most popular ones
+- [Plugin replacements](user-guide/pytest-plugins.md). rustest does not load pytest plugins, by
+  design; this is what replaces the most popular ones
 - [Upgrade guide](user-guide/migration-guide.md), the breaking changes if you are coming from an older
   rustest
 :::

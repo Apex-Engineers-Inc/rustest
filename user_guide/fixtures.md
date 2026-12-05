@@ -656,14 +656,14 @@ def test_admin_privileges(admin_user):
 A module named this way is registered with no nodeid, which is what pytest does with a plugin, so its fixtures are visible to the whole run rather than only below the conftest that named it. A module rustest cannot import becomes a collection error for the file, the same treatment a broken `import` in the conftest itself gets.
 
 ::: {.callout-note title="What this loads, and what it does not"}
-rustest reads `pytest_plugins` for its **fixtures** and nothing else. It imports the
-named modules and registers their `@fixture` functions. Of the hooks they define, rustest
-runs only `pytest_addoption`, `pytest_configure`, `pytest_sessionstart` and
-`pytest_collection_modifyitems`: there is no pluggy, no `pytest11` setuptools entry point,
-and no support for plugins built on hooks such as pytest-django. A plugin that only supplies
-fixtures works; one that implements any other hook, `pytest_runtest_setup` say, hands the
-session to pytest (with `--no-pytest-fallback` it is not run, and a `NOTE:` line on stderr
-says so).
+rustest imports the named modules and registers their `@fixture` functions. Of the hooks
+they define, rustest runs the ones its hook runtime models, as it does for a conftest:
+`pytest_addoption`, `pytest_configure`, `pytest_sessionstart`,
+`pytest_collection_modifyitems`, `pytest_generate_tests`, the per-test `pytest_runtest_*`
+hooks and `pytest_fixture_setup`, and the session-end hooks. There is no pluggy and no
+`pytest11` setuptools entry point, and no support for plugins such as pytest-django. A module
+that implements any other hook, `pytest_collect_file` say, hands the session to pytest (with
+`--no-pytest-fallback` it is not run, and a `NOTE:` line on stderr says so).
 :::
 
 ::: {.callout-warning title="pytest requires this declaration at the rootdir. rustest does not."}
@@ -1797,7 +1797,9 @@ def test_with_mock_db(database):
 
 `request.config` is a small subset of pytest's `Config`. It answers `rootpath`, `inipath`,
 `invocation_params.dir`, `cache`, `getini(name)` and `getoption(name, default)`. The same
-object is available as the `pytestconfig` fixture.
+object is available as the `pytestconfig` fixture. `getoption` answers for the options a
+conftest's `pytest_addoption` declares, so `rustest --api-url http://staging tests/` reaches
+the fixture below once a conftest declares `--api-url`.
 
 ```python
 from rustest import fixture, FixtureRequest
@@ -1812,7 +1814,7 @@ def create_client(base_url: str) -> Client:
 @fixture
 def api_client(request: FixtureRequest):
     """Create API client with configuration."""
-    # No command-line option is carried, so this returns the default
+    # Declared by no conftest here, so this returns the default
     base_url = request.config.getoption("--api-url", default="http://localhost")
     verbose = request.config.getoption("verbose", default=0)
 
@@ -1822,16 +1824,16 @@ def api_client(request: FixtureRequest):
     return create_client(base_url)
 ```
 
-::: {.callout-warning title="getoption always returns your default"}
-rustest does not put the run's command-line flags on the worker's wire, so
-`getoption(name, default)` returns `default` for every name, and `getoption(name)` with
-no default raises `ValueError: no option named ...`. That is deliberate: a fabricated
-`verbose=0` would let a suite report on a mode it never ran in. Pass a default and treat
-the result as the default.
+::: {.callout-warning title="getoption knows only a conftest's own options"}
+A conftest's `pytest_addoption` options are answered with the value the command line gave.
+rustest's and pytest's own flags (`verbose` among them) are not put on the worker's wire, so
+for those, and for any name nobody declared, `getoption(name, default)` returns `default`,
+and `getoption(name)` with no default raises `ValueError: no option named ...`. That is
+deliberate: a fabricated `verbose=0` would let a suite report on a mode it never ran in.
 
-`getini` is narrower still. It answers for the six values the worker carries, the three
-`python_*` naming patterns and the three `asyncio_*` options, and raises for anything
-else. An ini name pytest knows but rustest does not carry, `markers` or `testpaths` for
+`getini` answers for a conftest's own `parser.addini` keys and for the six values the worker
+carries, the three `python_*` naming patterns and the three `asyncio_*` options, and raises
+for anything else. An ini name pytest knows but rustest does not carry, `markers` or `testpaths` for
 instance, gets its own message saying so, rather than being reported as a typo.
 :::
 

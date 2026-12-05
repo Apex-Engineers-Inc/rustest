@@ -333,8 +333,10 @@ def test_with_dependencies() -> None:
 ```
 
 Rustest records these arguments and matches on them. It does not act on them: `@mark.timeout`
-above is a label, not an enforced limit. For a real per-test timeout on an async test, use
-`@mark.asyncio(timeout=...)`.
+above is a label, not an enforced limit, unless pytest-timeout is installed, in which case
+rustest enforces the mark as the plugin does (see
+[plugins that only act when used](pytest-compat.md#plugins-that-only-act-when-used)). For a
+per-test timeout on an async test that needs no plugin, use `@mark.asyncio(timeout=...)`.
 
 ## Common mark patterns
 

@@ -74,6 +74,7 @@ All keyword-only.
 | `verbosity` | `int` | `0` | `-q` is `-1`, `-v` is `1` |
 | `cov` | `Sequence[str] \| None` | `None` | `--cov` |
 | `cov_report` | `Sequence[str] \| None` | `None` | `--cov-report` |
+| `cov_fail_under` | `float \| None` | `None` (the coverage config's `fail_under`) | `--cov-fail-under` |
 | `llm` | `bool` | `False` | `--llm` |
 | `llm_full` | `bool` | `False` | `--llm-full` |
 | `color` | `"auto"` / `"yes"` / `"no"` (or `"always"` / `"never"`) | `"auto"` | `--color` |
@@ -189,7 +190,8 @@ from rustest import run
 run(
     paths=["tests"],
     cov=["src"],
-    cov_report=["term", "xml:coverage.xml"],
+    cov_report=["term-missing", "xml:coverage.xml"],
+    cov_fail_under=90,
 )
 ```
 

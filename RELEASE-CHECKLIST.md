@@ -25,6 +25,17 @@ Everything below was verified against the tree and against GitHub, not inferred 
 
 ### What is left for you
 
+**Only the merge.** The `1.0.0rc1` changelog is dated `2026-12-05` with all post-August work
+folded in, and CI on PR #141 is green. `1.0.0rc1` was never published to PyPI. Run, as the
+maintainer:
+
+```bash
+gh pr merge 141 --merge          # a merge commit; the push publishes 1.0.0rc1
+gh release create v1.0.0rc1 --prerelease
+```
+
+The optional steps below are earlier, still-valid suggestions.
+
 1. **Review the docs.** `poe docs-build` → `great-docs/_site/index.html`. Builds
    with zero warnings. The seven beginner/CLI pages changed most: every console sample was
    re-captured from a real run.
@@ -142,7 +153,7 @@ merge is not evidence of a correct one.
 The constraint was that `main` is already at **0.18.0**, so whatever ships must be greater.
 `1.0.0` and `0.19.0` were the two candidates for a *final* release, and the answer turned
 out to be **neither yet**: the tree is not ready to be called stable, and `0.19.0` would
-have understated **seven** breaking changes (see `CHANGELOG.md`) while spending the version
+have understated **ten** breaking changes (see `CHANGELOG.md`) while spending the version
 number anyway.
 
 **`1.0.0rc1` ships instead**, and the pre-release marker is the whole point of it. PyPI
@@ -165,8 +176,8 @@ the flag removals are the one-time breaking cleanup a project does before commit
 semver discipline.
 
 Applied on this branch: `pyproject.toml` → `1.0.0rc1`, `Cargo.toml` → `1.0.0-rc.1`, and
-`CHANGELOG.md`'s `## [Unreleased]` renamed to `## [1.0.0rc1] - 2026-08-06` with the
-changelog sync re-run.
+`CHANGELOG.md`'s `## [Unreleased]` renamed to `## [1.0.0rc1]`; since then every later
+entry has been folded into it, and it is now dated `2026-12-05` (the rc was never published).
 
 ---
 
@@ -328,9 +339,9 @@ be separate, deliberate acts.
    > deliberate, accepted trade for the candidate — not an oversight. If it ever needs
    > fixing, the gate belongs on `deploy-docs`, not on `publish`.
 2. [x] Version decided and set in `pyproject.toml` and `Cargo.toml` — `1.0.0rc1` (§2).
-3. [x] `CHANGELOG.md`'s `## [Unreleased]` renamed to `## [1.0.0rc1] - 2026-08-06`, and
-       synced to `user_guide/changelog.md` by the pre-commit hook.
-4. [ ] Merge and push. The merge push **is** the candidate's release — there is no separate
+3. [x] `CHANGELOG.md`'s `## [1.0.0rc1]` is dated `2026-12-05` with all post-August work
+       folded in, and synced to `user_guide/changelog.md` by the pre-commit hook.
+4. [ ] `gh pr merge 141 --merge` (PR #141 CI is green). The merge push **is** the candidate's release — there is no separate
        bump commit left to make for it.
 5. [ ] Watch the run: `check-version` → `build-wheels` (3 OS × **3** interpreters now, per
        #132) → `build-sdist` → `publish` (trusted publishing, no token) → `deploy-docs`.
@@ -344,7 +355,7 @@ be separate, deliberate acts.
        the new shape; anything else linking in (the PyPI project page from an older release,
        external blog posts) will 404. Consider whether that is acceptable or wants
        redirects.
-8. [ ] `gh release create` against the §1 merge commit, notes drawn from the changelog
+8. [ ] `gh release create v1.0.0rc1 --prerelease` against the §1 merge commit, notes drawn from the changelog
        entry. `publish.yml` does not create a GitHub Release itself. **Mark it a
        pre-release** (`--prerelease`), so GitHub does not advertise the candidate as the
        project's latest release while PyPI is correctly still serving `0.18.0`.

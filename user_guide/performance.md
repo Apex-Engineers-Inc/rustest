@@ -87,7 +87,8 @@ The fastapi row above is its engine-only run (rustest `--no-pytest-fallback`), w
 EXPLAINED: that partial run deselects a different count under the `anyio` plugin (18 vs 9), by
 design of how the target is invoked. Run as you would run it, fastapi has a plugin installed
 that rustest does not run (`inline_snapshot`), so rustest hands the session to pytest whole and
-it matches; werkzeug likewise, for a test that uses `timeout`.
+it matches; werkzeug likewise when measured, for a test that uses pytest-timeout's `timeout`
+mark, which rustest has since come to run natively.
 
 None of the three EXPLAINED suites is rustest getting a test result wrong:
 
@@ -174,10 +175,12 @@ Stated rather than implied, because they bound what the absolute seconds mean:
 
 ## Getting the most out of it
 
-- **Use the worker pool.** `-n` defaults to 4, capped by CPU count. Work is distributed at
-  file granularity, so a suite whose tests are concentrated in one enormous file cannot be
-  parallelised past that file, and splitting it is a real speedup. (This is what caps
-  cachetools at 1.11x however many workers exist.)
+- **Use the worker pool.** `-n` defaults to 4, capped by CPU count. Work is distributed by
+  file. With an explicit `-n`, a file that alone outweighs its share of the pool is cut into
+  slices that run on several workers, by the last run's recorded call times or, on a first
+  run, evenly by test count; without `-n` every file stays whole, so a suite concentrated in
+  one enormous file cannot be parallelised past it. (File granularity is what capped
+  cachetools at 1.11x in the table above.)
 - **Use `--lf` while iterating.** As in pytest, `--lf` does not import the files that hold
   no remembered failure. Their directories are still collected, so their `conftest.py` files
   are imported, as pytest imports them; the file walk still covers the whole suite. On a

@@ -31,7 +31,7 @@ is handed to pytest whole and runs at pytest's speed
 | Yield fixtures (setup/teardown) | ✅ | ✅ | |
 | Fixture methods within test classes | ✅ | ✅ | |
 | Fixture parametrization | ✅ | ✅ | `@fixture(params=[...])` with `request.param` |
-| `conftest.py` | ✅ | ✅ | Fixtures are used; hooks defined in the same file are not run (a `NOTE:` on stderr names them) |
+| `conftest.py` | ✅ | ✅ | Fixtures are used; the common hooks run natively (`pytest_configure`, `pytest_collection_modifyitems`, `pytest_generate_tests`, the per-test and session-end hooks), and any other hands the session to pytest |
 | **Built-in Fixtures** |
 | `tmp_path` / `tmp_path_factory` | ✅ | ✅ | Temporary directories as `pathlib.Path` |
 | `tmpdir` / `tmpdir_factory` | ✅ | ✅ | Legacy `py.path` spelling |
@@ -43,11 +43,13 @@ is handed to pytest whole and runs at pytest's speed
 | `pytestconfig` | ✅ | ✅ | The same object `request.config` returns |
 | `recwarn` | ✅ | ✅ | |
 | `request` | ✅ | ✅ | See the row group below |
-| `capsysbinary`, `capfdbinary`, `capteesys`, `pytester`, `testdir`, `record_*` | ✅ | ❌ | Requesting one is an error that names it |
+| `record_property`, `doctest_namespace` | ✅ | ✅ | `doctest_namespace` is an empty dict; rustest runs no doctests |
+| `pytester` | ✅ | ⚠️ | A test file that uses it runs under pytest, and only that file |
+| `capsysbinary`, `capfdbinary`, `capteesys`, `testdir`, `record_testsuite_property`, `record_xml_attribute` | ✅ | ❌ | Requesting one is an error that names it |
 | **The `request` object** |
 | `request.param` | ✅ | ✅ | Parameter value for parametrized fixtures |
 | `request.node` | ✅ | ✅ | A façade over the execution plan: `name`, `nodeid`, `path`, `cls`, `module`, `function`, `instance`, `keywords`, `own_markers`, `iter_markers`, `get_closest_marker`, `add_marker`, `config`. No `session`, `parent` or `listchain` |
-| `request.config` | ✅ | ⚠️ | `rootpath`, `rootdir`, `invocation_params.dir`, `cache`, `getini` for six carried values, and `getoption` that returns your default or raises. `inipath` exists but is always `None` — the worker is not told which config file was found |
+| `request.config` | ✅ | ⚠️ | `rootpath`, `rootdir`, `invocation_params.dir`, `cache`, `getini` for six carried values and a conftest's own `addini` keys, and `getoption` for a conftest's own options (anything else returns your default or raises). `inipath` exists but is always `None` — the worker is not told which config file was found |
 | `request.session` | ✅ | ❌ | There is no session object; the collection tree it belongs to does not exist |
 | **Test Utilities** |
 | `pytest.raises()` | ✅ | ✅ | Exception assertion context manager |
@@ -58,7 +60,7 @@ is handed to pytest whole and runs at pytest's speed
 | `pytest.warns()` | ✅ | ✅ | Warning assertion context manager |
 | `pytest.deprecated_call()` | ✅ | ✅ | Check for deprecation warnings |
 | `pytest.importorskip()` | ✅ | ✅ | Skip if module unavailable |
-| `pytest.exit()` | ✅ | ⚠️ | Stops the session and exits 2; the `returncode=` argument is not honoured |
+| `pytest.exit()` | ✅ | ✅ | Stops the session; exits 2, or `returncode=N` |
 | **Async Support** |
 | `@pytest.mark.asyncio` | ✅ (`pytest-asyncio`) | ✅ | Built in, no plugin needed |
 | Async fixtures | ✅ (`pytest-asyncio`) | ✅ | |
@@ -68,20 +70,21 @@ is handed to pytest whole and runs at pytest's speed
 | Multiple parameter sets | ✅ | ✅ | |
 | Parametrize with fixtures | ✅ | ✅ | |
 | `indirect=` | ✅ | ✅ | Routed through a fixture of the same name, as pytest's is |
+| `pytest_generate_tests` | ✅ | ✅ | In a conftest, a test module or a class; `metafunc.parametrize(scope=...)` wider than the function hands off |
 | **Marks** |
 | `@mark.skip` / `@mark.skipif` | ✅ | ✅ | Called and bare |
-| `@mark.xfail` | ✅ | ✅ | Including `strict=`, `raises=`, `run=False` and the `strict_xfail` / `xfail_strict` / `strict` inis. `--runxfail` is not implemented |
+| `@mark.xfail` | ✅ | ✅ | Including `strict=`, `raises=`, `run=False` and the `strict_xfail` / `xfail_strict` / `strict` inis. `--runxfail` hands the session to pytest |
 | Custom marks (`@mark.slow`, etc.) | ✅ | ✅ | Including module-level `pytestmark` and class-level marks |
 | Mark with arguments | ✅ | ✅ | `@mark.timeout(30)` |
 | Selecting tests by mark (`-m`) | ✅ | ✅ | Full boolean expressions: `and` / `or` / `not`, parentheses, mark kwargs |
 | **Configuration** |
 | `pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg` | ✅ | ✅ | rootdir and ini resolution follow pytest's rules |
 | `addopts` ini | ✅ | ✅ | |
-| `PYTEST_ADDOPTS` env var | ✅ | ❌ | Set the options in the ini or on the command line |
+| `PYTEST_ADDOPTS` env var | ✅ | ✅ | Read as `addopts` is; an option rustest does not understand hands the session to pytest |
 | `pythonpath` ini | ✅ | ✅ | Applied to the worker's `sys.path` before any import |
 | **Test Execution** |
 | Detailed assertion introspection | ✅ | ✅ | Assertions are rewritten; a failure reports the values (`assert 41 == 42`) |
-| Parallel execution | ✅ (`pytest-xdist`) | ✅ | Built in: `-n` / `--workers`, a process pool the Rust orchestrator drives |
+| Parallel execution | ✅ (`pytest-xdist`) | ✅ | Built in: `-n` / `--workers`, a process pool the Rust orchestrator drives; under `-n` a long file runs in slices on several workers |
 | Test isolation | ✅ | ✅ | |
 | Stdout/stderr capture | ✅ | ✅ | `--no-capture` / `-s` |
 | Item reordering by fixture scope | ✅ | ❌ | rustest keeps source order, so a parametrized higher-scoped fixture is set up more often |
@@ -95,8 +98,8 @@ is handed to pytest whole and runs at pytest's speed
 | HTML reports | ✅ (`pytest-html`) | ❌ | Not implemented |
 | Colored output | ✅ | ✅ | `--color` with pytest's precedence: a live display in a terminal, pytest's coloured progress lines when piped |
 | **Advanced Features** |
-| Plugins | ✅ | ❌ | Not supported by design ([see why](pytest-plugins.md)) |
-| Hooks | ✅ | ❌ | Not supported by design |
+| Plugins | ✅ | ❌ | Not loaded, by design ([see why](pytest-plugins.md)); an installed plugin that changes outcomes hands the session to pytest |
+| Hooks | ✅ | ⚠️ | A conftest's common hooks run natively; any other hands the session to pytest |
 | Custom collectors | ✅ | ❌ | Not supported by design |
 
 **Legend:**
@@ -128,10 +131,11 @@ consequence, not the goal.
 - You need pytest plugins such as pytest-django or pytest-html. See the
   [plugin migration guide](pytest-plugins.md) — coverage, parallelism, mocking and asyncio
   are built in and need no plugin.
-- Your suite defines hooks or custom collectors.
+- Your suite depends on hooks rustest does not run, or on custom collectors. Such a session
+  is handed to pytest anyway, at pytest's speed.
 - You need JUnit XML or HTML reports.
 - Your test bodies dominate the wall clock. A runner cannot make your own code faster, and
-  one of the sixteen suites benchmarked are in exactly that position.
+  one of the sixteen suites benchmarked is in exactly that position.
 
 ## Migration from pytest
 
@@ -218,8 +222,7 @@ pytest's own rules, from `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini
 testpaths = ["tests"]
 ```
 
-The gap is `PYTEST_ADDOPTS`, which pytest reads from the environment and rustest does not.
-Move those options into `addopts` or onto the command line.
+`PYTEST_ADDOPTS` is read too, as `addopts` is.
 
 ### Compatibility layer
 
@@ -357,18 +360,16 @@ Not implemented:
 
 - JUnit XML output
 - HTML reports
-- Colored terminal output
 
 Not planned, by design:
 
 - Plugin system
-- Hooks
 - Custom collectors
 
 ## Conclusion
 
 Use rustest when the framework is a real share of your test time and you are not relying on
-plugins, hooks or custom collectors. Use pytest when you are, or when you need an output
+plugins, hooks rustest does not run, or custom collectors. Use pytest when you are, or when you need an output
 format rustest does not produce.
 
 The two are not mutually exclusive during a migration: the same suite can be run under both

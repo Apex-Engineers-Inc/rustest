@@ -11,9 +11,10 @@ For the full record of every change, see the [Changelog](changelog.md).
 This release is a ground-up rewrite of rustest's engine, done so that it runs your existing
 pytest suite unchanged: the goal was agreeing with pytest on node ids, outcomes and exit
 codes, and being stable and predictable while doing it. The previous engine is deleted, not
-frozen, and there is no flag that runs it. The boundary is pytest's plugin and hook system,
-which rustest does not support ([details](pytest-plugins.md)). Everything below is a change you may have to act
-on.
+frozen, and there is no flag that runs it. The boundary is pytest's plugin and hook system:
+the conftest hooks most suites define run natively, and a session that needs anything else is
+handed to pytest whole ([when](pytest-compat.md#when-rustest-hands-a-session-to-pytest),
+[plugins](pytest-plugins.md)). Everything below is a change you may have to act on.
 
 ### `--pytest-compat` is gone
 
@@ -36,6 +37,30 @@ Same exit code, different reason: the engine it selected no longer exists. There
 to fall back to, which means the gap list in [pytest compatibility](pytest-compat.md) is now
 the *complete* statement of what rustest does and does not do. No "use `--v1` for this"
 escape hatch remains.
+
+### Option abbreviations are no longer accepted
+
+`--work 4`, `--no-cap` and `--report=x` used to be read as `--workers`, `--no-capture` and
+`--report-json`, because argparse expands a unique prefix by default. pytest's parser does
+not, and an abbreviation could swallow a conftest's own option that happens to be a prefix of
+a rustest flag. An abbreviation is now an unrecognized argument, which hands the session to
+pytest.
+
+**Action:** spell every flag in full.
+
+### The public fixture classes are the ones a test receives
+
+`rustest.Cache`, `CaptureFixture`, `LogCaptureFixture`, `MockerFixture`, `TmpPathFactory`,
+`TmpDirFactory` and `FixtureRequest` used to be the previous engine's classes, which no
+fixture handed out; `isinstance(cache, rustest.Cache)` was false. They are now the engine's
+own, so `type(request) is rustest.FixtureRequest` holds. What went with the old classes:
+`Cache.makedir`, `cache["key"]`, `caplog.start_capture` and `rustest.LogRecord`
+(`caplog.records` holds the standard library's `logging.LogRecord`). Inside a rustest run,
+`pytest.Config.getoption` on an unknown option raises as pytest's does, and names pytest never
+had (`pytest.capsys`, `pytest.Node`, `pytest.TmpPathFactory`) are gone.
+
+**Action:** none, unless you constructed these classes by hand or used one of the removed
+members.
 
 ### Python 3.12 is the floor
 

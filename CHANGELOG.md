@@ -7,9 +7,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0rc1] - 2026-12-05
+
+> **This is a release candidate, not the 1.0.0 release.** It is published to PyPI so the v2
+> engine can be tried against real suites, and it is deliberately not what a plain install
+> gives you: pip and uv both skip pre-releases by default, so `pip install rustest` and
+> `uv add rustest` keep resolving `0.18.0`. To get this one, name it:
+>
+> ```bash
+> uv pip install "rustest==1.0.0rc1"     # or: uv pip install --prerelease allow rustest
+> pip install "rustest==1.0.0rc1"        # or: pip install --pre rustest
+> ```
+>
+> The ten breaking changes below are the one-time cleanup taken before committing to
+> semver discipline. They are what this candidate exists to get wrong in public, before
+> 1.0.0 makes them permanent.
+
+This entry covers a **ground-up rewrite of rustest's engine**, and it is worth being clear
+about what the rewrite was for: **compatibility, stability and reliability** — running
+your existing pytest suite unchanged, and agreeing with pytest, rather than a fast thing that mostly agrees with it.
+That is what the evidence measures. The engine is validated against a conformance corpus
+that diffs rustest against real pytest case by case, and against sixteen real open-source
+pytest suites graded on every node id and every outcome count
+(13 MATCH / 3 EXPLAINED / 0 DIVERGE).
+
+**Speed is not this release's headline, and it is not where the work went.** rustest is
+still measurably faster than pytest (see Performance), but the large multipliers earlier
+versions advertised described the previous engine, which is deleted — they are gone from
+every page rather than carried forward. Performance is the next body of work.
+
+Read **Breaking changes** first. Several of them will stop a working command line.
+
 ### Breaking changes
 
-1. **The public fixture classes are now the classes a test receives.** `rustest.Cache`,
+Ten, in rough order of how likely they are to reach you.
+
+1. **`--pytest-compat` is removed.** The shim it enabled is now always on, so the flag
+   could only ever be a no-op or a lie. Passing it exits **4** (pytest's `USAGE_ERROR`)
+   with a message pointing here. *Action:* delete it from every CI command line,
+   pre-commit hook, `addopts` and script.
+
+2. **`--v1` is removed, and so is the engine it selected.** The legacy Rust and Python
+   engines were **deleted**, about 15,000 lines and six Rust dependencies, rather than
+   left to rot behind a flag nobody could test. Passing `--v1` exits **4**. There is no
+   fallback engine, which means the "Known gaps" list below is the complete statement of
+   what rustest does, with no escape hatch behind it.
+
+3. **Python 3.12 is now the floor** (`requires-python = ">=3.12"`). The coverage
+   integration uses `sys.monitoring` unconditionally and that module does not exist
+   earlier. Python 3.10 and 3.11 are no longer supported.
+
+4. **`rustest.run()` changed both its arguments and its return type.** It is now
+   **keyword-only** and returns pytest's **exit code as an `int`**, where it used to
+   return a `rustest.reporting.RunReport`. It is an alias for the v2 entry point rather
+   than a translating wrapper, deliberately: a shim would have accepted
+   `pytest_compat=False` and silently done the opposite, and would have returned an
+   integer where the old type hint promised a report object. An old call raises
+   `TypeError` naming the keyword it does not recognise. For counts, pass `report_json=`
+   and read the file, or use `--llm`.
+
+   | Old keyword | Now |
+   |---|---|
+   | `capture_output=` | `capture=` |
+   | `pytest_compat=` | gone; the shim is unconditional |
+   | `ascii=`, `no_color=` | gone; the output is plain and uncolored |
+   | `verbose=` (bool) | `verbosity=` (`-1`/`0`/`1`) |
+   | `enable_codeblocks=` | `codeblocks=` |
+   | `pattern=` | `keyword=` |
+   | *returns* `RunReport` | *returns* `int` |
+
+5. **`--llm` output is schema version 2, and it is a hard break for a 0.18 consumer.**
+   See the callout below.
+
+6. **`indirect=` parametrization now means what it means in pytest.** A routed parameter's
+   value reaches the fixture as `request.param` and the test receives the fixture's return
+   value. It used to be read as *the name of a fixture to resolve*, a rustest-only reading
+   no pytest suite could use. Ids still come from the parameter, so making
+   a name indirect does not move a node id. Note that a **string is a Sequence**:
+   `indirect="data"` is iterated character by character exactly as under pytest and fails
+   with `indirect fixture 'd' doesn't exist`; pass `["data"]` or `True`.
+
+7. **A directory argument no longer collects markdown.** `rustest docs/` used to pick up
+   `.md` files and run their python fences; it no longer does, because pytest walking the
+   same tree collects none either and a repo with fences in its docs was silently getting
+   tests under `rustest tests/` that `pytest tests/` never sees.
+   Markdown must be **named**: `rustest README.md user_guide/*.md`.
+
+> ### Release note for tooling authors: `--llm` schema 2
+>
+> The flag *surface* is 0.18's (`--llm`, `--llm-full`, `--llm-schema`, JSONL on stdout, a
+> `meta` header, a `summary` sentinel last), so a script that runs `rustest --llm` keeps
+> running. **The payload is not compatible.** A tool pinned to schema 1 sees a `meta` line
+> with no `v` key at all; it should **refuse** rather than half-read, and the published
+> schema marks `schema_version` as `const: 2` so it can. `rustest --llm-schema` prints the
+> current contract and is answered before argument parsing, so it works from a directory
+> whose `addopts` would make the run itself exit 4.
+
+8. **The public fixture classes are now the classes a test receives.** `rustest.Cache`,
    `CaptureFixture`, `LogCaptureFixture`, `MockerFixture`, `TmpPathFactory`, `TmpDirFactory`
    and `FixtureRequest` used to be the previous engine's classes, which no fixture handed
    out any more; `isinstance(cache, rustest.Cache)` was false. They are now the engine's own,
@@ -22,18 +116,195 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
    placeholders, and names pytest itself never had (`pytest.capsys`, `pytest.Node`,
    `pytest.TmpPathFactory`) are gone. `typing-extensions` is no longer a dependency.
    *Action:* none unless you constructed these classes by hand.
-2. **Option abbreviations are no longer accepted.** `--work 4`, `--no-cap` and `--report=x`
+9. **Option abbreviations are no longer accepted.** `--work 4`, `--no-cap` and `--report=x`
    used to be read as `--workers`, `--no-capture` and `--report-json`, because argparse
    abbreviates by default; pytest's parser does not, and an abbreviation would swallow a
    conftest option that happens to be a prefix of a rustest flag. They are now unrecognized
    arguments, which hand the session to pytest. *Action:* spell the flag in full.
-3. **`--llm` output is schema 5.** An `error` line with `scope: "teardown"` now carries `id`,
+10. **`--llm` output is schema 5.** An `error` line with `scope: "teardown"` now carries `id`,
    the test whose teardown raised, a `terminal_summary` line before `summary` carries what
    a `pytest_terminal_summary` hook wrote, and a `split` line after `meta` names a file cut
    across workers under `-n`; nothing else changed from schema 2. The published schema marks
    `schema_version` as `const: 5`, so a consumer pinned to 2 can refuse the stream.
 
+### Breaking changes: documentation code block execution
+
+A `def test_*` inside a documentation code block used to be defined and never called: the
+old mechanism indented the whole block into `def run_codeblock(): <body>` and ran that
+wrapper, so any test function the block defined was a local of the wrapper, created and
+discarded. Measured on this repository before the fix: 109 test functions across
+`README.md` and `user_guide/*.md` had assertions that had never once executed, behind a
+green CI gate. The block now execs at module level, at collect time, and is handed to the
+same enumerator a `.py` file goes through — a `def test_*` inside it collects and runs as
+its own node, exactly as it would in a file. See `user_guide/markdown-testing.md` for the
+full mechanism. Nine breaking changes fall out of that fix:
+
+1. **The markdown tier is off by default.** It used to run whenever a `.md` file was named;
+   now nothing collects until `--codeblocks`, `[tool.rustest] codeblocks = true`, or the
+   pytest ini section's `codeblocks = true` turns it on. *Action:* add one of the three to
+   any command line, `pyproject.toml`, `pytest.ini`, `tox.ini` or `setup.cfg` that relies on
+   markdown collection. **This repository sets `[tool.rustest] codeblocks = true`**, which is
+   the only reason its own CI line, `rustest README.md user_guide/*.md`, still collects
+   anything — without it the gate this feature exists to fix would pass vacuously, on zero
+   tests, which is a worse failure than the one being corrected.
+2. **Node ids gain a segment for a block that defines tests.** `page.md::codeblock_3_line_88`
+   was one node; it is now zero or more, each shaped
+   `page.md::codeblock_3_line_88::test_name`. A `-k`/`-m` selection or an `--lf` cache entry
+   built against the old single-node id will not match the new ones. A block defining no
+   test keeps the old single-node shape unchanged.
+3. **Enabling the tier surfaces failures that were always present.** This repository went
+   from reporting zero broken examples to 109, under real execution, the moment the setting
+   was turned on. That is the feature working as intended, not a regression — every one of
+   those 109 was already broken; nothing had ever run its assertions to say so.
+4. **`rustest.run()`'s `codeblocks` default flips from `True` to `None`.** `None` means
+   "config decides," matching the CLI's own tri-state. `run(paths=["README.md"])` with no
+   `[tool.rustest]`/pytest-ini setting now collects nothing, where it used to run every
+   fence; `run(paths=[...], codeblocks=False)` is a no-op unless something else had turned
+   the tier on. *Action:* pass `codeblocks=True` explicitly wherever a script relied on the
+   old default.
+5. **A page with a broken block now exits 1, not 2.** The old mechanism reported a broken
+   block as a file-level collection error (pytest's `USAGE`-adjacent exit 2); a broken block
+   is now a failing *test*, so siblings on the same page still collect and run, and the run's
+   exit code is 1 (failing tests), matching every other kind of test failure. A CI step
+   gating on exit code 2 specifically for a broken doc page needs to gate on 1 instead.
+6. **A `--lf` cache built before this change goes stale once.** Old
+   `page.md::codeblock_N_line_M` entries never match the new inner-test ids a block with
+   tests now produces, so the first `--lf` after upgrading selects nothing extra for those
+   pages. Harmless — the next full run repopulates the cache — but worth knowing rather than
+   mistaking for a broken `--lf`.
+7. **Autouse fixtures no longer reach a block's top-level statements.** They still reach the
+   tests *inside* a block. Under the old mechanism the whole block body ran at *execute* time
+   inside a fixture closure, so a conftest's `@fixture(autouse=True)` applied to bare,
+   non-`def` code in the block. The body now execs at *collect* time, before any fixture
+   closure exists, so it no longer does. Measured directly: a conftest autouse fixture
+   setting an environment variable, asserted at a block's top level, now fails; the identical
+   assertion inside a `def test_*` in the same block passes. This is consistent with `.py`
+   semantics, where module-level code has never had autouse fixtures applied — but it is a
+   user-visible change from the old markdown tier. *Action:* move a block's dependency on an
+   autouse fixture into a `def test_*`.
+8. **Deselecting a block no longer stops its body from running.** A block's top-level
+   statements now execute at *collect*, the same moment a `.py` module's top-level code
+   does, so `-k`, `-m "not codeblock"` and `--lf` decide which *tests* run, not whether a
+   block's own statements already ran — and `--collect-only` executes them too. This is
+   the change most likely to bite a real user, because it inverts the intent of a
+   deselecting command line: someone who runs `-m "not codeblock"` specifically to avoid
+   executing documentation examples now executes their bodies anyway. Consistent with `.py`
+   semantics (a deselected test file's imports and module-level assignments have always run
+   regardless of `-k`/`-m`), and deliberate rather than discovered — see the design spec's
+   "Accepted consequence" note — but user-visible and worth knowing before it surprises you.
+   `tests/test_codeblocks_integration.py` pins it.
+9. **A block's own top-level output is not captured.** The old mechanism ran the whole block
+   body at execute time, inside the same capture machinery an ordinary test runs under, so a
+   `print()` in the block was captured and attached to its result. The body now runs at
+   collect, outside that machinery, so its output reaches the orchestrator's stderr live and
+   unattributed instead, on both a passing and a failing block; `--report-json` records no
+   `stdout` for that node, where an ordinary `.py` test gets one. Output printed inside a
+   `def test_*` a block defines is unaffected — that function still runs at execute, under
+   capture, like any other test.
+
+### Changed: the v2 engine is the default (the flip)
+
+`rustest <paths>` with no mode flag runs the **v2 engine**: a Rust orchestrator, process
+workers, pytest's config resolution and node ids, pytest's exit codes, and the pytest
+compatibility shim installed unconditionally. Every run is now a compat run.
+
+- **`--v2` and `--v2-collect-only` are gone**, and unlike the removals above they are not
+  listed as breaking changes: both were scaffolding from the rewrite, when naming the
+  engine still distinguished something, and neither ever appeared in a released version.
+  Nothing outside this repository can have used them. Collect-only itself survives under
+  pytest's own spelling — **`--collect-only`, with `--co`** — which is what it should have
+  been called once there was one engine to collect with.
+
 ### Added
+
+- **The 0.17/0.18 regression suites, carried across.** `test_async_teardown_lifecycle.py`
+  (18 tests, asserting that a *previous* test's async fixture teardown completed, an angle
+  none of the six existing async suites covered), plus `test_asyncio_config.py`,
+  `test_xfail.py`, `test_relative_imports/`, `test_async_autouse_event_loop.py`.
+  `test_fixture_resolution_order.py` was **re-authored**: as written its autouse fixture
+  depended on its session fixture, so the dependency edge forced the order and its
+  assertions would have passed against an implementation ordering fixtures exactly
+  backwards. It now pins the order measured on pytest 8.4.2 (`s_auto, s_req, f_auto,
+  f_req`, i.e. scope first and autouse second *within* a scope) and pins that a test's
+  parameter order does not override scope. rustest produces that list identically.
+
+- **`rustest --version`.** It had never existed, in any release. Prints `rustest <version>`
+  on stdout and exits 0, running nothing, shaped after `pytest --version` (measured on
+  pytest 8.4.2), which is the oracle used everywhere else. Like `--llm-schema` it is a
+  *query* rather than a run, so it is answered before collection: it works from a directory
+  holding nothing collectable, and from a project whose `addopts` carries a flag this CLI
+  refuses. The string comes from the installed distribution's metadata, the same source
+  `--llm`'s `meta` line reports, so the two cannot drift apart.
+
+- **`--llm`: the run as JSONL, for coding agents.** One JSON object per line on stdout: a
+  `meta` header, an `error` line per collection or unattributable-teardown failure, a `fail`
+  line per failed/errored test, `skip` lines under `-v`, and a `summary` sentinel last.
+  Lines are in manifest order at any `-n`, so identical failures produce identical bytes.
+  `--llm-full` keeps captured output whole instead of the last 50 lines; `--llm-schema`
+  prints a draft-2020-12 JSON Schema and exits 0. The exit code is never changed by the flag,
+  stdout is JSONL and nothing else (a `--cov` table and the workers' stderr move to stderr),
+  and `--lf --llm` is the intended second half of the agent loop. See
+  `user_guide/llm-output.md`.
+
+  **What schema 2 changed, field by field:**
+
+  - `summary` carries all six status buckets (`passed`/`failed`/`skipped`/`xfailed`/
+    `xpassed`/`error`) plus `deselected`, `collection_errors`, `exit_code` and, when `-x` or
+    `--maxfail` cut the run short, `stopped_early`. Schema 1 had three buckets and no exit
+    code, and folded xfails into skips.
+  - `fail` lines carry the failure message **whole** in `msg`: the frame-filtered traceback
+    whose last line is the assertion-rewritten comparison (`AssertionError: assert 41 == 42`).
+    Schema 1 split the same string into `error`/`msg`/`expected`/`actual`/`code`/`frames`
+    with six regexes, which lost the rewriting and only produced `expected`/`actual` for the
+    comparisons a pattern happened to match.
+  - `line` is read off the last traceback frame and **omitted** when there is none; schema 1
+    emitted `0`, a line number no file has.
+  - `summary.rerun` is gone. `--lf` does the same job with no id round-trip and a warm
+    collect, which is the loop the guide documents.
+- `-x` / `--exitfirst` on the default engine: dispatch stops after the first failure, the
+  report contains only the tests that ran, and the exit code is 1, which is pytest's
+  `--maxfail=1` semantics. Sequential-exact at `-n 1`; with a worker pool, tests already in
+  flight finish.
+- `--lf` / `--ff`, backed by a cache at `.rustest_cache/v/cache/lastfailed`. The layout is
+  pytest's own (`v/` is its value prefix, `cache/lastfailed` its key), so the `cache`
+  fixture resolves `cache.get("cache/lastfailed", {})` to this very file. The document shape is
+  pytest's own `{nodeid: true}`.
+- `-v` prints one line per test in pytest's verbose wording (`PASSED` / `FAILED` /
+  `SKIPPED (reason)` / `XFAIL` / `XPASS` / `ERROR`) with pytest's percent column; `-q` prints
+  only the summary. `-v -q` cancel out, as under pytest.
+- **A pytest-shaped failure report.** A red run now prints an `ERRORS` section, a `FAILURES`
+  section and a `short test summary info` list of node ids, with pytest's `=` and `_`
+  separator rules, so a failure is found the same way it is under pytest. The traceback
+  inside each block is still the worker's own; only the structure is pytest's. Two
+  deliberate differences: an error block heads `ERROR <test>` rather than
+  `ERROR at setup of <test>`, because the wire carries one reduced status per test and not
+  the phase that produced it; and the summary line is not wrapped in a rule, keeping
+  pytest's bare `-q` spelling on stderr.
+- **The summary line carries pytest's `in <n>s` tail** (`3 passed in 0.42s`, and
+  `H:MM:SS` in brackets above a minute). Everything before the tail is unchanged and still
+  byte-identical to pytest's own summary line.
+- `-s` / `--no-capture` on the default engine. Uncaptured output reaches you on **stderr**
+  (a worker's stdout is the protocol channel), interleaved across a pool.
+- **Markdown code-block tests on the default engine, executed for real.** `.md` files must
+  be named rather than walked (see breaking change 7 in the first list above), and the tier
+  itself is off unless `--codeblocks`, `[tool.rustest] codeblocks`, or the pytest ini
+  section's `codeblocks` key turns it on (see "Breaking changes: documentation code block
+  execution"). A block's source execs at collect time into a fresh module handed to the same
+  enumerator a `.py` file uses, so a `def test_*` inside a block collects and runs as its own
+  node — fixtures, `@parametrize`, `Test*` classes and xunit `setup_function`/`setup_module`
+  all work inside a block with no special-casing, and a block that raises is a failing test
+  rather than a file-level collection error, so a broken block no longer erases its siblings'
+  results. `--no-codeblocks` overrides config to force the tier off for one run.
+- **A worker's whole process tree is torn down with it** (job-object containment on
+  Windows), closing #140. That was a real leak: orphaned grandchildren of a
+  subprocess-spawning test could keep running indefinitely after a crashed or killed
+  run. Measured on
+  the werkzeug suite: rustest leaks 0 processes where pytest leaks 6.
+- `pythonpath` ini support (`type="paths"`, applied to the worker's `sys.path` before
+  anything is imported), so a `src/` layout works with no editable install.
+- Coverage through `sys.monitoring`: `--cov`, `--cov-report`, opt-in behind the `cov`
+  extra, and structurally free when off (a run that does not ask for it registers no
+  monitoring tool at all).
 
 - **Opt-in overlap of marked async tests: `asyncio_concurrency = N` in `[tool.rustest]` (or
   `--asyncio-concurrency N`) and a `concurrent` mark.** Consecutive marked `async def` tests in
@@ -235,8 +506,143 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once a record exists.
 - **A handed-off session keeps rustest's parallelism.** With pytest-xdist installed and no
   worker count chosen, pytest runs with rustest's own `-n`.
+- **Every pytest-cov `--cov-report` type is produced, and the gates around them behave as
+  pytest-cov's do.** `term`, `term-missing`, `term:skip-covered`, `html`, `xml`, `json`,
+  `lcov`, `annotate`, `markdown` and `markdown-append`, each with its `:DEST` form, and an
+  empty `--cov-report=` means no report at all. `--cov-fail-under N` (or coverage's own
+  `fail_under`) turns an otherwise passing run, or one that collected nothing (exit 5), into
+  exit 1 when the total is short, as pytest-cov does. `--no-cov` switches measurement off.
+  `--cov-report` (and `--cov-branch`) without `--cov` is inert instead of an error, as in pytest-cov.
+- **`--cov-branch` (or `branch = True` in coverage's config) and `--cov --collect-only` hand
+  the session to pytest** instead of being refused, since rustest measures lines only and a
+  pytest-cov run answers both exactly. Under `--no-pytest-fallback` they are still refused.
+- **`time-machine` and `pytest-run-parallel` stay native until a test uses them**, and
+  pytest-benchmark's tuning flags are dropped (rather than handing the session off) when the
+  plugin is installed. `--pdbcls` is ignored, and `-r fE` in its two-token form is read as
+  `-rfE`.
 
 ### Fixed
+
+Several of these were real, shipped defects that reported **green** on a broken test,
+which is the worst answer a test runner can give.
+
+- **A broken `[tool.rustest]` no longer fails silently.** A malformed `pyproject.toml`, or
+  a `codeblocks` value that is not a boolean, used to mean "no opinion": the lookup fell
+  through to pytest's ini section and then to the built-in default, so a user who asked for
+  code blocks and mistyped got `found no collectors` with no hint why. Both are now errors
+  naming the file, and the non-boolean case names the key and the type it actually found.
+  The malformed case mattered most in exactly the layout `[tool.rustest]` exists to serve:
+  when `pytest.ini` outranks `pyproject.toml`, nothing else parses the file, so the syntax
+  error had nowhere else to surface.
+
+- **`-q` no longer swallows the failure report.** `rustest -q` on a red run printed the
+  summary line and nothing else: no `FAILURES` section, no `short test summary info`, no
+  node ids. A quiet run therefore named nothing that failed and carried no traceback, so it
+  could not be diagnosed without re-running at a different verbosity. pytest's `-q` drops
+  the session banner and condenses progress but keeps the failure report; probed against
+  pytest 8.4.2. `-q` now means "drop the per-test progress lines", which is what it always
+  should have meant, and the divergence is pinned against real pytest by
+  `test_quiet_still_reports_failures_like_pytest`. This is the rung a CI pipeline is most
+  likely to use.
+
+- **The summary line no longer lands in the middle of a redirected run.** With stdout sent
+  to a file or a pipe, `3 failed, 2 passed in 0.62s` came out *inside* the `FAILURES` block
+  instead of last. The summary goes to stderr while the failure sections go to stdout, and
+  nothing flushed stdout between them: redirected stdout is block-buffered and stderr is not,
+  so the stderr writes reached the descriptor first and the buffered failure blocks landed on
+  top of them at interpreter exit. Through a pipe the position was buffer-size dependent
+  rather than consistently wrong -- correct on a small suite and buried on a large one -- so
+  anything reading the tail of a log for the verdict worked until it silently did not. Only
+  red runs were affected, since a green run has no stdout blocks to be reordered against.
+  The same missing flush displaced `worker_stderr`, the teardown errors, the `Exit:` banner,
+  the `stopping after N failures (-x)` banner, and `--collect-only`'s `N tests collected`,
+  which printed *above* the ids it counts. pytest has no such hazard because its whole
+  terminal report is on stdout; rustest keeps the stderr split -- it is what lets
+  `rustest --collect-only | xargs` see a clean id list -- and now flushes at every
+  stdout-to-stderr hand-off. Pinned by five tests that run a tree with
+  `stderr=subprocess.STDOUT`: separate pipes are each individually well-ordered, so a test
+  that reads the two streams apart cannot see this at all.
+
+- **A test returning a non-coroutine awaitable no longer fails on Python 3.12 and 3.13.**
+  rustest duck-types on `__await__` exactly as pytest does, so a `Future`, an anyio task
+  wrapper, or any object with `__await__` is awaited rather than dropped unrun. But the
+  awaited object was then handed straight to `asyncio.Runner.run()`, which accepts *only* a
+  true coroutine before 3.14 (`Lib/asyncio/runners.py`: `raise ValueError("a coroutine was
+  expected, got ...")`). Python 3.14 added a wrapper for arbitrary awaitables, so the
+  feature worked there and nowhere else. The symptom was a false **red**: the test failed
+  citing asyncio internals rather than anything the user wrote. rustest now reproduces
+  3.14's wrapper on the versions that lack it.
+
+- **`unittest.TestCase` failures, errors and skips are no longer reported as PASSED.**
+  (#129) Any `unittest`-style test that failed, errored or was skipped showed green. Fixed
+  by routing through `unittest.TestResult`'s callbacks the way pytest does, instead of
+  discarding the result object.
+- **`conftest.py` is no longer imported twice as two distinct module objects.** (#130)
+  State written by one test and read via `import conftest` in another now really is shared.
+- **`@pytest.mark.skipif` is no longer ignored.** (#131) The guarded body used to run
+  anyway; the condition is now evaluated, string conditions included.
+- **Bare `@pytest.mark.skip` (no parentheses) no longer destroys the test body.** (#136)
+  It used to replace the test function with the decorator's own closure.
+- **Bare `@pytest.mark.xfail` (no parentheses) no longer deletes the test from
+  collection.** (#137) The test used to vanish with no error and exit 0.
+- **A failing `async def` test now fails.** The worker previously called an async test like
+  a sync one, got a coroutine back, raised nothing and reported PASSED. Async fixtures
+  (`async def` and `async def` + `yield`) are likewise awaited instead of handed over as
+  coroutine objects. Found in this project's own suite: 100+ async tests were passing
+  vacuously.
+- **`pytest.exit()` stops the session.** It was a silent no-op: the compat shim's catch-all
+  attribute table manufactured a do-nothing stub, so the call returned, the test passed, and
+  every test after it ran anyway. It now raises a real `Exit`; the engine keeps the
+  results already produced and exits **2**, which is pytest's answer. `pytest.exit(returncode=N)`'s
+  N is not honoured yet, and a `pytest.exit()` at import time is a collection error at exit 2.
+- **An `async def` + `yield` test body is no longer a silent pass.** It reported PASSED
+  without running; it is now `xfailed` with pytest-asyncio's own reason
+  ("Tests based on asynchronous generators are not supported"), matching that plugin exactly.
+- **`pytest.warns()` with no argument no longer passes unconditionally.** `expected_warning`
+  defaulted to `None` and `None` was read as "assert nothing"; pytest's default is
+  `Warning`, because a caller who does not care *which* warning still cares that one
+  happened.
+- **`pytest.PytestWarning` and its twelve siblings are real `Warning` subclasses.** They
+  came out of a catch-all `__getattr__` that manufactured bare `object` subclasses, so
+  `warnings.simplefilter("error", pytest.PytestDeprecationWarning)` raised `TypeError` and
+  `issubclass(record.category, PytestWarning)` could never be true.
+- **`Skipped` and `XFailed` now derive from `BaseException`**, as pytest declares them, so
+  a test body's `except Exception:` cannot swallow the runner's own control flow and turn a
+  skip into a **pass**.
+- **A class-scoped fixture requested by a module-level test is rebuilt per test**, as pytest
+  does it (`SubRequest.node` falls back to the function item when there is no class). It was
+  being cached for the whole file.
+- **A `session`- or `package`-scoped `conftest.py` fixture is built once per worker, not once
+  per test file.** It was rebuilt for every file that requested it, even at `-n 1`, so two
+  files each got their own instance and each queued its own teardown, where pytest builds one
+  and tears it down once. The same applies to a session fixture reached through
+  `pytest_plugins`, and to the session-scoped builtins (`tmp_path_factory`, `tmpdir_factory`,
+  `cache`, `pytestconfig`). Narrower scopes are unchanged.
+- **A conftest reached under two path spellings is one module again on Windows.** The
+  content-cache key was case-preserving while the module cache was case-insensitive, so a
+  single conftest could produce two fixture blocks, silently reintroducing the per-file
+  duplication the fix above exists to remove.
+- **`approx`'s comparison table reaches the assertion output.** A failing
+  `assert x == approx(y)` printed the generic explanation while the
+  `Index | Obtained | Expected` table pytest prints sat unreachable inside the port.
+- **Traceback statement ranges match pytest's for compound statements.** A frame stopped on
+  a `with`/`for`/`if`/`try` header used to render the entire block onto one traceback line,
+  and the longer the block the worse it got.
+- `@parametrize` on a **class** now applies to its methods.
+- `mock.patch`-injected arguments are no longer mistaken for fixture requests
+  (pytest's `num_mock_patch_args`).
+- `pytest_plugins = "..."` in a conftest now registers that module's fixtures.
+- `request.node`, `request.applymarker`, `request.instance`, `request.cls`,
+  `request.function`, `request.module` and `request.path` exist.
+- `@mark.usefixtures` is honoured by the fixture closure.
+- **Non-coroutine awaitables are awaited.** The guard is now pytest's duck-typed
+  `hasattr(result, "__await__")` rather than `inspect.iscoroutine`, so a test (or a fixture)
+  handing back a `Future`, a task wrapper or any custom awaitable is run instead of silently
+  dropped. A returned *async generator* is a failure, with pytest's own message.
+- `-v`'s percent column is over the tests the run *selected*, so a `-x` run stops short of
+  100% instead of claiming it finished. That is pytest's `session.testscollected` denominator.
+- `deprecated_call()` accepts `FutureWarning`, pytest's third deprecation category, which
+  numpy and pandas both use heavily.
 
 - **`monkeypatch` matches pytest's `MonkeyPatch` where suites reach into it.** Found by running
   flask's suite. `delenv(name, False)` and `delitem(d, key, False)` take `raising`
@@ -364,421 +770,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known gaps
 
-- **pytest's "Unknown config option" warning** for an unknown key in a config file is not
-  printed; the run is otherwise the same.
-- **Selecting a class that contains no tests exits 4** (`ERROR: not found`) where pytest exits 5
-  (no tests collected). Loud, and never runs the wrong tests.
-- **pytest 9's `strict_config` and `strict_parametrization_ids`**, set directly or through
-  `strict = true`, are not implemented: a config warning stays a warning, and duplicate
-  parametrize ids are made unique, where pytest 9 errors on both. A project whose pytest 9 run
-  is clean under them is unaffected.
-- **Gaps rc1 listed that are closed.** Conftest hooks: `pytest_addoption`,
-  `pytest_configure`, `pytest_sessionstart` and `pytest_collection_modifyitems` run natively,
-  and any other hook hands the session to pytest (rc1 ignored them). A `path::node::id`
-  argument selects the node. The `xfail_strict` ini, the `filterwarnings` ini and mark, a
-  warnings summary, `PYTEST_ADDOPTS` and `--strict-markers` are honoured.
-  `pytest_generate_tests`, `-p NAME`, `--runxfail` and `-W` hand the session to pytest.
-
-## [1.0.0rc1] - 2026-08-06
-
-> **This is a release candidate, not the 1.0.0 release.** It is published to PyPI so the v2
-> engine can be tried against real suites, and it is deliberately not what a plain install
-> gives you: pip and uv both skip pre-releases by default, so `pip install rustest` and
-> `uv add rustest` keep resolving `0.18.0`. To get this one, name it:
->
-> ```bash
-> uv pip install "rustest==1.0.0rc1"     # or: uv pip install --prerelease allow rustest
-> pip install "rustest==1.0.0rc1"        # or: pip install --pre rustest
-> ```
->
-> The seven breaking changes below are the one-time cleanup taken before committing to
-> semver discipline. They are what this candidate exists to get wrong in public, before
-> 1.0.0 makes them permanent.
-
-This entry covers a **ground-up rewrite of rustest's engine**, and it is worth being clear
-about what the rewrite was for: **compatibility, stability and reliability** — running
-your existing pytest suite unchanged, and agreeing with pytest, rather than a fast thing that mostly agrees with it.
-That is what the evidence measures. The engine is validated against a conformance corpus
-that diffs rustest against real pytest case by case, and against sixteen real open-source
-pytest suites graded on every node id and every outcome count
-(13 MATCH / 3 EXPLAINED / 0 DIVERGE).
-
-**Speed is not this release's headline, and it is not where the work went.** rustest is
-still measurably faster than pytest (see Performance), but the large multipliers earlier
-versions advertised described the previous engine, which is deleted — they are gone from
-every page rather than carried forward. Performance is the next body of work.
-
-Read **Breaking changes** first. Several of them will stop a working command line.
-
-### Breaking changes
-
-Seven, in rough order of how likely they are to reach you.
-
-1. **`--pytest-compat` is removed.** The shim it enabled is now always on, so the flag
-   could only ever be a no-op or a lie. Passing it exits **4** (pytest's `USAGE_ERROR`)
-   with a message pointing here. *Action:* delete it from every CI command line,
-   pre-commit hook, `addopts` and script.
-
-2. **`--v1` is removed, and so is the engine it selected.** The legacy Rust and Python
-   engines were **deleted**, about 15,000 lines and six Rust dependencies, rather than
-   left to rot behind a flag nobody could test. Passing `--v1` exits **4**. There is no
-   fallback engine, which means the "Known gaps" list below is the complete statement of
-   what rustest does, with no escape hatch behind it.
-
-3. **Python 3.12 is now the floor** (`requires-python = ">=3.12"`). The coverage
-   integration uses `sys.monitoring` unconditionally and that module does not exist
-   earlier. Python 3.10 and 3.11 are no longer supported.
-
-4. **`rustest.run()` changed both its arguments and its return type.** It is now
-   **keyword-only** and returns pytest's **exit code as an `int`**, where it used to
-   return a `rustest.reporting.RunReport`. It is an alias for the v2 entry point rather
-   than a translating wrapper, deliberately: a shim would have accepted
-   `pytest_compat=False` and silently done the opposite, and would have returned an
-   integer where the old type hint promised a report object. An old call raises
-   `TypeError` naming the keyword it does not recognise. For counts, pass `report_json=`
-   and read the file, or use `--llm`.
-
-   | Old keyword | Now |
-   |---|---|
-   | `capture_output=` | `capture=` |
-   | `pytest_compat=` | gone; the shim is unconditional |
-   | `ascii=`, `no_color=` | gone; the output is plain and uncolored |
-   | `verbose=` (bool) | `verbosity=` (`-1`/`0`/`1`) |
-   | `enable_codeblocks=` | `codeblocks=` |
-   | `pattern=` | `keyword=` |
-   | *returns* `RunReport` | *returns* `int` |
-
-5. **`--llm` output is schema version 2, and it is a hard break for a 0.18 consumer.**
-   See the callout below.
-
-6. **`indirect=` parametrization now means what it means in pytest.** A routed parameter's
-   value reaches the fixture as `request.param` and the test receives the fixture's return
-   value. It used to be read as *the name of a fixture to resolve*, a rustest-only reading
-   no pytest suite could use. Ids still come from the parameter, so making
-   a name indirect does not move a node id. Note that a **string is a Sequence**:
-   `indirect="data"` is iterated character by character exactly as under pytest and fails
-   with `indirect fixture 'd' doesn't exist`; pass `["data"]` or `True`.
-
-7. **A directory argument no longer collects markdown.** `rustest docs/` used to pick up
-   `.md` files and run their python fences; it no longer does, because pytest walking the
-   same tree collects none either and a repo with fences in its docs was silently getting
-   tests under `rustest tests/` that `pytest tests/` never sees.
-   Markdown must be **named**: `rustest README.md user_guide/*.md`.
-
-> ### Release note for tooling authors: `--llm` schema 2
->
-> The flag *surface* is 0.18's (`--llm`, `--llm-full`, `--llm-schema`, JSONL on stdout, a
-> `meta` header, a `summary` sentinel last), so a script that runs `rustest --llm` keeps
-> running. **The payload is not compatible.** A tool pinned to schema 1 sees a `meta` line
-> with no `v` key at all; it should **refuse** rather than half-read, and the published
-> schema marks `schema_version` as `const: 2` so it can. `rustest --llm-schema` prints the
-> current contract and is answered before argument parsing, so it works from a directory
-> whose `addopts` would make the run itself exit 4.
-
-### Breaking changes: documentation code block execution
-
-A `def test_*` inside a documentation code block used to be defined and never called: the
-old mechanism indented the whole block into `def run_codeblock(): <body>` and ran that
-wrapper, so any test function the block defined was a local of the wrapper, created and
-discarded. Measured on this repository before the fix: 109 test functions across
-`README.md` and `user_guide/*.md` had assertions that had never once executed, behind a
-green CI gate. The block now execs at module level, at collect time, and is handed to the
-same enumerator a `.py` file goes through — a `def test_*` inside it collects and runs as
-its own node, exactly as it would in a file. See `user_guide/markdown-testing.md` for the
-full mechanism. Nine breaking changes fall out of that fix:
-
-1. **The markdown tier is off by default.** It used to run whenever a `.md` file was named;
-   now nothing collects until `--codeblocks`, `[tool.rustest] codeblocks = true`, or the
-   pytest ini section's `codeblocks = true` turns it on. *Action:* add one of the three to
-   any command line, `pyproject.toml`, `pytest.ini`, `tox.ini` or `setup.cfg` that relies on
-   markdown collection. **This repository sets `[tool.rustest] codeblocks = true`**, which is
-   the only reason its own CI line, `rustest README.md user_guide/*.md`, still collects
-   anything — without it the gate this feature exists to fix would pass vacuously, on zero
-   tests, which is a worse failure than the one being corrected.
-2. **Node ids gain a segment for a block that defines tests.** `page.md::codeblock_3_line_88`
-   was one node; it is now zero or more, each shaped
-   `page.md::codeblock_3_line_88::test_name`. A `-k`/`-m` selection or an `--lf` cache entry
-   built against the old single-node id will not match the new ones. A block defining no
-   test keeps the old single-node shape unchanged.
-3. **Enabling the tier surfaces failures that were always present.** This repository went
-   from reporting zero broken examples to 109, under real execution, the moment the setting
-   was turned on. That is the feature working as intended, not a regression — every one of
-   those 109 was already broken; nothing had ever run its assertions to say so.
-4. **`rustest.run()`'s `codeblocks` default flips from `True` to `None`.** `None` means
-   "config decides," matching the CLI's own tri-state. `run(paths=["README.md"])` with no
-   `[tool.rustest]`/pytest-ini setting now collects nothing, where it used to run every
-   fence; `run(paths=[...], codeblocks=False)` is a no-op unless something else had turned
-   the tier on. *Action:* pass `codeblocks=True` explicitly wherever a script relied on the
-   old default.
-5. **A page with a broken block now exits 1, not 2.** The old mechanism reported a broken
-   block as a file-level collection error (pytest's `USAGE`-adjacent exit 2); a broken block
-   is now a failing *test*, so siblings on the same page still collect and run, and the run's
-   exit code is 1 (failing tests), matching every other kind of test failure. A CI step
-   gating on exit code 2 specifically for a broken doc page needs to gate on 1 instead.
-6. **A `--lf` cache built before this change goes stale once.** Old
-   `page.md::codeblock_N_line_M` entries never match the new inner-test ids a block with
-   tests now produces, so the first `--lf` after upgrading selects nothing extra for those
-   pages. Harmless — the next full run repopulates the cache — but worth knowing rather than
-   mistaking for a broken `--lf`.
-7. **Autouse fixtures no longer reach a block's top-level statements.** They still reach the
-   tests *inside* a block. Under the old mechanism the whole block body ran at *execute* time
-   inside a fixture closure, so a conftest's `@fixture(autouse=True)` applied to bare,
-   non-`def` code in the block. The body now execs at *collect* time, before any fixture
-   closure exists, so it no longer does. Measured directly: a conftest autouse fixture
-   setting an environment variable, asserted at a block's top level, now fails; the identical
-   assertion inside a `def test_*` in the same block passes. This is consistent with `.py`
-   semantics, where module-level code has never had autouse fixtures applied — but it is a
-   user-visible change from the old markdown tier. *Action:* move a block's dependency on an
-   autouse fixture into a `def test_*`.
-8. **Deselecting a block no longer stops its body from running.** A block's top-level
-   statements now execute at *collect*, the same moment a `.py` module's top-level code
-   does, so `-k`, `-m "not codeblock"` and `--lf` decide which *tests* run, not whether a
-   block's own statements already ran — and `--collect-only` executes them too. This is
-   the change most likely to bite a real user, because it inverts the intent of a
-   deselecting command line: someone who runs `-m "not codeblock"` specifically to avoid
-   executing documentation examples now executes their bodies anyway. Consistent with `.py`
-   semantics (a deselected test file's imports and module-level assignments have always run
-   regardless of `-k`/`-m`), and deliberate rather than discovered — see the design spec's
-   "Accepted consequence" note — but user-visible and worth knowing before it surprises you.
-   `tests/test_codeblocks_integration.py` pins it.
-9. **A block's own top-level output is not captured.** The old mechanism ran the whole block
-   body at execute time, inside the same capture machinery an ordinary test runs under, so a
-   `print()` in the block was captured and attached to its result. The body now runs at
-   collect, outside that machinery, so its output reaches the orchestrator's stderr live and
-   unattributed instead, on both a passing and a failing block; `--report-json` records no
-   `stdout` for that node, where an ordinary `.py` test gets one. Output printed inside a
-   `def test_*` a block defines is unaffected — that function still runs at execute, under
-   capture, like any other test.
-
-### Changed: the v2 engine is the default (the flip)
-
-`rustest <paths>` with no mode flag runs the **v2 engine**: a Rust orchestrator, process
-workers, pytest's config resolution and node ids, pytest's exit codes, and the pytest
-compatibility shim installed unconditionally. Every run is now a compat run.
-
-- **`--v2` and `--v2-collect-only` are gone**, and unlike the removals above they are not
-  listed as breaking changes: both were scaffolding from the rewrite, when naming the
-  engine still distinguished something, and neither ever appeared in a released version.
-  Nothing outside this repository can have used them. Collect-only itself survives under
-  pytest's own spelling — **`--collect-only`, with `--co`** — which is what it should have
-  been called once there was one engine to collect with.
-
-### Added
-
-- **The 0.17/0.18 regression suites, carried across.** `test_async_teardown_lifecycle.py`
-  (18 tests, asserting that a *previous* test's async fixture teardown completed, an angle
-  none of the six existing async suites covered), plus `test_asyncio_config.py`,
-  `test_xfail.py`, `test_relative_imports/`, `test_async_autouse_event_loop.py`.
-  `test_fixture_resolution_order.py` was **re-authored**: as written its autouse fixture
-  depended on its session fixture, so the dependency edge forced the order and its
-  assertions would have passed against an implementation ordering fixtures exactly
-  backwards. It now pins the order measured on pytest 8.4.2 (`s_auto, s_req, f_auto,
-  f_req`, i.e. scope first and autouse second *within* a scope) and pins that a test's
-  parameter order does not override scope. rustest produces that list identically.
-
-- **`rustest --version`.** It had never existed, in any release. Prints `rustest <version>`
-  on stdout and exits 0, running nothing, shaped after `pytest --version` (measured on
-  pytest 8.4.2), which is the oracle used everywhere else. Like `--llm-schema` it is a
-  *query* rather than a run, so it is answered before collection: it works from a directory
-  holding nothing collectable, and from a project whose `addopts` carries a flag this CLI
-  refuses. The string comes from the installed distribution's metadata, the same source
-  `--llm`'s `meta` line reports, so the two cannot drift apart.
-
-- **`--llm`: the run as JSONL, for coding agents.** One JSON object per line on stdout: a
-  `meta` header, an `error` line per collection or unattributable-teardown failure, a `fail`
-  line per failed/errored test, `skip` lines under `-v`, and a `summary` sentinel last.
-  Lines are in manifest order at any `-n`, so identical failures produce identical bytes.
-  `--llm-full` keeps captured output whole instead of the last 50 lines; `--llm-schema`
-  prints a draft-2020-12 JSON Schema and exits 0. The exit code is never changed by the flag,
-  stdout is JSONL and nothing else (a `--cov` table and the workers' stderr move to stderr),
-  and `--lf --llm` is the intended second half of the agent loop. See
-  `user_guide/llm-output.md`.
-
-  **What schema 2 changed, field by field:**
-
-  - `summary` carries all six status buckets (`passed`/`failed`/`skipped`/`xfailed`/
-    `xpassed`/`error`) plus `deselected`, `collection_errors`, `exit_code` and, when `-x` or
-    `--maxfail` cut the run short, `stopped_early`. Schema 1 had three buckets and no exit
-    code, and folded xfails into skips.
-  - `fail` lines carry the failure message **whole** in `msg`: the frame-filtered traceback
-    whose last line is the assertion-rewritten comparison (`AssertionError: assert 41 == 42`).
-    Schema 1 split the same string into `error`/`msg`/`expected`/`actual`/`code`/`frames`
-    with six regexes, which lost the rewriting and only produced `expected`/`actual` for the
-    comparisons a pattern happened to match.
-  - `line` is read off the last traceback frame and **omitted** when there is none; schema 1
-    emitted `0`, a line number no file has.
-  - `summary.rerun` is gone. `--lf` does the same job with no id round-trip and a warm
-    collect, which is the loop the guide documents.
-- `-x` / `--exitfirst` on the default engine: dispatch stops after the first failure, the
-  report contains only the tests that ran, and the exit code is 1, which is pytest's
-  `--maxfail=1` semantics. Sequential-exact at `-n 1`; with a worker pool, tests already in
-  flight finish.
-- `--lf` / `--ff`, backed by a cache at `.rustest_cache/v/cache/lastfailed`. The layout is
-  pytest's own (`v/` is its value prefix, `cache/lastfailed` its key), so the `cache`
-  fixture resolves `cache.get("cache/lastfailed", {})` to this very file. The document shape is
-  pytest's own `{nodeid: true}`.
-- `-v` prints one line per test in pytest's verbose wording (`PASSED` / `FAILED` /
-  `SKIPPED (reason)` / `XFAIL` / `XPASS` / `ERROR`) with pytest's percent column; `-q` prints
-  only the summary. `-v -q` cancel out, as under pytest.
-- **A pytest-shaped failure report.** A red run now prints an `ERRORS` section, a `FAILURES`
-  section and a `short test summary info` list of node ids, with pytest's `=` and `_`
-  separator rules, so a failure is found the same way it is under pytest. The traceback
-  inside each block is still the worker's own; only the structure is pytest's. Two
-  deliberate differences: an error block heads `ERROR <test>` rather than
-  `ERROR at setup of <test>`, because the wire carries one reduced status per test and not
-  the phase that produced it; and the summary line is not wrapped in a rule, keeping
-  pytest's bare `-q` spelling on stderr.
-- **The summary line carries pytest's `in <n>s` tail** (`3 passed in 0.42s`, and
-  `H:MM:SS` in brackets above a minute). Everything before the tail is unchanged and still
-  byte-identical to pytest's own summary line.
-- `-s` / `--no-capture` on the default engine. Uncaptured output reaches you on **stderr**
-  (a worker's stdout is the protocol channel), interleaved across a pool.
-- **Markdown code-block tests on the default engine, executed for real.** `.md` files must
-  be named rather than walked (see breaking change 7 in the first list above), and the tier
-  itself is off unless `--codeblocks`, `[tool.rustest] codeblocks`, or the pytest ini
-  section's `codeblocks` key turns it on (see "Breaking changes: documentation code block
-  execution"). A block's source execs at collect time into a fresh module handed to the same
-  enumerator a `.py` file uses, so a `def test_*` inside a block collects and runs as its own
-  node — fixtures, `@parametrize`, `Test*` classes and xunit `setup_function`/`setup_module`
-  all work inside a block with no special-casing, and a block that raises is a failing test
-  rather than a file-level collection error, so a broken block no longer erases its siblings'
-  results. `--no-codeblocks` overrides config to force the tier off for one run.
-- **A worker's whole process tree is torn down with it** (job-object containment on
-  Windows), closing #140. That was a real leak: orphaned grandchildren of a
-  subprocess-spawning test could keep running indefinitely after a crashed or killed
-  run. Measured on
-  the werkzeug suite: rustest leaks 0 processes where pytest leaks 6.
-- `pythonpath` ini support (`type="paths"`, applied to the worker's `sys.path` before
-  anything is imported), so a `src/` layout works with no editable install.
-- Coverage through `sys.monitoring`: `--cov`, `--cov-report`, opt-in behind the `cov`
-  extra, and structurally free when off (a run that does not ask for it registers no
-  monitoring tool at all).
-
-### Fixed
-
-Several of these were real, shipped defects that reported **green** on a broken test,
-which is the worst answer a test runner can give.
-
-- **A broken `[tool.rustest]` no longer fails silently.** A malformed `pyproject.toml`, or
-  a `codeblocks` value that is not a boolean, used to mean "no opinion": the lookup fell
-  through to pytest's ini section and then to the built-in default, so a user who asked for
-  code blocks and mistyped got `found no collectors` with no hint why. Both are now errors
-  naming the file, and the non-boolean case names the key and the type it actually found.
-  The malformed case mattered most in exactly the layout `[tool.rustest]` exists to serve:
-  when `pytest.ini` outranks `pyproject.toml`, nothing else parses the file, so the syntax
-  error had nowhere else to surface.
-
-- **`-q` no longer swallows the failure report.** `rustest -q` on a red run printed the
-  summary line and nothing else: no `FAILURES` section, no `short test summary info`, no
-  node ids. A quiet run therefore named nothing that failed and carried no traceback, so it
-  could not be diagnosed without re-running at a different verbosity. pytest's `-q` drops
-  the session banner and condenses progress but keeps the failure report; probed against
-  pytest 8.4.2. `-q` now means "drop the per-test progress lines", which is what it always
-  should have meant, and the divergence is pinned against real pytest by
-  `test_quiet_still_reports_failures_like_pytest`. This is the rung a CI pipeline is most
-  likely to use.
-
-- **The summary line no longer lands in the middle of a redirected run.** With stdout sent
-  to a file or a pipe, `3 failed, 2 passed in 0.62s` came out *inside* the `FAILURES` block
-  instead of last. The summary goes to stderr while the failure sections go to stdout, and
-  nothing flushed stdout between them: redirected stdout is block-buffered and stderr is not,
-  so the stderr writes reached the descriptor first and the buffered failure blocks landed on
-  top of them at interpreter exit. Through a pipe the position was buffer-size dependent
-  rather than consistently wrong -- correct on a small suite and buried on a large one -- so
-  anything reading the tail of a log for the verdict worked until it silently did not. Only
-  red runs were affected, since a green run has no stdout blocks to be reordered against.
-  The same missing flush displaced `worker_stderr`, the teardown errors, the `Exit:` banner,
-  the `stopping after N failures (-x)` banner, and `--collect-only`'s `N tests collected`,
-  which printed *above* the ids it counts. pytest has no such hazard because its whole
-  terminal report is on stdout; rustest keeps the stderr split -- it is what lets
-  `rustest --collect-only | xargs` see a clean id list -- and now flushes at every
-  stdout-to-stderr hand-off. Pinned by five tests that run a tree with
-  `stderr=subprocess.STDOUT`: separate pipes are each individually well-ordered, so a test
-  that reads the two streams apart cannot see this at all.
-
-- **A test returning a non-coroutine awaitable no longer fails on Python 3.12 and 3.13.**
-  rustest duck-types on `__await__` exactly as pytest does, so a `Future`, an anyio task
-  wrapper, or any object with `__await__` is awaited rather than dropped unrun. But the
-  awaited object was then handed straight to `asyncio.Runner.run()`, which accepts *only* a
-  true coroutine before 3.14 (`Lib/asyncio/runners.py`: `raise ValueError("a coroutine was
-  expected, got ...")`). Python 3.14 added a wrapper for arbitrary awaitables, so the
-  feature worked there and nowhere else. The symptom was a false **red**: the test failed
-  citing asyncio internals rather than anything the user wrote. rustest now reproduces
-  3.14's wrapper on the versions that lack it.
-
-- **`unittest.TestCase` failures, errors and skips are no longer reported as PASSED.**
-  (#129) Any `unittest`-style test that failed, errored or was skipped showed green. Fixed
-  by routing through `unittest.TestResult`'s callbacks the way pytest does, instead of
-  discarding the result object.
-- **`conftest.py` is no longer imported twice as two distinct module objects.** (#130)
-  State written by one test and read via `import conftest` in another now really is shared.
-- **`@pytest.mark.skipif` is no longer ignored.** (#131) The guarded body used to run
-  anyway; the condition is now evaluated, string conditions included.
-- **Bare `@pytest.mark.skip` (no parentheses) no longer destroys the test body.** (#136)
-  It used to replace the test function with the decorator's own closure.
-- **Bare `@pytest.mark.xfail` (no parentheses) no longer deletes the test from
-  collection.** (#137) The test used to vanish with no error and exit 0.
-- **A failing `async def` test now fails.** The worker previously called an async test like
-  a sync one, got a coroutine back, raised nothing and reported PASSED. Async fixtures
-  (`async def` and `async def` + `yield`) are likewise awaited instead of handed over as
-  coroutine objects. Found in this project's own suite: 100+ async tests were passing
-  vacuously.
-- **`pytest.exit()` stops the session.** It was a silent no-op: the compat shim's catch-all
-  attribute table manufactured a do-nothing stub, so the call returned, the test passed, and
-  every test after it ran anyway. It now raises a real `Exit`; the engine keeps the
-  results already produced and exits **2**, which is pytest's answer. `pytest.exit(returncode=N)`'s
-  N is not honoured yet, and a `pytest.exit()` at import time is a collection error at exit 2.
-- **An `async def` + `yield` test body is no longer a silent pass.** It reported PASSED
-  without running; it is now `xfailed` with pytest-asyncio's own reason
-  ("Tests based on asynchronous generators are not supported"), matching that plugin exactly.
-- **`pytest.warns()` with no argument no longer passes unconditionally.** `expected_warning`
-  defaulted to `None` and `None` was read as "assert nothing"; pytest's default is
-  `Warning`, because a caller who does not care *which* warning still cares that one
-  happened.
-- **`pytest.PytestWarning` and its twelve siblings are real `Warning` subclasses.** They
-  came out of a catch-all `__getattr__` that manufactured bare `object` subclasses, so
-  `warnings.simplefilter("error", pytest.PytestDeprecationWarning)` raised `TypeError` and
-  `issubclass(record.category, PytestWarning)` could never be true.
-- **`Skipped` and `XFailed` now derive from `BaseException`**, as pytest declares them, so
-  a test body's `except Exception:` cannot swallow the runner's own control flow and turn a
-  skip into a **pass**.
-- **A class-scoped fixture requested by a module-level test is rebuilt per test**, as pytest
-  does it (`SubRequest.node` falls back to the function item when there is no class). It was
-  being cached for the whole file.
-- **A `session`- or `package`-scoped `conftest.py` fixture is built once per worker, not once
-  per test file.** It was rebuilt for every file that requested it, even at `-n 1`, so two
-  files each got their own instance and each queued its own teardown, where pytest builds one
-  and tears it down once. The same applies to a session fixture reached through
-  `pytest_plugins`, and to the session-scoped builtins (`tmp_path_factory`, `tmpdir_factory`,
-  `cache`, `pytestconfig`). Narrower scopes are unchanged.
-- **A conftest reached under two path spellings is one module again on Windows.** The
-  content-cache key was case-preserving while the module cache was case-insensitive, so a
-  single conftest could produce two fixture blocks, silently reintroducing the per-file
-  duplication the fix above exists to remove.
-- **`approx`'s comparison table reaches the assertion output.** A failing
-  `assert x == approx(y)` printed the generic explanation while the
-  `Index | Obtained | Expected` table pytest prints sat unreachable inside the port.
-- **Traceback statement ranges match pytest's for compound statements.** A frame stopped on
-  a `with`/`for`/`if`/`try` header used to render the entire block onto one traceback line,
-  and the longer the block the worse it got.
-- `@parametrize` on a **class** now applies to its methods.
-- `mock.patch`-injected arguments are no longer mistaken for fixture requests
-  (pytest's `num_mock_patch_args`).
-- `pytest_plugins = "..."` in a conftest now registers that module's fixtures.
-- `request.node`, `request.applymarker`, `request.instance`, `request.cls`,
-  `request.function`, `request.module` and `request.path` exist.
-- `@mark.usefixtures` is honoured by the fixture closure.
-- **Non-coroutine awaitables are awaited.** The guard is now pytest's duck-typed
-  `hasattr(result, "__await__")` rather than `inspect.iscoroutine`, so a test (or a fixture)
-  handing back a `Future`, a task wrapper or any custom awaitable is run instead of silently
-  dropped. A returned *async generator* is a failure, with pytest's own message.
-- `-v`'s percent column is over the tests the run *selected*, so a `-x` run stops short of
-  100% instead of claiming it finished. That is pytest's `session.testscollected` denominator.
-- `deprecated_call()` accepts `FutureWarning`, pytest's third deprecation category, which
-  numpy and pandas both use heavily.
-
-### Known gaps
-
 > **Rewritten in the Phase 4 convergence wave, because the list had drifted into being
 > wrong.** It offered `--v1` as an escape from an engine that no longer exists, listed eight
 > fixtures that are provided, said `pytest.exit()` does nothing three bullets below a Fixed
@@ -854,6 +845,15 @@ imported, so a `src/` layout works with no editable install; and **capture is no
 uniformly stream-level**: `capsys` redirects `sys.stdout`/`sys.stderr` exactly as pytest's
 does, while `capfd` redirects the file descriptors and does catch a subprocess or a C
 extension (probed both ways against pytest).
+
+- **pytest's "Unknown config option" warning** for an unknown key in a config file is not
+  printed; the run is otherwise the same.
+- **Selecting a class that contains no tests exits 4** (`ERROR: not found`) where pytest exits 5
+  (no tests collected). Loud, and never runs the wrong tests.
+- **pytest 9's `strict_config` and `strict_parametrization_ids`**, set directly or through
+  `strict = true`, are not implemented: a config warning stays a warning, and duplicate
+  parametrize ids are made unique, where pytest 9 errors on both. A project whose pytest 9 run
+  is clean under them is unaffected.
 
 ### Performance
 

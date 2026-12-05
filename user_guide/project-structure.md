@@ -512,9 +512,9 @@ ignored, with a line on stderr saying so.
 | `prepend` import mode | The only mode; it is pytest's default |
 | `conftest.py`, including `sys.path` edits | Imported from the rootdir down |
 | Fixtures from a `pytest_plugins` module | Registered |
-| Hooks from a `pytest_plugins` module | Not run, with a `NOTE:` on stderr; rustest has no hook system |
+| Hooks from a `pytest_plugins` module | The ones rustest runs for a conftest run natively; any other hands the session to pytest |
 | `--import-mode=importlib` / `append` | Accepted, ignored, reported on stderr |
-| `-o pythonpath=...` | Refused; only `addopts` can be overridden |
+| `-o pythonpath=...` | Hands the session to pytest; only `addopts` and `cache_dir` are overridden natively |
 
 ## Summary
 
@@ -523,4 +523,5 @@ ignored, with a line on stderr saying so.
 - The other two path sources are the package root of each test file, decided by the
   `__init__.py` chain, and the directory you ran from.
 - There is no `src/` auto-detection. A src layout without `pythonpath` will not import.
-- `conftest.py` runs; plugin hooks do not.
+- `conftest.py` runs, and so do its common hooks; an installed plugin that changes outcomes
+  sends the session to pytest.

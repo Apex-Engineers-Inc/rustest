@@ -21,13 +21,15 @@ rustest --help
 ```
 
 ```
-usage: rustest [-h] [-k PATTERN] [-m MARK_EXPR] [-n WORKERS] [-s] [-v] [-q]
-               [--ascii] [--color {auto,always,never,yes,no}] [--watch]
-               [--no-pytest-fallback] [-o OPTION=VALUE] [--maxfail NUM]
-               [--codeblocks] [--no-codeblocks] [--lf] [--ff] [-x]
-               [--report-json PATH] [--cov [SOURCE]] [--cov-report TYPE]
-               [--cov-branch] [--llm] [--llm-full] [--llm-schema] [--version]
-               [--collect-only]
+usage: rustest [-h] [-k PATTERN] [-m MARK_EXPR] [--deselect NODEID_PREFIX]
+               [--ignore PATH] [--ignore-glob PATTERN] [-n WORKERS] [-s] [-v]
+               [-q] [--ascii] [--color {auto,always,never,yes,no}] [--watch]
+               [--strict-markers] [--no-pytest-fallback] [-o OPTION=VALUE]
+               [--maxfail NUM] [--asyncio-concurrency N] [--codeblocks]
+               [--no-codeblocks] [--lf] [--ff] [-x] [--report-json PATH]
+               [--cov [SOURCE]] [--cov-report TYPE] [--cov-fail-under MIN]
+               [--no-cov] [--cov-branch] [--llm] [--llm-full] [--llm-schema]
+               [--version] [--collect-only]
                [paths ...]
 
 Run Python tests at blazing speed with a Rust powered core.
@@ -42,6 +44,14 @@ options:
   -m, --marks MARK_EXPR
                         Run tests matching the given mark expression (e.g.,
                         "slow", "not slow", "slow and integration").
+  --deselect NODEID_PREFIX
+                        Deselect tests whose node id starts with this prefix
+                        (repeatable), as pytest does.
+  --ignore PATH         Ignore this file or directory during collection
+                        (repeatable), as pytest does.
+  --ignore-glob PATTERN
+                        Ignore paths matching this glob during collection
+                        (repeatable), as pytest does.
   -n, --workers WORKERS
                         Number of worker processes to use (default: 4, capped
                         by CPU count).
@@ -58,6 +68,9 @@ options:
                         source file changes). Keys: Enter rerun, a all, f
                         failed, p file filter, t name filter, q quit. Needs a
                         terminal.
+  --strict-markers, --strict
+                        An unregistered mark is an error (a
+                        PytestUnknownMarkWarning otherwise).
   --no-pytest-fallback  Run with rustest even when the session needs pytest (a
                         conftest hook that changes what runs, -p PLUGIN, or an
                         option rustest does not have). Without it such a
@@ -71,6 +84,10 @@ options:
                         assembled.
   --maxfail NUM         Exit after the first NUM failures or errors (0 means
                         no limit).
+  --asyncio-concurrency N
+                        Overlap up to N consecutive `concurrent`-marked async
+                        tests (overrides [tool.rustest] asyncio_concurrency; 0
+                        is off).
   --codeblocks          Collect and run python code blocks in markdown files
                         named as arguments.
   --no-codeblocks       Do not collect code blocks, overriding any config
@@ -83,10 +100,14 @@ options:
   --cov [SOURCE]        Measure line coverage of SOURCE (a directory;
                         repeatable). With no value, measures the rootdir.
                         Needs the `cov` extra.
-  --cov-report TYPE     Coverage report to produce: `term` (default) or
-                        `xml[:PATH]`. Repeatable.
-  --cov-branch          Not implemented: rustest measures line coverage only.
-                        Refused rather than ignored.
+  --cov-report TYPE     Coverage report to produce (pytest-cov's types):
+                        `term` (default), `term-missing`, `html`, `xml`,
+                        `json`, `lcov`, `annotate`, `markdown`. Repeatable.
+  --cov-fail-under MIN  Fail the run if the total coverage is less than MIN
+                        percent.
+  --no-cov              Switch coverage off, whatever other --cov options say.
+  --cov-branch          Branch coverage, which rustest does not measure: the
+                        session goes to pytest.
   --llm                 Emit the run as JSONL on stdout for LLM tooling: one
                         object per line, meta first and a summary sentinel
                         last. Replaces the human output entirely.
@@ -622,6 +643,9 @@ rustest [OPTIONS] [PATHS...]
 | `[PATHS...]` | Paths to test files or directories. With **no** path argument the `testpaths` ini decides the roots, falling back to the current directory when it is unset. Passing `.` explicitly is an argument, and suppresses `testpaths`, exactly as under pytest |
 | `-k PATTERN, --pattern PATTERN` | Substring to filter tests by (case insensitive) |
 | `-m MARK_EXPR, --marks MARK_EXPR` | Run tests matching mark expression (e.g., "slow", "not slow") |
+| `--deselect NODEID_PREFIX` | Deselect tests whose node id starts with this prefix (repeatable), as pytest does |
+| `--ignore PATH` | Leave this file or directory out of collection (repeatable), as pytest does |
+| `--ignore-glob PATTERN` | Leave paths matching this glob out of collection (repeatable), as pytest does |
 | `-n WORKERS, --workers WORKERS` | Number of worker processes (default 4, capped by CPU count) |
 | `-s, --no-capture` | Don't capture stdout/stderr during test execution. Output reaches **stderr**, because a worker's stdout is the orchestrator protocol channel |
 | `-v, --verbose` | List every test with its outcome: under its file line in a terminal, as pytest's `PASSED`/`FAILED` lines with the percent column when piped |
@@ -639,13 +663,15 @@ rustest [OPTIONS] [PATHS...]
 | `-x, --exitfirst` | Exit instantly on first error or failed test (`--maxfail=1`) |
 | `--report-json PATH` | Write a machine-readable JSON report to `PATH` |
 | `--cov [SOURCE]` | Measure line coverage of `SOURCE` (a directory; repeatable, no value means the rootdir). Needs `pip install 'rustest[cov]'`. See [Coverage](coverage.md) |
-| `--cov-report TYPE` | `term` (default) or `xml[:PATH]`. Repeatable |
-| `--cov-branch` | Refused: branch coverage is not implemented, and measuring lines instead would overstate it |
+| `--cov-report TYPE` | `term` (default), `term-missing`, `html[:DIR]`, `xml[:PATH]`, `json[:PATH]`, `lcov[:PATH]`, `annotate[:DIR]`, `markdown[:PATH]`, `markdown-append[:PATH]`, or empty for no report. Repeatable; the last of each type wins |
+| `--cov-fail-under MIN` | Exit 1 when total coverage is below `MIN` percent (also coverage.py's `[report] fail_under`) |
+| `--no-cov` | Switch coverage off, whatever other `--cov` options say |
+| `--cov-branch` | Branch coverage: rustest measures lines only, so the session is handed to pytest (refused, exit 4, under `--no-pytest-fallback`) |
 | `--llm` | Emit the run as JSONL on stdout for LLM tooling. See [LLM output](llm-output.md) |
 | `--llm-full` | With `--llm`: attach captured output whole instead of the last 50 lines. Refused on its own |
 | `--llm-schema` | Print the JSON Schema for `--llm` output and exit 0 |
 | `--version` | Print the installed version (`rustest 1.0.0rc1`) and exit 0. Runs nothing |
-| `--collect-only`, `--co` | Collect and print node ids, one per line, without running anything. Honours `-k`, `-m` and `-n`; refuses `--llm` and `--cov`, since a run that executes nothing has no result to report or measure. With `--lf`/`--ff` the session is handed to pytest, which answers exactly (exit 4 under `--no-pytest-fallback`) |
+| `--collect-only`, `--co` | Collect and print node ids, one per line, without running anything. Honours `-k`, `-m` and `-n`; refuses `--llm`, since a run that executes nothing has no result to report; `--cov` hands the session to pytest. With `--lf`/`--ff` the session is handed to pytest, which answers exactly (exit 4 under `--no-pytest-fallback`) |
 | `-h, --help` | Show help message and exit |
 
 ### pytest flags that are accepted and ignored
@@ -660,9 +686,13 @@ NOTE: --tb=short is a pytest reporting option rustest does not implement; it was
 
 The full list: `--tb`, `--durations`, `--durations-min`, `--import-mode`,
 `--strict-config`, `-p`, `--showlocals`, `-l`,
-`--full-trace`, and `-r` with any report characters attached (`-ra`, `-rfE`). Each is
+`--full-trace`, `--pdbcls`, and `-r` with any report characters (`-ra`, `-rfE`, or `-r fE` as two words). Each is
 accepted in both spellings, `--tb=short` and `--tb short`, and the value is dropped with
 the flag rather than left behind to be read as a path.
+
+With pytest-benchmark installed, its tuning flags (`--benchmark-sort`, `--benchmark-warmup`,
+`--benchmark-min-rounds` and the like) are dropped too, without a note: a test that uses the
+`benchmark` fixture takes the session to pytest, flags included, and no other test reads them.
 
 Anything outside that list is still a usage error, exit 4. The division is deliberate: a
 flag that changes what *runs* must never be ignored quietly, so `--doctest-modules` is
@@ -704,11 +734,10 @@ honour rather than accepting them silently, so you get it from:
 
 - `--pytest-compat` or `--v1`, both removed
 - any flag rustest does not recognise
-- `--llm-full` without `--llm`, and `--cov-report` without `--cov`, each of which would
-  otherwise be inert
-- `--cov-branch`, or `branch = True` in the coverage configuration, since branch coverage
-  is not implemented and reporting line coverage instead would overstate it
-- `--llm` or `--cov` alongside `--collect-only`
+- `--llm-full` without `--llm`, which would otherwise be inert
+- `--cov-branch`, or `branch = True` in the coverage configuration, under
+  `--no-pytest-fallback` (otherwise the session goes to pytest)
+- `--llm` alongside `--collect-only`, and `--cov` alongside it under `--no-pytest-fallback`
 - `-o`/`--override-ini` naming any key but `addopts`
 - a path argument that does not exist, or a `-k`/`-m` expression that does not parse
 
@@ -856,7 +885,7 @@ rustest --cov=src --cov-report=xml tests/ # Cobertura XML
 coverage html
 ```
 
-Branch coverage is not implemented; run rustest under coverage.py for that:
+Branch coverage is not measured: `--cov-branch` hands the session to pytest. To keep rustest, run it under coverage.py:
 
 ```bash
 coverage run --branch --source=src -m rustest tests/
