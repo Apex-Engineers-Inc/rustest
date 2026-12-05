@@ -1131,6 +1131,8 @@ def test_only_the_judged_safe_plugins_are_allowed():
         "repeat",
         "pytest_order",
         "socket",
+        "time_machine",
+        "run-parallel",
         # terminal reporting only
         "sugar",
         "instafail",
@@ -1409,6 +1411,39 @@ def test_an_installed_rerunfailures_is_inert_until_something_asks_for_a_rerun(tm
     assert "handing" not in rustest("plain", plain).stderr
     assert "mark 'flaky'" in rustest("marked", marked).stderr
     assert "the reruns ini option" in rustest("ini", plain, "reruns = 2").stderr
+
+
+def test_benchmark_tuning_flags_stay_native_until_a_test_benchmarks(tmp_path: Path):
+    """``--benchmark-sort`` and its kind tune a benchmark and nothing else, so with the plugin
+    installed they do not cost a suite that benchmarks nothing its engine; ``--benchmark-only``
+    deselects, and a ``benchmark`` fixture is the plugin's to run. ``--pdbcls`` is inert too."""
+    plugin = _site_plugin(
+        "benchmark",
+        "fake_benchmark_plugin",
+        "def pytest_addoption(parser):\n"
+        "    for flag in ('sort', 'warmup', 'only'):\n"
+        "        parser.addoption(f'--benchmark-{flag}', nargs='?')\n",
+    )
+    env = clean_env()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+
+    def rustest(name: str, addopts: str, body: str) -> subprocess.CompletedProcess[str]:
+        ini = f"[pytest]\naddopts = {addopts}\n"
+        tree = make_tree(tmp_path, name, {**plugin, "test_t.py": body, "pytest.ini": ini})
+        child = {**env, "PYTHONPATH": str(tree / "site")}
+        return run([sys.executable, "-m", "rustest", "-p", "no:cacheprovider"], tree, child)
+
+    plain = "def test_ok():\n    pass\n"
+    tuning = "--benchmark-sort=fullname --benchmark-warmup on --pdbcls=IPython:Pdb"
+    native = rustest("native", tuning, plain)
+    assert native.returncode == 0 and "handing" not in native.stderr, native.stderr
+    assert "--benchmark" not in native.stderr, native.stderr
+    assert (
+        "--benchmark-only is not a rustest option"
+        in rustest("only", "--benchmark-only", plain).stderr
+    )
+    used = rustest("used", tuning, "def test_b(benchmark):\n    pass\n")
+    assert "fixture 'benchmark'" in used.stderr, used.stderr
 
 
 #: A stand-in for the anyio distribution with the runner API ``rustest._anyio`` drives: one

@@ -311,10 +311,14 @@ def test_report_specs_are_parsed_and_the_rest_are_named() -> None:
     assert _coverage.parse_report_spec("xml") == ("xml", None)
     assert _coverage.parse_report_spec("xml:build/cov.xml") == ("xml", "build/cov.xml")
 
-    # The refusal must *name* the type: every one of these is a real pytest-cov value that a
-    # user has in a Makefile, and "invalid --cov-report" is not actionable.
-    for spec in ("html", "term-missing", "lcov", "json", "annotate"):
-        with pytest.raises(ValueError, match="term"):
+    # pytest-cov's whole grammar (`validate_report`): every type, the one terminal modifier,
+    # and the empty string for "no report".
+    assert _coverage.parse_report_spec("term-missing") == ("term-missing", None)
+    assert _coverage.parse_report_spec("term:skip-covered") == ("term", "skip-covered")
+    assert _coverage.parse_report_spec("html:out") == ("html", "out")
+    assert _coverage.parse_report_spec("") == ("", None)
+    for spec in ("bogus", "term:somewhere"):
+        with pytest.raises(ValueError, match="--cov-report"):
             _ = _coverage.parse_report_spec(spec)
 
 
@@ -488,7 +492,7 @@ def test_a_branch_configuration_is_refused_before_the_run(tmp_path: Path) -> Non
     _tiny_tree(tmp_path)
     _write(tmp_path / ".coveragerc", "[run]\nbranch = True\n")
 
-    result = _rustest(tmp_path, ["tests/", "-q", "--cov=src"])
+    result = _rustest(tmp_path, ["tests/", "-q", "--cov=src", "--no-pytest-fallback"])
 
     assert result.returncode == 4, (result.returncode, result.stdout, result.stderr)
     assert "branch = True in the coverage configuration" in result.stderr, result.stderr
@@ -620,22 +624,84 @@ def test_xml_report_is_written_where_asked(tmp_path: Path) -> None:
 def test_cov_branch_is_refused_loudly(tmp_path: Path) -> None:
     """Deferred, not approximated. Silently measuring lines under a branch threshold would
     report a number higher than the truth, which is the one failure a coverage tool must not
-    have -- so this is exit 4, pytest's usage error, and it fires even without `--cov`."""
+    have -- so this is exit 4, pytest's usage error. Without `--cov` the flag is inert, as
+    under pytest-cov (an `addopts` line often carries it while `--cov` is given only in CI)."""
     _tiny_tree(tmp_path)
-    result = _rustest(tmp_path, ["tests/", "-q", "--cov=src", "--cov-branch"])
+    strict = ["tests/", "-q", "--no-pytest-fallback"]
+    result = _rustest(tmp_path, [*strict, "--cov=src", "--cov-branch"])
     assert result.returncode == 4
     assert "--cov-branch asks for branch coverage" in result.stderr
 
-    alone = _rustest(tmp_path, ["tests/", "-q", "--cov-branch"])
-    assert alone.returncode == 4, alone.stderr
+    alone = _rustest(tmp_path, [*strict, "--cov-branch"])
+    assert alone.returncode == 0, alone.stderr
+    assert "TOTAL" not in alone.stdout, alone.stdout
+
+
+def test_branch_coverage_goes_to_pytest_when_it_may(tmp_path: Path) -> None:
+    """Asked for by the flag or by the coverage configuration, branch coverage is pytest-cov's
+    to measure: the session is handed over, not refused."""
+    _tiny_tree(tmp_path)
+    flag = _rustest(tmp_path, ["tests/", "-q", "--cov=src", "--cov-branch"])
+    assert "handing this session to pytest: --cov-branch asks for branch" in flag.stderr
+
+    _write(tmp_path / ".coveragerc", "[run]\nbranch = True\n")
+    quiet = _rustest(tmp_path, ["tests/", "-q", "--cov=src"])
+    assert "handing this session to pytest: branch = True in the coverage" in quiet.stderr
+
+
+def test_every_pytest_cov_report_type_is_rendered(tmp_path: Path) -> None:
+    _tiny_tree(tmp_path)
+    reports = ["term-missing:skip-covered", "html:h", "json:c.json", "lcov:c.lcov", "markdown"]
+    result = _rustest(
+        tmp_path, ["tests/", "-q", "--cov=src", *(f"--cov-report={r}" for r in reports)]
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Missing" in result.stdout, result.stdout
+    for line in (
+        "Coverage HTML written to dir h",
+        "Coverage JSON written to file c.json",
+        "Coverage LCOV written to file c.lcov",
+        "Coverage Markdown information written to file coverage.md",
+    ):
+        assert line in result.stdout, result.stdout
+    for name in ("h/index.html", "c.json", "c.lcov", "coverage.md"):
+        assert (tmp_path / name).exists(), name
+
+
+def test_cov_fail_under_fails_a_green_run(tmp_path: Path) -> None:
+    """pytest-cov's threshold, from the flag or from coverage.py's own ``fail_under``: a total
+    below it turns exit 0 into 1, with pytest-cov's two lines."""
+    _tiny_tree(tmp_path)
+    met = _rustest(tmp_path, ["tests/", "-q", "--cov=src", "--cov-fail-under", "1"])
+    assert met.returncode == 0, met.stdout + met.stderr
+    assert "Required test coverage of 1% reached." in met.stdout, met.stdout
+
+    _write(tmp_path / "src" / "forgotten.py", "def nobody_calls_me():\n    return 1\n")
+    missed = _rustest(tmp_path, ["tests/", "-q", "--cov=src", "--cov-fail-under=100"])
+    assert missed.returncode == 1, missed.stdout + missed.stderr
+    assert "ERROR: Coverage failure: total of" in missed.stdout, missed.stdout
+    assert "FAIL Required test coverage of 100% not reached." in missed.stdout, missed.stdout
+
+    _write(tmp_path / ".coveragerc", "[report]\nfail_under = 100\n")
+    configured = _rustest(tmp_path, ["tests/", "-q", "--cov=src"])
+    assert configured.returncode == 1, configured.stdout + configured.stderr
+
+    # The JSON report and the `--llm` summary carry the exit code the threshold set.
+    _ = _rustest(tmp_path, ["tests/", "-q", "--cov=src", "--report-json", "r.json"])
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["exit_code"] == 1
+    llm = _rustest(tmp_path, ["tests/", "--cov=src", "--llm"])
+    assert llm.returncode == 1 and '"exit_code":1' in llm.stdout.replace(" ", ""), llm.stdout
+
+    off = _rustest(tmp_path, ["tests/", "-q", "--cov=src", "--no-cov"])
+    assert off.returncode == 0 and "TOTAL" not in off.stdout, off.stdout + off.stderr
 
 
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["--collect-only", "--cov=src"], "collect-only"),
-        (["--cov-report=term"], "without --cov"),
-        (["--cov=src", "--cov-report=html"], "term"),
+        (["--collect-only", "--cov=src", "--no-pytest-fallback"], "collect-only"),
+        (["--cov=src", "--cov-report=bogus"], "invalid choice"),
         (["--cov=nope"], "not a directory"),
     ],
 )

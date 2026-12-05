@@ -774,11 +774,13 @@ class _CoverageRun:
         sources: list[str] | None,
         reports: list[tuple[str, str | None]],
         data_dir: str | None,
+        fail_under: float | None = None,
     ) -> None:
         super().__init__()
         self._sources: list[str] | None = sources
         self._reports: list[tuple[str, str | None]] = reports
         self._data_dir: str | None = data_dir
+        self._fail_under: float | None = fail_under
 
     @classmethod
     def disabled(cls) -> _CoverageRun:
@@ -790,6 +792,7 @@ class _CoverageRun:
         cov: Sequence[str] | None,
         cov_report: Sequence[str] | None,
         paths: list[str],
+        fail_under: float | None = None,
     ) -> _CoverageRun:
         """Validate the options, resolve the sources, and make the scratch directory.
 
@@ -828,7 +831,7 @@ class _CoverageRun:
 
         import tempfile
 
-        return cls(sources, reports, tempfile.mkdtemp(prefix="rustest-cov-"))
+        return cls(sources, reports, tempfile.mkdtemp(prefix="rustest-cov-"), fail_under)
 
     @property
     def wire(self) -> str | None:
@@ -849,19 +852,21 @@ class _CoverageRun:
             separators=(",", ":"),
         )
 
-    def render(self, stream: Any) -> None:
-        """Combine the workers' data files and write the requested reports.
+    def render(self, stream: Any) -> bool:
+        """Combine the workers' data files and write the requested reports. Returns whether the
+        total is below ``--cov-fail-under``, which fails a run that was otherwise green.
 
         Errors are **reported, not raised**: the exit code belongs to the tests. A coverage
         report that cannot be produced is a loud line on stderr next to a test result that is
         still true.
         """
         if self._sources is None or self._data_dir is None:
-            return
+            return False
         from ._coverage import combine_and_report
 
         try:
-            _ = combine_and_report(
+            return combine_and_report(
+                fail_under=self._fail_under,
                 data_dir=self._data_dir,
                 sources=self._sources,
                 # coverage.py's own default name and location, so `coverage html` or
@@ -869,9 +874,19 @@ class _CoverageRun:
                 data_file=os.path.abspath(".coverage"),
                 reports=self._reports,
                 stream=stream,
-            )
+            )[1]
         except Exception as exc:  # noqa: BLE001 - a broken report must not change the verdict
             print(f"ERROR: could not produce the coverage report: {exc}", file=sys.stderr)
+            # pytest-cov counts an unproducible report as a total of 0: a threshold fails.
+            threshold = self._fail_under
+            if threshold is None:
+                try:
+                    import coverage
+
+                    threshold = coverage.Coverage(data_file=None).config.fail_under
+                except Exception:  # noqa: BLE001 - no config to read: no threshold
+                    threshold = 0
+            return bool(threshold)
 
     def cleanup(self) -> None:
         if self._data_dir is None:
@@ -942,6 +957,7 @@ def run(
     verbosity: int = 0,
     cov: Sequence[str] | None = None,
     cov_report: Sequence[str] | None = None,
+    cov_fail_under: float | None = None,
     llm: bool = False,
     llm_full: bool = False,
     color: str = "auto",
@@ -1011,8 +1027,11 @@ def run(
         cov: ``--cov`` values -- source directories, with ``""`` for a bare ``--cov`` (the
             rootdir).  ``None`` means no coverage at all, which is the only value that leaves
             the workers with no ``sys.monitoring`` tool registered.
-        cov_report: ``--cov-report`` values (``term``, ``xml[:PATH]``); ``term`` when a
-            ``--cov`` run gives none, matching pytest-cov's default.
+        cov_report: ``--cov-report`` values, pytest-cov's grammar (``term``, ``term-missing``,
+            ``html[:DIR]``, ``xml[:PATH]``, ...); ``term`` when a ``--cov`` run gives none,
+            matching pytest-cov's default.
+        cov_fail_under: ``--cov-fail-under``; ``None`` falls back to coverage.py's own
+            ``fail_under``. A total below it turns an exit 0 or 5 into 1.
         llm: ``--llm`` -- replace **all** of the human output above with JSONL on stdout
             (:mod:`rustest._llm`).  The ladder still applies, one rung shifted: ``-q`` drops
             captures, ``-v`` adds skip lines.  Everything that has no JSONL representation --
@@ -1039,7 +1058,7 @@ def run(
         an orchestration failure.
     """
     try:
-        coverage = _CoverageRun.prepare(cov, cov_report, list(paths))
+        coverage = _CoverageRun.prepare(cov, cov_report, list(paths), cov_fail_under)
     except ValueError as exc:
         # `--cov` argument errors are pytest's usage errors, and they are raised **before**
         # any worker is spawned: a bad `--cov-report` spelling must cost a line, not a run.
@@ -1153,14 +1172,28 @@ def run(
             Path(report_json).write_text(json.dumps(report, indent=2), encoding="utf-8")
 
         tests = report["tests"]
+
         # `--llm` is a **replacement** renderer, not an addition: every branch below that
         # writes to stdout is skipped, and the three diagnostics that have no JSONL line
         # (`worker_stderr`, the `Exit:` banner, a coverage table) keep going to stderr, where
         # they already were or where they are moved to. The result is that `rustest --llm`
         # redirected to a file is a valid JSONL document with nothing to strip -- which is the
         # only property that makes the mode worth having.
+        def apply_coverage(stream: Any) -> None:
+            # pytest-cov's `session.testsfailed += 1`: a green (or empty) run then exits 1.
+            # The JSON report was written before the verdict could change, so it is rewritten.
+            if coverage.render(stream) and report["exit_code"] in (0, 5):
+                report["exit_code"] = 1
+                if report_json is not None:
+                    from pathlib import Path
+
+                    Path(report_json).write_text(json.dumps(report, indent=2), encoding="utf-8")
+
         if llm:
             from ._llm import render as _render_llm
+
+            # Before the JSONL: its summary line carries the exit code a threshold can change.
+            apply_coverage(sys.stderr)
 
             # Collection errors, teardown errors, the failure sections, the `stopping after N
             # failures` banner and the summary line are all *inside* the report, so the
@@ -1233,9 +1266,8 @@ def run(
         # Rendered **before** the summary line and on **stdout**, which places it where
         # pytest-cov puts it: its `pytest_terminal_summary` hook runs after the failure
         # sections and the short test summary, and before pytest's own `= N passed =` line.
-        # Failures here are reported and do not change the exit code -- the tests' verdict is
-        # the run's verdict, and a broken report must not turn a red run green or a green one
-        # red.
+        # A report that cannot be produced is a loud line, not a verdict -- except under a
+        # fail-under threshold, which it fails, as pytest-cov's does (total 0).
         #
         # Under ``--llm`` it goes to **stderr** instead: a coverage table is a human artefact
         # with no JSONL line, and writing it to stdout would put non-JSON in the middle of the
@@ -1247,7 +1279,8 @@ def run(
         # Redirected stdout is block-buffered and stderr is not, so without the flush the
         # summary reaches the descriptor first and the table lands after it -- see
         # :func:`_flush_stdout` for the full mechanism.
-        coverage.render(sys.stderr if llm else sys.stdout)
+        if not llm:
+            apply_coverage(sys.stdout)
         _flush_stdout()
 
         if not llm and not report.get("session_end_error"):

@@ -153,14 +153,14 @@ def test_reporting_flags_in_addopts_are_dropped_with_a_note(tmp_path: Path) -> N
     These change how pytest *reports*, not what it runs, so refusing the run over one is the
     wrong trade — but dropping it silently is worse, hence one stderr line naming each.
     """
-    tree = _tree(tmp_path, "-ra --tb=short --durations=10 -p no:cacheprovider")
+    tree = _tree(tmp_path, "-ra -r fE --tb=short --durations=10 -p no:cacheprovider")
 
     oracle = _pytest(tree, [])
     ours = _rustest(tree, [])
 
     assert oracle.returncode == 0, oracle.stdout
     assert ours.returncode == 0, ours.stdout + ours.stderr
-    for flag in ("-ra", "--tb=short", "--durations=10"):
+    for flag in ("-ra", "-r", "--tb=short", "--durations=10"):  # `-r fE`: two tokens
         assert f"NOTE: {flag} is a pytest reporting option" in ours.stderr, ours.stderr
     # `-p no:NAME` is honoured (the plugin stays off), so it is not noted as ignored
     assert "NOTE: -p " not in ours.stderr

@@ -96,7 +96,7 @@ _WINDOWS = sys.platform == "win32"
 #: | entry point | why running without it cannot change an outcome or an id |
 #: |---|---|
 #: | ``xdist``, ``xdist.looponfail`` | every behaviour is behind a flag (``-n``, ``--dist``, ``--tx``, ``-f``): rustest owns ``-n``, and any other xdist flag is an unrecognized argument that already hands off. Its ``xdist_group`` mark only steers scheduling, and ``worker_id``/``testrun_uid`` are fixtures a test must request, so a missing one is a loud setup error |
-#: | ``pytest_cov`` | flag-gated (``--cov*``: rustest implements ``--cov`` and ``--cov-report``, the rest hand off); its ``no_cover`` mark and fixtures only steer what coverage records, never an outcome |
+#: | ``pytest_cov`` | flag-gated (``--cov*``: rustest implements ``--cov``, ``--cov-report``, ``--cov-fail-under`` and ``--no-cov``; branch coverage and the rest hand off); its ``no_cover`` mark and fixtures only steer what coverage records, never an outcome |
 #: | ``asyncio`` | pytest-asyncio's loop-scope model is what rustest emulates (``@mark.asyncio``, ``asyncio_default_*_loop_scope``); the one difference, ``asyncio_mode`` defaulting to ``auto`` here against ``strict`` there, is documented under "where rustest is more permissive" |
 #: | ``pytest_mock`` | the ``mocker`` fixture is a port of pytest-mock 3.15.1 (``_builtins.py``) |
 #: | ``icdiff`` | rewrites the text of a failed assertion (``pytest_assertrepr_compare``), never whether it fails; its options are flags (unknown ones hand off) |
@@ -141,6 +141,8 @@ SAFE_PLUGINS: Final = frozenset(
         "pytest_order",
         "env",
         "socket",
+        "time_machine",
+        "run-parallel",
     }
 )
 

@@ -70,6 +70,7 @@ Branch coverage is **not implemented** (see :func:`branch_refusal`).
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 from typing import TYPE_CHECKING, Final, cast
@@ -473,8 +474,14 @@ def combine_and_report(
     data_file: str,
     reports: Sequence[tuple[str, str | None]],
     stream: TextIO,
-) -> float:
-    """Combine the workers' data files, then render *reports*.  Returns the total percentage.
+    fail_under: float | None = None,
+) -> tuple[float, bool]:
+    """Combine the workers' data files, then render *reports*.  Returns the total percentage
+    and whether it is below *fail_under* (the coverage configuration's when ``None``).
+
+    The reports, their order, their "written to" lines and the threshold are pytest-cov's
+    (`pytest_cov/engine.py::CovController.summary`, `plugin.py::pytest_runtestloop` and
+    ``pytest_terminal_summary``); every renderer is coverage.py's own.
 
     ``combine`` is coverage.py's own multi-process merge -- the code path ``coverage combine``
     runs after ``coverage run -p`` -- so the merge rules (file identity, line-bit union,
@@ -503,15 +510,63 @@ def combine_and_report(
     _touch_unexecuted(cov, sources)
     cov.save()
 
-    total = 0.0
-    for kind, destination in reports:
-        if kind == "term":
-            total = cov.report(file=stream)
-        elif kind == "xml":
-            total = cov.xml_report(outfile=destination or "coverage.xml")
-        else:  # pragma: no cover - the CLI rejects anything else before we get here
-            raise ValueError(f"unsupported --cov-report kind: {kind!r}")
-    return total
+    chosen = dict(reports)  # pytest-cov keeps one entry per type: the last one given wins
+    _ = chosen.pop("", None)  # `--cov-report=`: no report
+    config = cov.config
+    precision: int = config.precision
+    total: float = cov.report(
+        ignore_errors=True, output_format="total", precision=precision, file=io.StringIO()
+    )
+    if "term" in chosen or "term-missing" in chosen:
+        _ = cov.report(
+            show_missing=("term-missing" in chosen) or None,
+            skip_covered=("skip-covered" in chosen.values()) or None,
+            ignore_errors=True,
+            file=stream,
+            precision=precision,
+        )
+    if "annotate" in chosen:
+        directory = chosen["annotate"]
+        cov.annotate(ignore_errors=True, directory=directory)
+        where = f"to dir {directory}" if directory else "next to source"
+        _ = stream.write(f"Coverage annotated source written {where}\n")
+    if "html" in chosen:
+        _ = cov.html_report(ignore_errors=True, directory=chosen["html"])
+        _ = stream.write(f"Coverage HTML written to dir {chosen['html'] or config.html_dir}\n")
+    if "xml" in chosen:
+        _ = cov.xml_report(ignore_errors=True, outfile=chosen["xml"])
+        _ = stream.write(f"Coverage XML written to file {chosen['xml'] or config.xml_output}\n")
+    if "json" in chosen:
+        _ = cov.json_report(ignore_errors=True, outfile=chosen["json"])
+        _ = stream.write(f"Coverage JSON written to file {chosen['json'] or config.json_output}\n")
+    for kind, mode, verb in (("markdown", "w", "written"), ("markdown-append", "a", "appended")):
+        if kind in chosen:
+            path = chosen[kind] or "coverage.md"
+            with open(path, mode, encoding="utf-8") as out:
+                _ = cov.report(ignore_errors=True, file=out, output_format="markdown")
+            _ = stream.write(f"Coverage Markdown information {verb} to file {path}\n")
+    if "lcov" in chosen:
+        _ = cov.lcov_report(ignore_errors=True, outfile=chosen["lcov"])
+        _ = stream.write(f"Coverage LCOV written to file {chosen['lcov'] or config.lcov_output}\n")
+
+    if fail_under is None:
+        fail_under = config.fail_under
+    if not fail_under:
+        return total, False
+    from coverage.results import display_covered, should_fail_under
+
+    failed = bool(should_fail_under(total, fail_under, precision))
+    if failed:
+        _ = stream.write(
+            f"\nERROR: Coverage failure: total of {display_covered(total, precision)}"
+            + f" is less than fail-under={fail_under:.{precision}f}\n"
+        )
+    low = total < fail_under
+    _ = stream.write(
+        f"{'FAIL ' if low else ''}Required test coverage of {fail_under}%"
+        + f" {'not reached' if low else 'reached'}. Total coverage: {total:.2f}%\n"
+    )
+    return total, failed
 
 
 def _touch_unexecuted(cov: Any, sources: Sequence[str]) -> None:
@@ -546,27 +601,30 @@ def _touch_unexecuted(cov: Any, sources: Sequence[str]) -> None:
     data.touch_files(paths, None)
 
 
+#: pytest-cov's report types (`pytest_cov/plugin.py::validate_report`).
+_TERM_REPORTS: Final = ("term", "term-missing")
+_FILE_REPORTS: Final = ("annotate", "html", "xml", "json", "markdown", "markdown-append", "lcov")
+
+
 def parse_report_spec(spec: str) -> tuple[str, str | None]:
-    """``--cov-report`` -> ``(kind, destination)``, or raise `ValueError` naming the subset.
+    """``--cov-report`` -> ``(type, destination or modifier)``; pytest-cov's ``validate_report``.
 
-    pytest-cov's grammar is ``TYPE`` or ``TYPE:DESTINATION`` (``--cov-report=xml:cov.xml``),
-    and this accepts exactly that for the two types rustest implements.
-
-    The refusal names the unsupported type rather than saying "invalid", because every one of
-    ``html``/``json``/``lcov``/``annotate``/``term-missing`` is a *real* pytest-cov value that a
-    user has in a Makefile, and being told "term-missing is not supported yet" is actionable
-    where "invalid --cov-report" is not.
+    ``TYPE``, ``TYPE:DESTINATION`` for the file reports, ``term[-missing]:skip-covered``, and
+    the empty string for "no report".  Anything else is a `ValueError` in pytest-cov's words.
     """
-    kind, _, destination = spec.partition(":")
+    kind, separator, rest = spec.partition(":")
     kind = kind.strip()
-    if kind not in ("term", "xml"):
+    if kind not in ("", *_TERM_REPORTS, *_FILE_REPORTS):
+        choices = [*_TERM_REPORTS, *_FILE_REPORTS]
+        raise ValueError(f'--cov-report: invalid choice: "{spec}" (choose from "{choices}")')
+    if not separator or (kind in _TERM_REPORTS and rest == "skip-covered"):
+        return kind, rest or None
+    if kind not in _FILE_REPORTS:
         raise ValueError(
-            f"--cov-report={spec!r}: rustest supports `term` and `xml[:PATH]` only"
-            + " (html, json, lcov, annotate, term-missing and the skip-covered modifiers are"
-            + " not implemented yet). The combined data file is written to .coverage in"
-            + " coverage.py's own format, so `coverage html` after the run produces the rest."
+            f'--cov-report: output specifier not supported for: "{spec}"'
+            + f' (choose from "{list(_FILE_REPORTS)}")'
         )
-    return kind, destination or None
+    return kind, rest or None
 
 
 def resolve_sources(raw: Iterable[str], rootdir: str) -> list[str]:

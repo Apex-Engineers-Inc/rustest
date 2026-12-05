@@ -200,31 +200,79 @@ IGNORED_PYTEST_FLAGS: dict[str, int] = {
     "--showlocals": 0,
     "-l": 0,
     "--full-trace": 0,
+    "--pdbcls": 1,  # the debugger class for `--pdb`, which is not a rustest option
+}
+
+#: pytest-benchmark options that tune or present a benchmark (flag -> takes a value). With the
+#: plugin installed they are dropped without a note: a test that uses the ``benchmark``
+#: fixture takes the session to pytest, these flags with it, and no other test reads them.
+#: Left out: ``--benchmark-only`` (it skips every other test) and the options that write or
+#: compare saved runs.
+_BENCHMARK_TUNING_FLAGS: dict[str, int] = {
+    "--benchmark-calibration-precision": 1,
+    "--benchmark-columns": 1,
+    "--benchmark-disable-gc": 0,
+    "--benchmark-group-by": 1,
+    "--benchmark-max-time": 1,
+    "--benchmark-min-rounds": 1,
+    "--benchmark-min-time": 1,
+    "--benchmark-name": 1,
+    "--benchmark-quiet": 0,
+    "--benchmark-sort": 1,
+    "--benchmark-time-unit": 1,
+    "--benchmark-timer": 1,
+    "--benchmark-verbose": 0,
+    "--benchmark-warmup": 1,
+    "--benchmark-warmup-iterations": 1,
 }
 
 
-def _drop_ignored_pytest_flags(raw: list[str]) -> tuple[list[str], list[str]]:
-    """Split *raw* into (what the parser sees, what was dropped).
+def _fail_under(text: str) -> float:
+    """``--cov-fail-under``'s value: pytest-cov's ``validate_fail_under``."""
+    try:
+        value = int(text)
+    except ValueError:
+        try:
+            value = float(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("An integer or float value is required.") from None
+    if value > 100:
+        raise argparse.ArgumentTypeError("The maximum value is 100.")
+    return value
 
-    ``-rA``/``-ra``/``-rfE`` are handled apart from the table because pytest's ``-r`` takes
-    its characters **attached** and there is no separate-token form to consume.
+
+def _drop_ignored_pytest_flags(raw: list[str]) -> tuple[list[str], list[str]]:
+    """Split *raw* into (what the parser sees, what was dropped and is worth a note).
+
+    ``-rA``/``-ra``/``-rfE`` are handled apart from the table because ``-r``'s characters
+    are nearly always **attached**; ``-r a`` (two tokens) is accepted too.
     """
     kept: list[str] = []
     dropped: list[str] = []
+    quiet: dict[str, int] = {}
+    if any(token.startswith("--benchmark-") for token in raw):
+        from ._fallback import installed_plugins
+
+        if "benchmark" not in _blocked_plugins(raw) and any(
+            name == "benchmark" for name, _ in installed_plugins()
+        ):
+            quiet = _BENCHMARK_TUNING_FLAGS
     index = 0
     while index < len(raw):
         token = raw[index]
         index += 1
         # `-r` + report characters, always attached (`-ra`, `-rfEsxX`).
-        if len(token) > 2 and token.startswith("-r") and not token.startswith("--"):
+        if token.startswith("-r") and not token.startswith("--"):
             dropped.append(token)
+            index += token == "-r" and index < len(raw)  # `-r a`: the characters follow
             continue
         name, _, inline = token.partition("=")
-        takes = IGNORED_PYTEST_FLAGS.get(name)
+        takes = IGNORED_PYTEST_FLAGS.get(name, quiet.get(name))
         if takes is None:
             kept.append(token)
             continue
-        if name != "-p":  # read already (`_plugin_names`, `_blocked_plugins`): not ignored
+        # `-p` is read already (`_plugin_names`, `_blocked_plugins`): not ignored
+        if name != "-p" and name not in quiet:
             dropped.append(token)
         # `--tb short` (separate token) as well as `--tb=short`; only consume when the flag
         # takes a value and did not already carry one, and never consume another flag.
@@ -475,13 +523,29 @@ def build_parser() -> _Parser:
         dest="cov_report",
         action="append",
         metavar="TYPE",
-        help="Coverage report to produce: `term` (default) or `xml[:PATH]`. Repeatable.",
+        help=(
+            "Coverage report to produce (pytest-cov's types): `term` (default), `term-missing`,"
+            " `html`, `xml`, `json`, `lcov`, `annotate`, `markdown`. Repeatable."
+        ),
+    )
+    _ = parser.add_argument(
+        "--cov-fail-under",
+        dest="cov_fail_under",
+        type=_fail_under,
+        metavar="MIN",
+        help="Fail the run if the total coverage is less than MIN percent.",
+    )
+    _ = parser.add_argument(
+        "--no-cov",
+        dest="no_cov",
+        action="store_true",
+        help="Switch coverage off, whatever other --cov options say.",
     )
     _ = parser.add_argument(
         "--cov-branch",
         dest="cov_branch",
         action="store_true",
-        help="Not implemented: rustest measures line coverage only. Refused rather than ignored.",
+        help="Branch coverage, which rustest does not measure: the session goes to pytest.",
     )
     # `--llm` and its two satellites. The flag *surface* is 0.18's, deliberately -- a project
     # that already scripts `rustest --llm`, `--llm-full` or `--llm-schema` keeps working -- while
@@ -552,6 +616,8 @@ def build_parser() -> _Parser:
         cov=None,
         cov_report=None,
         cov_branch=False,
+        cov_fail_under=None,
+        no_cov=False,
         llm=False,
         llm_full=False,
         llm_schema=False,
@@ -582,6 +648,7 @@ def _run_with(
         verbosity=_verbosity(args),
         cov=args.cov,
         cov_report=args.cov_report,
+        cov_fail_under=args.cov_fail_under,
         llm=args.llm,
         llm_full=args.llm_full,
         color=args.color,
@@ -1066,7 +1133,7 @@ def _rejected(
 
     Only ``unrecognized arguments`` goes to pytest. A rustest flag with a bad or missing
     value (``-n abc``) is rustest's own usage error, as are the removed ``--pytest-compat``
-    and ``--v1``, malformed ``-o``, and the ``--llm-full``/``--cov-report``/``--cov-branch``
+    and ``--v1``, malformed ``-o``, and the ``--llm-full`` and ``--cov-branch``
     refusals: none of those is "pytest may accept this". Without pytest installed the
     original usage error is printed too.
     """
@@ -1551,8 +1618,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except _ArgError as exc:
         return _rejected(parser, exc, raw, user_argv, origin)
 
-    # Inert-flag refusals, in the shape `--cov-report`-without-`--cov` already uses below.
-    # `--llm-full` alone changes nothing about a human run, and accepting it would be the
+    # Inert-flag refusal: `--llm-full` alone changes nothing about a human run, and accepting it would be the
     # silent no-op this CLI refuses everywhere else.
     if args.llm_full and not args.llm:
         print(
@@ -1562,22 +1628,37 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 4
 
-    # `--cov-branch` must be refused even when it is the *only* coverage flag given: a
-    # `--cov-branch` with no `--cov` is still a request rustest cannot honour, and answering
-    # it with a silent nothing is the failure mode `_coverage.branch_refusal` exists to
-    # name.
+    if args.no_cov:  # pytest-cov's switch: every other coverage option is then inert
+        args.cov = args.cov_report = args.cov_fail_under = None
+        args.cov_branch = False
+    if args.cov is None:  # pytest-cov registers nothing without `--cov`: `--cov-branch` is inert
+        args.cov_branch = False
+    # Branch coverage is pytest-cov's to measure: a line percentage under a branch setting
+    # would overstate. Asked for by the flag or, quietly, by the coverage configuration; the
+    # session goes to pytest, and is refused only where it may not (`--no-pytest-fallback`).
+    branch = "--cov-branch" if args.cov_branch else None
+    if branch is None and args.cov is not None and parser.fallback:
+        try:
+            from ._coverage import config_requests_branch
+
+            if config_requests_branch():
+                branch = "branch = True in the coverage configuration"
+        except ImportError:  # no coverage.py: `core.run` says so
+            pass
+    if branch is not None and parser.fallback:
+        return _hand_to_pytest(
+            parser,
+            raw,
+            user_argv,
+            [f"{branch} asks for branch coverage, and rustest measures lines only"],
+        )
     if args.cov_branch:
         from ._coverage import branch_refusal
 
         print(f"ERROR: {branch_refusal()}", file=sys.stderr)
         return 4
-    if args.cov is None and args.cov_report:
-        print(
-            "ERROR: --cov-report was given without --cov, so there is nothing to report on."
-            + " Add --cov (optionally --cov=PATH).",
-            file=sys.stderr,
-        )
-        return 4
+    # `--cov-report` and `--cov-fail-under` without `--cov` do nothing, as under pytest-cov
+    # (an `addopts` line often carries them while `--cov` is given only in CI).
     concurrency = _asyncio_concurrency(args.asyncio_concurrency, resolved.get("rootdir"))
     if isinstance(concurrency, str):
         print(f"ERROR: {concurrency}", file=sys.stderr)
@@ -1626,6 +1707,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 4
+        if args.cov is not None and parser.fallback:
+            return _hand_to_pytest(
+                parser,
+                raw,
+                user_argv,
+                ["--cov with --collect-only measures import-time lines, which rustest does not"],
+            )
         if args.cov is not None:
             # Collect-only runs no test, so the only lines it could report are import-time
             # ones. Refused rather than answered with a number that means nothing.

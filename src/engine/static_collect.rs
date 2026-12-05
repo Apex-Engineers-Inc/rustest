@@ -193,11 +193,17 @@ pub const PLUGIN_FIXTURES: &[&str] = &[
     "hydra_restore_singletons",
     "hydra_sweep_runner",
     "hydra_task_runner",
+    "iteration_index",
+    "num_iterations",
+    "num_parallel_threads",
     "platformdirs_isolated",
     "snap_compare",
     "snapshot",
     "socket_disabled",
     "socket_enabled",
+    "thread_comp",
+    "thread_index",
+    "time_machine",
 ];
 
 /// The first [`PLUGIN_FIXTURES`] name *source* mentions as a whole word -- a parameter, a
@@ -1889,6 +1895,10 @@ impl<'a> Scan<'a> {
                 | "disable_socket"
                 | "enable_socket"
                 | "allow_hosts"
+                | "time_machine"
+                | "parallel_threads"
+                | "force_parallel_threads"
+                | "iterations"
         ) {
             return Err(Dynamic::new(
                 Reason::NonLiteralMark,

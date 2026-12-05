@@ -783,6 +783,20 @@ _PLUGIN_FLAGS: Final[Mapping[str, frozenset[str]]] = {
     "socket": frozenset(
         {"--allow-hosts", "--allow-unix-socket", "--disable-socket", "--force-enable-socket"}
     ),
+    # time-machine 3.6.0, pytest-run-parallel 0.10.0
+    "time_machine": frozenset(),
+    "run-parallel": frozenset(
+        {
+            "--forever",
+            "--ignore-gil-enabled",
+            "--iterations",
+            "--mark-ctypes-as-unsafe",
+            "--mark-hypothesis-as-unsafe",
+            "--mark-warnings-as-unsafe",
+            "--parallel-threads",
+            "--skip-thread-unsafe",
+        }
+    ),
 }
 
 #: What ``getoption`` and ``config.option`` answer for a loaded plugin's options: their
@@ -900,6 +914,21 @@ _PLUGIN_MARKER_LINES: Final[Mapping[str, tuple[str, ...]]] = {
         "enable_socket(): Enable socket connections for a specific test",
         "allow_hosts([hosts]): Restrict socket connection to defined list of hosts",
     ),
+    "time_machine": ("time_machine(...): set the time with time-machine",),
+    "run-parallel": (
+        "parallel_threads(n): run the given test function in parallel "
+        + "using `n` threads. Deprecated if `n` is greater than 1. Use either "
+        + "the parallel_threads_limit or force_parallel_threads marker to make "
+        + "your intention clearer.",
+        "parallel_threads_limit(n): run the given test function in parallel "
+        + "using a maximum of `n` threads.",
+        "force_parallel_threads(n): force the given test function to run in "
+        + "parallel using `n` threads, overriding the --parallel-threads "
+        + "command-line argument and any parallel_threads_limit marker. Use "
+        + "this to ensure a test always runs with a specific number of threads.",
+        "iterations(n): run the given test function `n` times in each thread",
+        "thread_unsafe: mark the test function as single-threaded",
+    ),
 }
 
 #: Installed plugins rustest runs without while no selected test uses them
@@ -938,6 +967,21 @@ _PLUGIN_USES: Final[Mapping[str, tuple[frozenset[str], frozenset[str]]]] = {
     "socket": (
         frozenset({"disable_socket", "enable_socket", "allow_hosts"}),
         frozenset({"socket_disabled", "socket_enabled"}),
+    ),
+    "time_machine": (frozenset({"time_machine"}), frozenset({"time_machine"})),
+    # One thread and one iteration unless a flag or one of these marks says otherwise;
+    # `thread_unsafe` and `parallel_threads_limit` can only lower the count.
+    "run-parallel": (
+        frozenset({"parallel_threads", "force_parallel_threads", "iterations"}),
+        frozenset(
+            {
+                "iteration_index",
+                "num_iterations",
+                "num_parallel_threads",
+                "thread_comp",
+                "thread_index",
+            }
+        ),
     ),
 }
 
