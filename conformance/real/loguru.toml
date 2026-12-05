@@ -1,0 +1,29 @@
+# loguru -- logging; `filterwarnings = error`, heavy use of capsys, tmp_path and
+# freezegun. The `dev` extra pins pytest 9.1.1 for this Python. Left out: pytest-cov,
+# and pytest-mypy-plugins with mypy (a type-checking plugin that collects `.yml`
+# files), tox, pre-commit, Sphinx, build, twine.
+
+[repo]
+kind = "oss"
+url = "https://github.com/Delgan/loguru.git"
+tag = "0.8.0"
+rev = "28349be3cd740867bc947eef741c69370ca45735"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==9.1.1", "colorama==0.4.6", "freezegun==1.5.0"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

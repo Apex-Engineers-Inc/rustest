@@ -6,6 +6,9 @@ Three questions, one table each:
 2. **Speed, like for like.** One worker against serial pytest; four against ``pytest -n 4``.
 3. **Everything on.** One worker per CPU, warm cache, against ``pytest -n <cpus>``.
 
+The four-worker comparison is also made with no cache directory at all (the ``cold`` leg):
+the first run on a machine, and every run of a CI job that does not keep ``.rustest_cache``.
+
 Every leg runs ``--survey-rounds`` times and the legs are rotated each round, so machine
 drift lands on every leg rather than on the last one. A round's rustest legs are compared
 with *that round's* serial pytest. A test whose status changes between pytest's own runs is
@@ -28,6 +31,8 @@ from . import real
 
 SURVEY_DIR: Final = real.REAL_DIR / "survey"
 CPUS: Final = os.cpu_count() or 4
+#: The leg that runs with the suite's cache directory set aside.
+COLD: Final = f"rustest -n {real.WORKERS} cold"
 #: (label, runner, workers). ``0`` workers is serial pytest.
 LEGS: Final = [
     ("pytest", "pytest", 0),
@@ -36,6 +41,7 @@ LEGS: Final = [
     (f"rustest -n {real.WORKERS}", "rustest", real.WORKERS),
     (f"pytest -n {CPUS}", "pytest", CPUS),
     (f"rustest -n {CPUS}", "rustest", CPUS),
+    (COLD, "rustest", real.WORKERS),
 ]
 
 
@@ -61,10 +67,22 @@ def survey_target(name: str, rounds: int, *, tree: bool) -> dict[str, Any]:
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
 
-    def leg(runner: str, workers: int) -> real.RunOutcome:
+    def leg(label: str, runner: str, workers: int) -> real.RunOutcome:
         if runner == "pytest":
             return real.run_pytest_real(target, tmp, workers=workers or None)
-        return real.run_rustest_real(target, tmp, tree=tree, workers=workers)
+        if label != COLD:
+            return real.run_rustest_real(target, tmp, tree=tree, workers=workers)
+        cache = real.WORK_DIR / "_cache" / target.name
+        aside = cache.with_name(cache.name + ".warm")
+        shutil.rmtree(aside, ignore_errors=True)
+        if cache.exists():
+            _ = cache.rename(aside)
+        try:
+            return real.run_rustest_real(target, tmp, tree=tree, workers=workers)
+        finally:
+            shutil.rmtree(cache, ignore_errors=True)
+            if aside.exists():
+                _ = aside.rename(cache)
 
     seconds: dict[str, list[float]] = {label: [] for label, _, _ in LEGS}
     warm: dict[str, list[bool | None]] = {label: [] for label, _, _ in LEGS}
@@ -77,7 +95,7 @@ def survey_target(name: str, rounds: int, *, tree: bool) -> dict[str, Any]:
                 errors[label] = "not run: the suite cannot use more than one worker"
                 continue
             try:
-                run = leg(runner, workers)
+                run = leg(label, runner, workers)
             except Exception as exc:  # noqa: BLE001 - one leg's fault must not lose the rest
                 errors[label] = repr(exc)[:300]
                 continue
@@ -139,7 +157,7 @@ def render(rows: list[dict[str, Any]]) -> str:
         return "\n".join(lines)
 
     def ratio(row: dict[str, Any], base: str, leg: str) -> str:
-        a, b = _median(row["seconds"][base]), _median(row["seconds"][leg])
+        a, b = _median(row["seconds"][base]), _median(row["seconds"].get(leg, []))
         return f"{a / b:.2f}x" if a and b else ""
 
     def agree(row: dict[str, Any]) -> list[object]:
@@ -162,7 +180,7 @@ def render(rows: list[dict[str, Any]]) -> str:
         return lambda row: [
             row["suite"],
             _median(row["seconds"][a]),
-            _median(row["seconds"][b]),
+            _median(row["seconds"].get(b, [])) or "",
             ratio(row, a, b),
         ]
 
@@ -185,6 +203,8 @@ def render(rows: list[dict[str, Any]]) -> str:
                     ["suite", f"pytest -n {n}", f"rustest -n {n}", "speedup"],
                     speed(f"pytest -n {n}", f"rustest -n {n}"),
                 ),
+                f"### {n} workers, no cache directory (a first run)",
+                table(["suite", f"pytest -n {n}", COLD, "speedup"], speed(f"pytest -n {n}", COLD)),
                 f"## 3. Everything on ({top} workers, warm cache)",
                 table(
                     [

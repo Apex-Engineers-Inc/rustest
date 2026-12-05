@@ -1,0 +1,27 @@
+# platformdirs -- per-platform directories; parametrized fixtures and pytest-mock.
+# The `test` group requires pytest>=9.0.2. Left out: diff-cover.
+
+[repo]
+kind = "oss"
+url = "https://github.com/tox-dev/platformdirs.git"
+tag = "4.14.8"
+rev = "0eb91ada2febafcddab5ecd99ece8b7b5a4baf1f"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==9.2.0", "appdirs==1.4.4", "covdefaults>=2.3", "pytest-cov>=7", "pytest-mock>=3.15.1"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

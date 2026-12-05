@@ -1,0 +1,28 @@
+# cattrs -- structuring; hypothesis throughout, config in pytest 9's native
+# `[tool.pytest]` table with `--benchmark-*` addopts. Left out: pytest-typing and
+# mypy (a type-checking plugin), coverage.
+
+[repo]
+kind = "oss"
+url = "https://github.com/python-attrs/cattrs.git"
+tag = "v26.2.1"
+rev = "995d66ad358db7e4c9f9285e61cba65e73b960b8"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==9.2.0", "hypothesis>=6.135.26", "pytest-benchmark>=5.1.0", "immutables>=0.21"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}[ujson,orjson,msgpack,pyyaml,tomlkit,cbor2,bson,msgspec]"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

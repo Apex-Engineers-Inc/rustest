@@ -1,0 +1,28 @@
+# markupsafe -- string escaping; a conftest fixture parametrized over the native and
+# C implementations, `filterwarnings = error`, and pytest-run-parallel in the `tests`
+# group.
+
+[repo]
+kind = "oss"
+url = "https://github.com/pallets/markupsafe.git"
+tag = "3.0.4"
+rev = "ece26078ec168ebac69f02877238e68d4b376c91"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "pytest-run-parallel"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

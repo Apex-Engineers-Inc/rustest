@@ -1,0 +1,28 @@
+# pluggy -- pytest's own plugin manager. `filterwarnings = error` in tox.ini's
+# `[pytest]` section; the `testing` group declares pytest-benchmark (its benchmark
+# module uses the `benchmark` fixture).
+
+[repo]
+kind = "oss"
+url = "https://github.com/pytest-dev/pluggy.git"
+tag = "1.7.0"
+rev = "4c7f6365f2dde09c11e72db67d0f615231d64c19"
+test_paths = ["testing"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "pytest-benchmark"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]
