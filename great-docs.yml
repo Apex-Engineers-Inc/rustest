@@ -98,12 +98,28 @@ include_in_header:
         }
       })();
       </script>
+  # Mark the verdict word at the start of a table cell (the comparison tables' "Yes",
+  # "Partly", "No", "Handed to pytest") so the stylesheet can put rustest's own pass/fail
+  # glyph in front of it. Only a whole word followed by nothing or punctuation counts, so
+  # "No tests were collected" and "Not configurable" are left alone.
+  - text: |
+      <script>
+      document.addEventListener("DOMContentLoaded", function () {
+        var KINDS = { "Yes": "yes", "Partly": "partly", "No": "no", "Handed to pytest": "handed" };
+        var RE = /^(Yes|Partly|No|Handed to pytest)(?=$|[,.;:])/;
+        document.querySelectorAll("main.content td").forEach(function (td) {
+          var m = RE.exec(td.innerHTML.trim());
+          if (!m) return;
+          td.innerHTML = '<span class="rt-st rt-st-' + KINDS[m[1]] + '">' + m[1] + "</span>" +
+            td.innerHTML.trim().slice(m[1].length);
+        });
+      });
+      </script>
 
-# Deep orange, which is the colour the previous site ran and the one this project is
-# recognised by. `docs/assets/rustest.css` builds the rest of the palette out from it.
+# The logo's oxide. `docs/assets/rustest.css` carries the rest of the palette.
 accent_color:
-  light: "#d84315"
-  dark: "#ff7043"
+  light: "#b93d0b"
+  dark: "#f27c42"
 
 authors:
   - name: rustest contributors
@@ -134,48 +150,50 @@ jupyter: python3
 # (`src/engine/collect.rs::is_markdown`), so authoring in `.md` is what keeps every example on
 # these pages executing as a test in CI. See `user_guide/markdown-testing.md`.
 user_guide:
-  - section: "Get Started"
+  # `text:` is the sidebar label. Without it great-docs title-cases the filename, which is
+  # how the sidebar came to say "Intro Why Test", "Cli" and "Llm Output".
+  - section: "Get started"
     contents:
-      - index.md
-      - installation.md
-      - quickstart.md
-  - section: "New to Testing?"
+      - {text: "Home", href: index.md}
+      - {text: "Installation", href: installation.md}
+      - {text: "Quick start", href: quickstart.md}
+  - section: "New to testing"
     contents:
-      - intro-why-test.md
-      - intro-testing-basics.md
-      - intro-first-test.md
-      - intro-fixtures.md
-      - intro-organizing.md
-      - intro-parametrization.md
-  - section: "Writing Tests"
+      - {text: "Why test at all?", href: intro-why-test.md}
+      - {text: "Testing basics", href: intro-testing-basics.md}
+      - {text: "Your first test", href: intro-first-test.md}
+      - {text: "Reusable setup with fixtures", href: intro-fixtures.md}
+      - {text: "Organizing a suite", href: intro-organizing.md}
+      - {text: "Many cases, one test", href: intro-parametrization.md}
+  - section: "Writing tests"
     contents:
-      - writing-tests.md
-      - fixtures.md
-      - parametrization.md
-      - marks.md
-      - test-classes.md
-      - assertions.md
-      - async-testing.md
-  - section: "Running Tests"
+      - {text: "Writing tests", href: writing-tests.md}
+      - {text: "Fixtures", href: fixtures.md}
+      - {text: "Parametrization", href: parametrization.md}
+      - {text: "Marks and skipping", href: marks.md}
+      - {text: "Test classes", href: test-classes.md}
+      - {text: "Assertions", href: assertions.md}
+      - {text: "Async tests", href: async-testing.md}
+  - section: "Running tests"
     contents:
-      - cli.md
-      - project-structure.md
-      - markdown-testing.md
-      - coverage.md
-      - llm-output.md
-      - python-api.md
+      - {text: "Command line", href: cli.md}
+      - {text: "Project layout and imports", href: project-structure.md}
+      - {text: "Testing Markdown docs", href: markdown-testing.md}
+      - {text: "Coverage", href: coverage.md}
+      - {text: "Output for LLM agents", href: llm-output.md}
+      - {text: "Python API", href: python-api.md}
   - section: "Coming from pytest"
     contents:
-      - pytest-compat.md
-      - comparison.md
-      - pytest-plugins.md
-      - migration-guide.md
-  - section: "Reference & Internals"
+      - {text: "pytest compatibility", href: pytest-compat.md}
+      - {text: "Side-by-side comparison", href: comparison.md}
+      - {text: "pytest plugins", href: pytest-plugins.md}
+      - {text: "Upgrading rustest", href: migration-guide.md}
+  - section: "Reference and internals"
     contents:
-      - performance.md
-      - async-event-loops.md
-      - development.md
-      - changelog.md
+      - {text: "Performance", href: performance.md}
+      - {text: "Async event loops", href: async-event-loops.md}
+      - {text: "Contributing", href: development.md}
+      - {text: "Changelog", href: changelog.md}
 
 # The API reference, auto-generated from `python/rustest`'s docstrings. This replaces the
 # five hand-written `docs/api/*.md` pages, which are deleted -- they had to be edited by

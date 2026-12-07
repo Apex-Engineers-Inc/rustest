@@ -1,511 +1,580 @@
-/* rustest documentation theme.
+/* rustest documentation theme: "oxide and patina".
  *
  * Loaded after great-docs' own SCSS (Quarto puts `format.html.css` last), so declarations
- * here win without needing `!important` except where great-docs already used it.
+ * here win without `!important` except where great-docs already used it.
  *
- * The palette is the one the previous Zensical site ran: Material's deep orange for the
- * chrome, orange for accents, and the logo's teal as the "this passed" colour. Type is
- * Inter and JetBrains Mono, which is also what that site loaded.
+ * Both colours come from the logo: the bolt is iron oxide, the check is the green patina
+ * that metal grows. Oxide is the interactive colour (links, the active page); patina means
+ * "this passed", which is what it means in rustest's own terminal output. The ground is a
+ * cool neutral, so neither colour reads as decoration.
+ *
+ * Type: Archivo, widened slightly, for headings (a stamped, machine-plate grotesque);
+ * Atkinson Hyperlegible Next for reading; IBM Plex Mono for code and terminal text.
  */
 
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap");
 
 /* ─── Tokens ──────────────────────────────────────────────────────────────── */
 
 :root {
-  --rt-orange: #f4511e;
-  --rt-orange-bright: #ff5722;
-  --rt-orange-deep: #d84315;
-  --rt-amber: #ff9100;
-  --rt-teal: #15ae9f;
+  --rt-ground: #f6f7f5;
+  --rt-raised: #ffffff;
+  --rt-sunk: #eceeeb;
+  --rt-ink: #1c2326;
+  --rt-steel: #5a676c;
+  --rt-rule: #d9dedb;
+  --rt-oxide: #b93d0b;
+  --rt-oxide-soft: rgba(185, 61, 11, 0.1);
+  --rt-patina: #0f6f63;
+  --rt-patina-soft: rgba(15, 111, 99, 0.1);
+  --rt-amber: #9a6100;
+  --rt-code-tint: rgba(28, 35, 38, 0.065);
 
-  --rt-ink: #1b1d21;
-  --rt-ink-soft: #5b6068;
-  --rt-surface: #ffffff;
-  --rt-surface-sunk: #f7f7f9;
-  --rt-line: rgba(27, 29, 33, 0.12);
-
-  /* The bar is a translucent pane over whatever scrolls beneath it, which is the effect
-   * the previous site had and the one worth keeping: measured off it, the header was the
-   * page background at 70% alpha with an 8px blur, not a coloured fill. Orange stays on
-   * the mark and the accents, where it reads as brand rather than as chrome. */
-  --rt-navbar-tint: rgba(255, 255, 255, 0.72);
-  --rt-navbar-ink: #1b1d21;
-  --rt-navbar-line: rgba(27, 29, 33, 0.1);
-
-  --rt-radius: 10px;
-  --rt-radius-lg: 16px;
-  --rt-shadow: 0 1px 2px rgba(16, 18, 22, 0.06), 0 8px 24px rgba(16, 18, 22, 0.06);
-  --rt-shadow-lift: 0 2px 4px rgba(16, 18, 22, 0.08), 0 16px 40px rgba(16, 18, 22, 0.12);
+  --rt-sans: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  --rt-display: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --rt-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "SF Mono", monospace;
 }
 
-:root[data-bs-theme="dark"] {
-  --rt-orange: #ff7043;
-  --rt-orange-bright: #ff8a65;
-  --rt-orange-deep: #ff5722;
-  --rt-amber: #ffab40;
-  --rt-teal: #2fd0bd;
-
-  --rt-ink: #e6e8ec;
-  --rt-ink-soft: #a0a6b0;
-  --rt-surface: #21242c;
-  --rt-surface-sunk: #1a1c22;
-  --rt-line: rgba(230, 232, 236, 0.14);
-
-  --rt-navbar-tint: rgba(11, 12, 15, 0.62);
-  --rt-navbar-ink: #e6e8ec;
-  --rt-navbar-line: rgba(230, 232, 236, 0.1);
-
-  --rt-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
-  --rt-shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.45);
+:root[data-bs-theme="dark"],
+html.quarto-dark,
+body.quarto-dark {
+  --rt-ground: #11181a;
+  --rt-raised: #172023;
+  --rt-sunk: #0c1214;
+  --rt-ink: #e3e9e8;
+  --rt-steel: #93a2a5;
+  --rt-rule: #26322f;
+  --rt-oxide: #f27c42;
+  --rt-oxide-soft: rgba(242, 124, 66, 0.14);
+  --rt-patina: #45c4b0;
+  --rt-patina-soft: rgba(69, 196, 176, 0.13);
+  --rt-amber: #e3a640;
+  --rt-code-tint: rgba(227, 233, 232, 0.08);
 }
 
-/* ─── Type ────────────────────────────────────────────────────────────────── */
+/* great-docs styles its chrome through its own `--gd-*` variables, redefined under
+ * `body.quarto-dark` for dark mode. Pointing them at the palette is what makes every
+ * great-docs surface (sidebar, code, links, borders) follow it in both modes. */
+:root,
+html.quarto-dark,
+body.quarto-dark {
+  --gd-bg-primary: var(--rt-ground);
+  --gd-bg-secondary: var(--rt-ground);
+  --gd-bg-tertiary: var(--rt-sunk);
+  --gd-text-primary: var(--rt-ink);
+  --gd-text-secondary: var(--rt-ink);
+  --gd-text-muted: var(--rt-steel);
+  --gd-border-color: var(--rt-rule);
+  --gd-border-light: var(--rt-rule);
+  --gd-link-color: var(--rt-oxide);
+  --gd-code-bg: var(--rt-raised);
+  --gd-code-color: var(--rt-ink);
+  --gd-blockquote-bg: var(--rt-raised);
+  --gd-sidebar-bg: var(--rt-ground);
+  --gd-navbar-bg: var(--rt-ground);
+  --gd-navbar-text: var(--rt-ink);
+  --gd-active-link: var(--rt-oxide);
+  --gd-citation-color: var(--rt-oxide);
+}
+
+/* ─── Ground and type ─────────────────────────────────────────────────────── */
+
+body,
+#quarto-content,
+.page-columns {
+  background-color: var(--rt-ground);
+}
 
 body {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-feature-settings: "cv05" 1, "cv11" 1;
-  letter-spacing: -0.003em;
+  color: var(--rt-ink);
+  font-family: var(--rt-sans);
+  font-size: 1.0625rem;
+  line-height: 1.65;
 }
 
-code,
-kbd,
-pre,
-samp,
-.sourceCode {
-  font-family: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", monospace;
-  font-variant-ligatures: none;
+main.content p,
+main.content li {
+  max-width: 44rem;
 }
 
 h1,
 h2,
 h3,
 h4,
-h5 {
-  font-weight: 650;
-  letter-spacing: -0.021em;
+h5,
+.navbar-title,
+.title {
+  font-family: var(--rt-display);
+  font-variation-settings: "wdth" 112;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  color: var(--rt-ink);
 }
 
-h1 {
-  font-size: 2.1rem;
+h1,
+.title {
+  font-size: 2.35rem;
+  line-height: 1.12;
 }
 
-/* A hairline under the section rules, which is what makes a long reference page
- * scannable without the headings having to shout. */
 main.content h2 {
-  padding-bottom: 0.35rem;
-  border-bottom: 1px solid var(--rt-line);
-  margin-top: 2.75rem;
+  font-size: 1.55rem;
+  margin-top: 3rem;
+  padding-bottom: 0;
+  border-bottom: none;
 }
 
-main.content a {
-  color: var(--rt-orange-deep);
-  text-decoration-color: rgba(244, 81, 30, 0.35);
-  text-underline-offset: 0.18em;
+main.content h3 {
+  font-size: 1.2rem;
+  margin-top: 2rem;
 }
 
-:root[data-bs-theme="dark"] main.content a {
-  color: var(--rt-orange-bright);
-  text-decoration-color: rgba(255, 138, 101, 0.4);
+main.content h4 {
+  font-size: 1.02rem;
+  font-variation-settings: "wdth" 100;
+}
+
+/* ─── Links ───────────────────────────────────────────────────────────────── */
+
+main.content a,
+.quarto-title-block a {
+  color: var(--rt-oxide);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--rt-oxide) 40%, transparent);
+  text-underline-offset: 0.2em;
 }
 
 main.content a:hover {
   text-decoration-color: currentColor;
+  text-decoration-thickness: 2px;
 }
 
-/* ─── The top bar ─────────────────────────────────────────────────────────── */
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--rt-oxide);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 
-.navbar {
-  background: var(--rt-navbar-tint) !important;
-  /* `saturate` is what keeps the blurred pane from going grey over a colourful hero. */
-  -webkit-backdrop-filter: saturate(180%) blur(10px);
-  backdrop-filter: saturate(180%) blur(10px);
-  border-bottom: 1px solid var(--rt-navbar-line);
+/* ─── Code ────────────────────────────────────────────────────────────────── */
+
+code,
+kbd,
+pre,
+samp,
+.sourceCode {
+  font-family: var(--rt-mono);
+  font-variant-ligatures: none;
+}
+
+/* Inline code is everywhere on these pages (flags, fixtures, file names), so it is quiet:
+ * the text colour on a faint tint, not a coloured pill competing with the links. */
+main.content :not(pre) > code {
+  color: var(--rt-ink);
+  background: var(--rt-code-tint);
+  border: none;
+  border-radius: 4px;
+  padding: 0.08em 0.32em;
+  font-size: 0.88em;
+}
+
+main.content a > code {
+  color: inherit;
+}
+
+main.content div.sourceCode,
+main.content pre.sourceCode,
+main.content pre:not(.sourceCode) {
+  background: var(--rt-raised);
+  border: 1px solid var(--rt-rule);
+  border-radius: 8px;
   box-shadow: none;
-  /* Both Safari and Firefox want the pane on its own compositing layer before the blur
-   * samples anything behind it; without this the bar is a flat translucent colour. */
-  isolation: isolate;
+}
+
+main.content pre code {
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+/* ─── Top bar ─────────────────────────────────────────────────────────────── */
+
+.navbar,
+#quarto-header {
+  background: var(--rt-ground) !important;
+  border-bottom: 1px solid var(--rt-rule);
+  box-shadow: none;
 }
 
 .navbar .navbar-title,
 .navbar .nav-link,
 .navbar .navbar-toggler,
 .navbar .quarto-navbar-tools a {
-  color: var(--rt-navbar-ink) !important;
+  color: var(--rt-ink) !important;
 }
 
-/* great-docs draws the site name as an outlined chip. Next to a logo that already has a
- * strong silhouette it reads as two competing marks, so the wordmark loses the box. */
 .navbar-brand .navbar-title {
   border: none;
   padding: 0;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-size: 1.35rem;
+}
+
+.navbar .nav-link {
+  font-weight: 600;
 }
 
 .navbar .nav-link:hover,
-.navbar .nav-link:focus {
-  color: var(--rt-orange-deep) !important;
-  background-color: transparent !important;
-}
-
-:root[data-bs-theme="dark"] .navbar .nav-link:hover,
-:root[data-bs-theme="dark"] .navbar .nav-link:focus {
-  color: var(--rt-orange-bright) !important;
-}
-
+.navbar .nav-link:focus-visible,
 .navbar .nav-link.active {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-decoration-color: var(--rt-orange);
-  text-underline-offset: 0.45em;
-}
-
-/* ─── Hero ────────────────────────────────────────────────────────────────── */
-
-/* The homepage carries a `title:` only so the sidebar has something to call it other than
- * "Index" -- Quarto labels a sidebar entry from the target document's title and falls back
- * to the filename when it is empty. The hero says the page's name well enough, so the
- * title block itself does not need to appear.
- */
-body.gd-homepage #title-block-header {
-  display: none;
-}
-
-/* Written by hand in `user_guide/index.md` rather than generated from a `hero:` block --
- * great-docs.yml says why. */
-.rt-hero {
-  position: relative;
-  padding: 3.25rem 1rem 2.25rem;
-  margin-bottom: 0.5rem;
-  border-radius: var(--rt-radius-lg);
-  overflow: hidden;
-  text-align: center;
-  background:
-    radial-gradient(120% 130% at 12% -10%, rgba(255, 145, 0, 0.16) 0%, transparent 55%),
-    radial-gradient(110% 120% at 92% 0%, rgba(21, 174, 159, 0.14) 0%, transparent 50%),
-    linear-gradient(180deg, rgba(244, 81, 30, 0.06) 0%, transparent 70%);
-}
-
-:root[data-bs-theme="dark"] .rt-hero {
-  background:
-    radial-gradient(120% 130% at 12% -10%, rgba(255, 112, 67, 0.18) 0%, transparent 55%),
-    radial-gradient(110% 120% at 92% 0%, rgba(47, 208, 189, 0.12) 0%, transparent 50%),
-    linear-gradient(180deg, rgba(255, 112, 67, 0.07) 0%, transparent 70%);
-}
-
-.rt-hero-logo {
-  max-height: 160px;
-  filter: drop-shadow(0 8px 26px rgba(21, 174, 159, 0.28));
-}
-
-.rt-hero-tagline {
-  font-size: clamp(1.1rem, 2.4vw, 1.4rem);
-  line-height: 1.45;
-  font-weight: 400;
-  color: var(--rt-ink-soft);
-  max-width: 34rem;
-  margin: 1.25rem auto 0;
-}
-
-.rt-hero-tagline em {
-  font-style: normal;
-  font-weight: 600;
-  color: var(--rt-orange-deep);
-}
-
-:root[data-bs-theme="dark"] .rt-hero-tagline em {
-  color: var(--rt-orange-bright);
-}
-
-.rt-hero-install {
-  margin-top: 1.5rem;
-}
-
-.rt-hero-install code {
-  display: inline-block;
-  padding: 0.55rem 1.1rem;
-  border-radius: 999px;
-  font-size: 0.95rem;
-  color: var(--rt-ink);
-  background: var(--rt-surface);
-  border: 1px solid var(--rt-line);
-  box-shadow: var(--rt-shadow);
-}
-
-/* ─── Landing-page cards ──────────────────────────────────────────────────── */
-
-.rt-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1rem;
-  margin: 1.75rem 0 2.5rem;
-}
-
-.rt-card {
-  display: flex;
-  flex-direction: column;
-  padding: 1.25rem 1.35rem 1.35rem;
-  border: 1px solid var(--rt-line);
-  border-radius: var(--rt-radius);
-  background: var(--rt-surface);
-  box-shadow: var(--rt-shadow);
-  transition:
-    transform 0.16s ease,
-    box-shadow 0.16s ease,
-    border-color 0.16s ease;
-}
-
-.rt-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(244, 81, 30, 0.45);
-  box-shadow: var(--rt-shadow-lift);
-}
-
-/* The heading inside a card is a label, not a document section, so it drops the rule the
- * `main.content h2` rule above adds. */
-.rt-card > :first-child,
-.rt-card h2,
-.rt-card h3,
-.rt-card h4 {
-  margin-top: 0;
-  border-bottom: none;
-  padding-bottom: 0;
-  font-size: 1.05rem;
-  font-weight: 650;
-}
-
-.rt-card > :last-child {
-  margin-bottom: 0;
-}
-
-.rt-card p,
-.rt-card li {
-  color: var(--rt-ink-soft);
-  font-size: 0.94rem;
-}
-
-.rt-card ul {
-  padding-left: 1.1rem;
-  margin-bottom: 0;
-}
-
-/* An eyebrow line above a card's heading, used for the "who are you" cards. */
-.rt-eyebrow {
-  font-size: 0.72rem;
-  font-weight: 650;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--rt-orange-deep);
-  margin-bottom: 0.35rem;
-}
-
-:root[data-bs-theme="dark"] .rt-eyebrow {
-  color: var(--rt-orange-bright);
-}
-
-/* Written as a fenced div in the source, so the label arrives wrapped in a paragraph. */
-.rt-eyebrow p {
-  margin: 0;
-}
-
-/* ─── Call to action ──────────────────────────────────────────────────────── */
-
-/* The links are written as one line of markdown, so they arrive wrapped in a paragraph --
- * which is what has to become the flex row. */
-.rt-cta,
-.rt-cta p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-  justify-content: center;
-  margin: 0;
-}
-
-.rt-cta {
-  margin: 1.5rem 0 2rem;
-}
-
-.rt-cta a {
-  display: inline-block;
-  padding: 0.6rem 1.35rem;
-  border-radius: 999px;
-  font-weight: 550;
-  text-decoration: none;
-  border: 1px solid transparent;
-  transition:
-    transform 0.14s ease,
-    box-shadow 0.14s ease;
-}
-
-.rt-cta a:hover {
-  transform: translateY(-1px);
-  text-decoration: none;
-}
-
-.rt-cta a:first-child {
-  background: linear-gradient(96deg, var(--rt-orange-deep), var(--rt-orange-bright));
-  color: #fff !important;
-  box-shadow: 0 6px 18px rgba(244, 81, 30, 0.35);
-}
-
-.rt-cta a:not(:first-child) {
-  border-color: var(--rt-line);
-  color: var(--rt-ink) !important;
-  background: var(--rt-surface);
-}
-
-.rt-cta a:not(:first-child):hover {
-  border-color: rgba(244, 81, 30, 0.5);
-}
-
-/* ─── Code ────────────────────────────────────────────────────────────────── */
-
-div.sourceCode,
-pre.sourceCode {
-  border-radius: var(--rt-radius);
-  border: 1px solid var(--rt-line);
-}
-
-main.content p > code,
-main.content li > code,
-main.content td > code {
-  padding: 0.12em 0.38em;
-  border-radius: 5px;
-  font-size: 0.875em;
-  background: var(--rt-surface-sunk);
-  border: 1px solid var(--rt-line);
-  color: var(--rt-orange-deep);
-}
-
-:root[data-bs-theme="dark"] main.content p > code,
-:root[data-bs-theme="dark"] main.content li > code,
-:root[data-bs-theme="dark"] main.content td > code {
-  color: var(--rt-orange-bright);
-}
-
-/* ─── Callouts ────────────────────────────────────────────────────────────── */
-
-.callout {
-  border-radius: var(--rt-radius);
-  border-left-width: 3px;
-}
-
-.callout.callout-style-default > .callout-header {
-  font-weight: 600;
-}
-
-.callout-note {
-  border-left-color: var(--rt-teal);
-}
-
-.callout-tip {
-  border-left-color: var(--rt-teal);
-}
-
-.callout-warning,
-.callout-important {
-  border-left-color: var(--rt-amber);
+  color: var(--rt-oxide) !important;
+  background: transparent !important;
 }
 
 /* ─── Sidebar ─────────────────────────────────────────────────────────────── */
 
-.sidebar-navigation .sidebar-item-container .sidebar-item-text.active,
-.sidebar-navigation .sidebar-item-container a.active {
-  color: var(--rt-orange-deep);
+#quarto-sidebar,
+#quarto-sidebar.gd-sidebar-float,
+.sidebar-navigation {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+#quarto-sidebar .sidebar-item-section > .sidebar-item-container .sidebar-item-text {
+  font-family: var(--rt-display);
+  font-variation-settings: "wdth" 108;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--rt-ink);
+}
+
+#quarto-sidebar .sidebar-link {
+  color: var(--rt-steel);
+  font-size: 0.95rem;
+  border-left: 2px solid transparent;
+  padding-left: 0.6rem;
+  margin-left: -0.1rem;
+}
+
+#quarto-sidebar .sidebar-link:hover {
+  color: var(--rt-ink);
+}
+
+#quarto-sidebar .sidebar-link.active,
+#quarto-sidebar .sidebar-link.active .menu-text {
+  color: var(--rt-ink) !important;
   font-weight: 600;
+  text-decoration: none !important;
+  border-bottom: none !important;
+  background: none !important;
 }
 
-:root[data-bs-theme="dark"] .sidebar-navigation .sidebar-item-container a.active {
-  color: var(--rt-orange-bright);
+#quarto-sidebar .sidebar-link.active {
+  border-left-color: var(--rt-oxide);
+  border-radius: 0 !important;
 }
 
-#quarto-margin-sidebar .nav-link.active,
-#TOC .nav-link.active {
-  color: var(--rt-orange-deep);
-  border-left-color: var(--rt-orange);
+/* ─── On this page ────────────────────────────────────────────────────────── */
+
+#toc-title {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--rt-display);
+  font-variation-settings: "wdth" 108;
+  font-weight: 700;
+  color: var(--rt-ink);
 }
 
-:root[data-bs-theme="dark"] #quarto-margin-sidebar .nav-link.active,
-:root[data-bs-theme="dark"] #TOC .nav-link.active {
-  color: var(--rt-orange-bright);
+#TOC a.nav-link {
+  color: var(--rt-steel);
+  border-left-color: var(--rt-rule);
+}
+
+#TOC a.nav-link.active {
+  color: var(--rt-oxide) !important;
+  border-left-color: var(--rt-oxide) !important;
+}
+
+#TOC code {
+  color: inherit !important;
+  background: none;
 }
 
 /* ─── Tables ──────────────────────────────────────────────────────────────── */
 
 main.content table {
-  border-radius: var(--rt-radius);
-  overflow: hidden;
-  border: 1px solid var(--rt-line);
-  border-collapse: separate;
-  border-spacing: 0;
+  font-size: 0.94rem;
+  border-color: var(--rt-rule);
 }
 
-main.content thead th {
-  background: var(--rt-surface-sunk);
+main.content table th {
+  font-family: var(--rt-display);
+  font-variation-settings: "wdth" 104;
+  font-weight: 700;
+  background: var(--rt-sunk);
+  color: var(--rt-ink);
+}
+
+main.content table td,
+main.content table th {
+  border-color: var(--rt-rule) !important;
+  white-space: normal !important;
+}
+
+/* Status cells in the comparison tables, marked by the script in great-docs.yml. The marks
+ * are the glyphs rustest itself prints for a passing and a failing test. */
+.rt-st {
+  white-space: nowrap;
   font-weight: 600;
-  border-bottom: 1px solid var(--rt-line);
+}
+
+.rt-st::before {
+  display: inline-block;
+  width: 1.15em;
+  font-family: var(--rt-mono);
+  font-weight: 600;
+}
+
+.rt-st-yes::before {
+  content: "✓";
+  color: var(--rt-patina);
+}
+
+.rt-st-partly::before {
+  content: "◐";
+  color: var(--rt-amber);
+}
+
+.rt-st-no::before {
+  content: "✗";
+  color: var(--rt-steel);
+}
+
+.rt-st-handed::before {
+  content: "↪";
+  color: var(--rt-oxide);
+}
+
+/* ─── Callouts ────────────────────────────────────────────────────────────── */
+
+.callout {
+  border: none !important;
+  border-left: 3px solid var(--rt-steel) !important;
+  border-radius: 0 6px 6px 0 !important;
+  background: var(--rt-raised) !important;
+  box-shadow: none !important;
+}
+
+.callout.callout-style-default > .callout-header,
+.callout > .callout-header {
+  background: transparent !important;
+  border: none !important;
+}
+
+.callout-note {
+  border-left-color: var(--rt-patina) !important;
+}
+
+.callout-tip {
+  border-left-color: var(--rt-patina) !important;
+}
+
+.callout-warning,
+.callout-caution {
+  border-left-color: var(--rt-amber) !important;
+}
+
+.callout-important {
+  border-left-color: var(--rt-oxide) !important;
+}
+
+.callout .callout-title-container {
+  font-family: var(--rt-display);
+  font-variation-settings: "wdth" 104;
+  font-weight: 700;
+  color: var(--rt-ink);
 }
 
 /* ─── Terminal recordings ─────────────────────────────────────────────────── */
 
-/* The recordings are sized to their content by the recorder -- `rows` in the .termshow
- * header is the number of lines the session actually produced -- so the job here is only
- * to stop a wide one from overflowing the column and to give it a frame that reads as a
- * terminal rather than as another code block. */
 .gd-termshow {
-  margin: 1.75rem 0;
-  border-radius: var(--rt-radius);
+  border: 1px solid var(--rt-rule);
+  border-radius: 8px;
   overflow: hidden;
-  border: 1px solid var(--rt-line);
-  box-shadow: var(--rt-shadow);
-  background: var(--rt-surface-sunk);
+  box-shadow: none;
 }
 
-.gd-termshow .gd-tp-viewport,
-.gd-termshow .gd-tp-svg svg {
+/* ─── Home page ───────────────────────────────────────────────────────────── */
+
+/* great-docs appends a package-metadata column (an empty "Author", "Provides-Extra") to
+ * the home page. The hero carries the links a reader needs; the rest is noise. */
+.gd-meta-sidebar,
+body.gd-homepage #title-block-header {
+  display: none !important;
+}
+
+/* The hero puts the product to work before saying anything else: a plain statement of what
+ * it does on the left, and a real recorded run on the right. */
+/* Stacked: the body column is too narrow for copy and a terminal side by side, and the
+ * recording is the point, so it gets the full width under the words. */
+.rt-hero {
+  margin: 1.5rem 0 1.25rem;
+}
+
+.rt-hero-copy {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1rem 1.75rem;
+  align-items: center;
+  margin-bottom: 1.75rem;
+}
+
+.rt-hero-copy .rt-hero-deck {
+  grid-column: 1 / -1;
+}
+
+.rt-hero-title {
+  font-family: var(--rt-display);
+  font-variation-settings: "wdth" 118;
+  font-weight: 800;
+  font-size: clamp(2.4rem, 4.6vw, 4.2rem);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  margin: 0 0 1.25rem;
+  max-width: 15ch;
+  color: var(--rt-ink);
+}
+
+.rt-hero-deck {
+  font-size: 1.15rem;
+  color: var(--rt-steel);
+  max-width: 40rem;
+}
+
+.rt-install {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--rt-mono);
+  font-size: 0.95rem;
+  padding: 0.7rem 0.95rem;
+  background: var(--rt-sunk);
+  border: 1px solid var(--rt-rule);
+  border-radius: 6px;
+  width: fit-content;
   max-width: 100%;
-  height: auto;
+  white-space: nowrap;
+  overflow-x: auto;
 }
 
-.gd-termshow .gd-tp-chapter-bar {
-  font-family: "Inter", sans-serif;
-  font-size: 0.8rem;
-  letter-spacing: 0.01em;
+.rt-install .rt-prompt {
+  color: var(--rt-patina);
+  user-select: none;
 }
 
-/* The play/replay button sits in the middle of the viewport, on top of the output. That is
- * the right place for it on a video and the wrong place on eight lines of text, so it fades
- * back once the recording has run and returns on hover. */
-.gd-termshow .gd-tp-center-overlay {
-  transition: opacity 0.25s ease;
+main.content .rt-install code {
+  background: transparent;
+  padding: 0;
+  font-size: 1em;
 }
 
-.gd-termshow.gd-tp-ended .gd-tp-center-overlay {
-  opacity: 0.35;
+.rt-hero-links p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
 }
 
-.gd-termshow:hover .gd-tp-center-overlay,
-.gd-termshow:focus-within .gd-tp-center-overlay {
-  opacity: 1;
+.rt-hero-copy p {
+  margin: 0;
 }
 
-/* ─── Footer ──────────────────────────────────────────────────────────────── */
-
-.nav-footer {
-  border-top: 1px solid var(--rt-line);
+main.content .rt-hero-links a {
+  font-weight: 700;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--rt-oxide);
 }
 
-/* ─── Motion ──────────────────────────────────────────────────────────────── */
+.rt-hero-run .gd-termshow {
+  margin: 0;
+}
 
-@media (prefers-reduced-motion: reduce) {
-  .rt-card,
-  .rt-cta a {
-    transition: none;
+/* The agreement result, set as the summary line of a rustest run, because that is what it
+ * is: sixteen suites run under both runners and graded on every node id and outcome. */
+.rt-verdict {
+  font-family: var(--rt-mono);
+  font-size: clamp(1rem, 1.9vw, 1.3rem);
+  font-weight: 500;
+  padding: 1.1rem 1.25rem;
+  margin: 1rem 0 0.75rem;
+  background: var(--rt-sunk);
+  border: 1px solid var(--rt-rule);
+  border-radius: 6px;
+}
+
+.rt-verdict p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.6rem;
+  margin: 0;
+}
+
+.rt-verdict .rt-v-match {
+  color: var(--rt-patina);
+}
+
+.rt-verdict .rt-v-explained {
+  color: var(--rt-amber);
+}
+
+.rt-verdict .rt-v-diverge {
+  color: var(--rt-steel);
+}
+
+/* Three ways in, set as columns of links under a rule: the reader picks a track, so
+ * nothing here needs to be a box. */
+.rt-tracks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2rem;
+  margin: 1.5rem 0 1rem;
+}
+
+.rt-track {
+  border-top: 2px solid var(--rt-ink);
+  padding-top: 0.9rem;
+}
+
+.rt-track :is(h2, h3) {
+  margin-top: 0 !important;
+  font-size: 1.1rem;
+}
+
+.rt-track p,
+.rt-track li {
+  font-size: 0.97rem;
+}
+
+.rt-track ul,
+.rt-track ol {
+  padding-left: 1.1rem;
+  margin-bottom: 0;
+}
+
+@media (max-width: 600px) {
+  .rt-hero-copy {
+    grid-template-columns: minmax(0, 1fr);
   }
+}
 
-  .rt-card:hover,
-  .rt-cta a:hover {
-    transform: none;
+@media (max-width: 860px) {
+  .rt-tracks {
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* great-docs sizes every table to `max-content` inside a sideways scroller, so a Notes
+ * column runs off the right edge and has to be scrolled to be read. Fitting the column
+ * lets the prose cells wrap; a table that still cannot fit keeps the scroller. */
+main.content .gd-table-scroll > table {
+  width: 100%;
 }
