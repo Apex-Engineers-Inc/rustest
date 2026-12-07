@@ -1,0 +1,67 @@
+# Recordings for user_guide/intro-why-test.md
+
+# "The better way": the add() example from the page, run once.
+[[scene]]
+name = "intro-why-test-pass"
+title = "rustest"
+dir = "myproject"
+cols = 72
+commands = [["rustest"]]
+
+[scene.files]
+"test_add.py" = '''
+def add(a, b):
+    return a + b
+
+
+def test_add():
+    result = add(2, 3)
+    assert result == 5
+'''
+
+# "A fast feedback loop": five tests, one of which finds a real bug. Usernames are
+# case-sensitive, so "Alice" is an unknown user rather than a wrong password, and the
+# string comparison comes back as a diff.
+[[scene]]
+name = "intro-why-test-feedback"
+title = "rustest"
+dir = "myproject"
+cols = 76
+commands = [["rustest"]]
+
+[scene.files]
+"auth.py" = '''
+USERS = {"alice": "s3cret", "bob": "hunter2"}
+
+
+def login(username, password):
+    if username not in USERS:
+        return "User not found"
+    if USERS[username] != password:
+        return "Invalid password"
+    return "Welcome"
+'''
+"test_login.py" = '''
+from auth import login
+
+
+def test_login_succeeds():
+    assert login("alice", "s3cret") == "Welcome"
+
+
+def test_bob_can_log_in():
+    assert login("bob", "hunter2") == "Welcome"
+
+
+def test_login_with_unknown_user():
+    assert login("carol", "s3cret") == "User not found"
+
+
+def test_login_with_empty_password():
+    assert login("bob", "") == "Invalid password"
+
+
+def test_login_with_invalid_password():
+    message = login("Alice", "wrong")
+    assert message == "Invalid password"
+'''

@@ -1,0 +1,157 @@
+# Recordings for user_guide/cli.md. See demos/README.md for the format.
+#
+# The four workflow scenes share one test file: five tests, two of which fail on purpose,
+# declared third and fifth so `--ff` visibly moves them to the front.
+
+# ── --lf: rerun only what failed ────────────────────────────────────────────────
+[[scene]]
+name = "cli-lf"
+title = "rustest, then rustest --lf"
+dir = "cli-lf"
+cols = 76
+commands = [["rustest"], ["rustest", "--lf"]]
+
+[scene.files]
+"test_workflow.py" = '''
+def test_passing_1():
+    assert 1 + 1 == 2
+
+
+def test_passing_2():
+    assert "hello".upper() == "HELLO"
+
+
+def test_failing_1():
+    assert 2 + 2 == 5, "Math is broken"
+
+
+def test_passing_3():
+    assert [1, 2] + [3] == [1, 2, 3]
+
+
+def test_failing_2():
+    assert "world".startswith("x")
+'''
+
+# ── --ff: known failures first, then everything else ───────────────────────────
+[[scene]]
+name = "cli-ff"
+title = "rustest --ff -v"
+dir = "cli-ff"
+cols = 76
+commands = [["rustest", "-q"], ["rustest", "--ff", "-v"]]
+
+[scene.files]
+"test_workflow.py" = '''
+def test_passing_1():
+    assert 1 + 1 == 2
+
+
+def test_passing_2():
+    assert "hello".upper() == "HELLO"
+
+
+def test_failing_1():
+    assert 2 + 2 == 5, "Math is broken"
+
+
+def test_passing_3():
+    assert [1, 2] + [3] == [1, 2, 3]
+
+
+def test_failing_2():
+    assert "world".startswith("x")
+'''
+
+# ── -x, and --ff -x: stop at the first failure ─────────────────────────────────
+[[scene]]
+name = "cli-x"
+title = "rustest -x, then rustest --ff -x"
+dir = "cli-x"
+cols = 76
+commands = [["rustest", "-x"], ["rustest", "--ff", "-x"]]
+
+[scene.files]
+"test_workflow.py" = '''
+def test_passing_1():
+    assert 1 + 1 == 2
+
+
+def test_passing_2():
+    assert "hello".upper() == "HELLO"
+
+
+def test_failing_1():
+    assert 2 + 2 == 5, "Math is broken"
+
+
+def test_passing_3():
+    assert [1, 2] + [3] == [1, 2, 3]
+
+
+def test_failing_2():
+    assert "world".startswith("x")
+'''
+
+# ── -k: select by name, previewed with --collect-only ──────────────────────────
+[[scene]]
+name = "cli-select"
+title = "rustest --co -k user"
+dir = "cli-select"
+cols = 72
+commands = [
+    ["rustest", "--co", "-k", "user"],
+    ["rustest", "-v", "-k", "user and not export"],
+]
+
+[scene.files]
+"test_accounts.py" = '''
+def test_user_login():
+    assert "alice".istitle() is False
+
+
+def test_create_user():
+    assert len("bob") == 3
+
+
+def test_user_export():
+    assert ",".join(["a", "b"]) == "a,b"
+
+
+def test_admin_panel():
+    assert "admin".upper() == "ADMIN"
+'''
+
+# ── -s: print() reaches the terminal ───────────────────────────────────────────
+[[scene]]
+name = "cli-capture"
+title = "rustest, then rustest -s"
+dir = "cli-capture"
+cols = 72
+commands = [["rustest"], ["rustest", "-s"]]
+
+[scene.files]
+"test_debug.py" = '''
+def calculate():
+    return 42
+
+
+def test_with_print():
+    print("Debug information")
+    print(f"Value: {calculate()}")
+    assert calculate() == 42
+'''
+
+# ── A pytest reporting flag rustest accepts and ignores ─────────────────────────
+[[scene]]
+name = "cli-ignored-flags"
+title = "rustest -q --tb=short -ra"
+dir = "cli-ignored-flags"
+cols = 88
+commands = [["rustest", "-q", "--tb=short", "-ra"]]
+
+[scene.files]
+"test_ok.py" = '''
+def test_ok():
+    assert sum([1, 2, 3]) == 6
+'''

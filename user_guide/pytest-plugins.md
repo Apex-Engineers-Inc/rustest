@@ -1,18 +1,23 @@
 # Pytest plugins and rustest
 
-::: {.callout-warning title="Pytest plugins are not supported"}
-rustest **does not support pytest plugins** and this is an intentional design decision. This page explains why and provides concrete migration strategies for the most popular pytest plugins.
+::: {.callout-note title="rustest does not run pytest plugins"}
+rustest does not load pytest's plugin machinery. A suite that uses a plugin rustest has
+ported (coverage, parallel workers, `mocker`, asyncio) runs natively. A session that needs
+any other plugin is handed to pytest whole and runs at pytest's speed, so the result is
+still the one pytest would give. This page lists what is ported, what hands off, and what to
+do instead.
 :::
 
-Several of the plugins below have no migration to do, because rustest ports their behaviour
-into the engine. `--cov`, the worker pool, the `mocker` fixture and async support are all
-built in.
+If your suite uses pytest plugins, you can usually keep them. Several are reimplemented in
+the engine, so there is nothing to migrate: `--cov`, the worker pool, the `mocker` fixture
+and async support are all built in. For the rest, rustest notices the plugin and lets pytest
+run the session. The rest of this page covers the details and a plugin-by-plugin guide.
 
 ## Important distinction: fixture modules vs plugins
 
 Two different things share the name "plugin", and only one of them works.
 
-### Fixture modules (SUPPORTED)
+### Fixture modules (run natively)
 
 A `pytest_plugins` declaration names Python modules whose `@fixture` functions get registered
 globally. rustest honours it in any `conftest.py` and in a test module:
@@ -35,14 +40,14 @@ module are not called.
 in the *rootdir* `conftest.py` and raises a collection error anywhere below it; rustest
 accepts it in any conftest. A suite that puts the declaration in a nested conftest therefore
 runs clean under rustest and fails under pytest. If both runners have to stay green, keep the
-declaration in the rootdir conftest — moving it up costs nothing, because the fixtures were
+declaration in the rootdir conftest. Moving it up costs nothing, because the fixtures were
 already registered run-wide. See
 [where rustest is more permissive](pytest-compat.md#where-rustest-is-more-permissive-than-pytest).
 
 See [Loading fixtures from external modules](fixtures.md#loading-fixtures-from-external-modules)
 for details.
 
-### Pytest plugins (NOT SUPPORTED)
+### Pytest plugins (not run by rustest)
 
 rustest does not implement any of the machinery a real pytest plugin needs:
 
@@ -58,13 +63,12 @@ rustest does not implement any of the machinery a real pytest plugin needs:
 A conftest that defines any other hook (`pytest_runtest_protocol`, `pytest_collect_file`, ...)
 hands the session to pytest. With `--no-pytest-fallback` it is not an error: the hook is not
 run, and rustest prints one `NOTE:` line on stderr naming each such hook it found in a loaded
-`conftest.py` or `pytest_plugins` module:
+`conftest.py` or `pytest_plugins` module. The recording below runs a conftest that defines
+`pytest_collect_file`; the test still passes, and the note names the hook that was skipped:
 
-```text
-NOTE: 2 pytest hooks in conftest files are not run (rustest has no plugin system): conftest.py::pytest_collect_file, tests/conftest.py::pytest_runtest_protocol
-```
+{{< termshow file="pytest-plugins-unrun-hook" autoplay="false" loop="false" >}}
 
-The paths are relative to the rootdir, a `pytest_plugins` module is named by its dotted name,
+The paths in a note are relative to the rootdir, a `pytest_plugins` module is named by its dotted name,
 and each hook appears once however many workers loaded it. The note is a warning only: the
 exit code, stdout, `--report-json` and `--llm` output are unchanged.
 
@@ -73,10 +77,14 @@ exit code, stdout, `--report-json` and `--llm` output are unchanged.
 conftest, and so prints no note. A normal run always starts workers, so it always does.
 :::
 
-An installed plugin does not hand the session off on sight. time-machine and
-pytest-run-parallel, like pytest-timeout and pytest-socket, are inert until used: the session
-stays native unless a test uses their marks or fixtures (`time_machine`, `parallel_threads`,
-`iterations` and the like), and only then goes to pytest.
+An installed plugin that rustest has not ported hands the session to pytest, with exceptions
+for plugins that do nothing until a test asks. time-machine, pytest-run-parallel,
+pytest-socket, pytest-rerunfailures, pytest-benchmark, pytest-repeat, pytest-order,
+syrupy and faker are inert until used: the session stays native unless a test
+uses their marks or fixtures (`time_machine`, `parallel_threads`, `iterations`, `flaky`,
+`benchmark` and the like) or a flag or ini key switches them on, and only then goes to pytest.
+pytest-timeout and pytest-anyio run natively, covered below. `-p no:NAME` keeps an installed
+plugin out of the session, as it does in pytest; `-p NAME` loads one and hands off.
 
 This page covers plugins from PyPI. For the `pytest_plugins` fixture-module mechanism, see
 above.
@@ -89,7 +97,7 @@ pytest's plugin system is built on pluggy. `_pytest/hookspec.py` in pytest 8.4.2
 hooks, covering initialization, collection, execution, reporting and fixtures. Implementing
 them in rustest would mean:
 
-**1. Architectural Mismatch**
+**1. Architectural mismatch**
 
 The Rust engine owns test discovery, execution and reporting. Every hook call would cross the
 Rust/Python FFI boundary, several times per file during collection and several times per test
@@ -100,7 +108,7 @@ The margin being defended is not enormous. rustest ran sixteen real pytest suite
 of a suite is framework rather than test body. Re-entering Python on every hook, for every
 item, is exactly the cost that margin is made of.
 
-**2. Implementation Complexity**
+**2. Implementation complexity**
 
 Full plugin support would require:
 
@@ -111,7 +119,7 @@ Full plugin support would require:
 - Hook execution ordering (tryfirst, trylast, wrappers)
 - Dynamic argument injection and pruning
 
-**3. Maintenance Burden**
+**3. Maintenance burden**
 
 pytest's hook API changes between versions, so a compatibility matrix would have to be tracked
 and tested. Plugins interact with each other in ways that are hard to reproduce, and some reach
@@ -153,7 +161,7 @@ be silently ignored.
 
 ---
 
-## Top 10 Pytest plugins: migration guide
+## Ten popular plugins
 
 Download figures are from October 2025.
 
@@ -486,9 +494,9 @@ def test_function_without_mocker():
 
 **What it does**: Access to test session metadata
 
-**Migration strategy**: Not supported. pytest-metadata mostly exists to feed other plugins such
-as pytest-html, so there is usually nothing to replace. If you need the values, a
-session-scoped fixture holds them:
+**Migration strategy**: not ported; installed, it hands the session to pytest. pytest-metadata
+mostly exists to feed other plugins such as pytest-html, so there is usually nothing to
+replace. If you need the values without it, a session-scoped fixture holds them:
 
 ```python
 # Store metadata in a fixture
@@ -517,8 +525,9 @@ def test_something(test_metadata):
 
 **What it does**: Abort tests that run longer than a specified timeout
 
-**Migration strategy**: async tests have `@mark.asyncio(timeout=...)`. Synchronous tests have
-no built-in timeout; use the `signal` module or a thread.
+**Migration strategy**: with pytest-timeout installed, its `timeout` mark and ini keys run
+natively. Without it, async tests have `@mark.asyncio(timeout=...)`, and synchronous tests
+have no timeout; use the `signal` module or a thread.
 
 For an async test, the timeout is applied inside the loop with `asyncio.wait_for`, so an
 overrunning test is cancelled:
@@ -548,7 +557,7 @@ If you need one without the plugin, wrap the test yourself:
 - On Unix, `signal.SIGALRM` plus `signal.alarm()` in a context manager. `SIGALRM` does not
   exist on Windows.
 - Cross-platform, run the body in a `threading.Thread` and `join(seconds)`, treating a
-  still-alive thread as the timeout. This cannot interrupt the thread — it only stops
+  still-alive thread as the timeout. This cannot interrupt the thread, only stop
   waiting on it.
 - Or use [`timeout-decorator`](https://pypi.org/project/timeout-decorator/), which packages
   both strategies behind one decorator.
@@ -559,7 +568,9 @@ If you need one without the plugin, wrap the test yourself:
 
 **What it does**: Re-run failed tests to detect flaky tests
 
-**Migration strategy**: Not supported. Retry outside the runner, or inside the test.
+**Migration strategy**: with pytest-rerunfailures installed, a run with no `--reruns`, rerun
+ini key or `flaky` mark stays native, and one that uses them goes to pytest, which reruns.
+Without the plugin, retry outside the runner or inside the test.
 
 ::: {.panel-tabset}
 
@@ -624,15 +635,15 @@ def test_flaky_api():
 
 ---
 
-### 8. pytest-sugar (UI enhancement)
+### 8. pytest-sugar (terminal output)
 
 **What it does**: Prettier pytest output with progress bar
 
-**Migration strategy**: Not needed for what most people install it for. In a terminal,
-rustest draws its own live display: a progress bar, a row per file in flight, a `✓`/`✗`
-line per finished file, failures with the source around the failing line, and a glyph
-summary. Piped, it writes pytest's plain progress lines instead. See
-[CLI usage](cli.md#output-control).
+**Migration strategy**: not needed for what most people install it for. In a terminal,
+rustest draws its own live display: a progress bar, a row per file in flight, a pass or fail
+mark per finished file, failures with the source around the failing line, and a glyph
+summary. Piped, it writes pytest's plain progress lines instead. An installed pytest-sugar
+does not hand the session off. See [CLI usage](cli.md#output-control).
 
 Colour follows pytest's rule (`--color`, `PY_COLORS`, `NO_COLOR`, `FORCE_COLOR`, then
 whether the stream is a terminal), and `--ascii` draws the terminal display with ASCII only.
@@ -645,7 +656,8 @@ rustest's own.
 
 **What it does**: Django integration and fixtures
 
-**Migration strategy**: Not supported. rustest has no Django-specific code at all.
+**Migration strategy**: rustest has no Django-specific code at all, and an installed
+pytest-django hands the session to pytest.
 
 For Django projects:
 
@@ -704,7 +716,7 @@ rustest does not have full Django integration. For Django projects with complex 
 
 **What it does**: Benchmark testing with statistical analysis
 
-**Migration strategy**: Not run by rustest. A test that uses the `benchmark` fixture or
+**Migration strategy**: rustest does not run it. A test that uses the `benchmark` fixture or
 mark hands the session to pytest. Without the plugin, use `timeit` or time the operation
 yourself.
 
@@ -759,7 +771,7 @@ def test_with_timeit():
 :::
 
 With pytest-benchmark installed, its tuning flags (`--benchmark-sort`, `--benchmark-warmup`,
-`--benchmark-min-rounds` and so on) are dropped silently; a test that uses the `benchmark`
+`--benchmark-min-rounds` and so on) are not ported; a test that uses the `benchmark`
 fixture hands the session to pytest, flags included.
 
 Neither approach gives you the statistical analysis pytest-benchmark does. For that, run those
@@ -768,9 +780,10 @@ benchmarks under pytest with the plugin, or use `py-spy` / `pyinstrument` for pr
 
 ---
 
-## Plugin categories not supported
+## Other plugin categories
 
-Beyond the top 10, here are categories of plugins that rustest doesn't support:
+Beyond the ten above, rustest does not run these. Installed, they hand the session to pytest
+unless noted.
 
 ### Framework integration plugins
 
@@ -793,16 +806,13 @@ under pytest; that is a reproduction of pytest's wording, not a statement that t
 
 ### Advanced test manipulation
 
-- **pytest-randomly**: Randomize test order (not supported)
-- **pytest-repeat**: Repeat tests N times (use bash loop or test-level retry decorator)
-- **pytest-ordering**: Control test execution order (not supported by design)
-
-`-p no:randomly` and similar `-p` arguments are accepted and ignored, so an `addopts` line
-carrying one does not break the run.
+- **pytest-randomly**: randomizes test order. rustest does not run it, so an installed copy hands off; `-p no:randomly` keeps the run native.
+- **pytest-repeat**: repeats tests N times. Inert until `--count` or the `repeat` mark; otherwise use a bash loop or a test-level retry decorator.
+- **pytest-order**: controls execution order. Inert until a test carries the `order` mark or a flag asks.
 
 ### Specialized output formats
 
-- **pytest-html**: HTML reports (not implemented)
+- **pytest-html**: HTML reports (not implemented; hands off to pytest when installed)
 - **pytest-json-report**: use `--report-json PATH`, which writes a schema-2 JSON report of the
   run, or `--llm` for JSONL aimed at LLM tooling
 - **pytest-junit**: JUnit XML (not implemented). The `record_testsuite_property` and
@@ -944,16 +954,17 @@ Do you use pytest plugins?
     ├─ cov, xdist, asyncio, mock
     │   └─ Use rustest; all four are built in
     ├─ Framework plugins (django, flask, etc.)
-    │   └─ Use pytest or a hybrid approach
+    │   └─ Installed, they hand the session to pytest; or use a hybrid approach
     ├─ Custom conftest.py hooks
     │   └─ Common hooks run natively; any other hands the session to pytest (or, with `--no-pytest-fallback`, a NOTE on stderr names it)
     └─ Many niche plugins
         └─ Stick with pytest for now
 ```
 
-## Future plans
+## What is built in
 
-Full plugin support is not planned. Built-in equivalents for common plugin use cases are.
+A full plugin system is not planned. Built-in equivalents for common plugin use cases are the
+approach.
 
 **Shipped**:
 
@@ -962,12 +973,6 @@ Full plugin support is not planned. Built-in equivalents for common plugin use c
 - Mocking: the `mocker` fixture
 - Async: `@mark.asyncio`, loop scopes, async fixtures, the `pytest_asyncio` shim
 - JSON reporting: `--report-json`, `--llm`
-
-**Planned**:
-
-- Timeouts for synchronous tests
-- HTML reports
-- JUnit XML
 
 **Not planned**:
 
@@ -1001,18 +1006,18 @@ rustest does not run pytest plugins. It does implement the behaviour of the four
 ones: coverage, parallel execution, mocking and asyncio support are all part of the engine, and
 a suite using only those needs no migration work beyond changing the command.
 
-What is left unimplemented is real: Django and other framework integrations, benchmarking,
-HTML and JUnit reporting, test reordering and reruns, and any conftest that relies on pytest
-hooks. For those, pytest remains the right tool, either outright or alongside rustest during a
-migration.
+What rustest does not run is real: Django and other framework integrations, benchmarking
+statistics, HTML and JUnit reporting, and any conftest that relies on pytest hooks beyond the
+ones it runs natively. For those, pytest runs the session, either because rustest handed it
+over or because you chose pytest, alongside rustest during a migration.
 
 ---
 
 ## See also
 
-- [Comparison with pytest](comparison.md) - Feature-by-feature comparison
+- [Comparison with pytest](comparison.md) - feature-by-feature comparison
 - [Upgrade guide](migration-guide.md) - breaking changes if you are coming from an older rustest
-- [Performance](performance.md) - Detailed performance benchmarks
+- [Performance](performance.md) - measured results and caveats
 - [Fixtures](fixtures.md) - the full fixture surface
-- [Async testing](async-testing.md) - The asyncio surface in full
+- [Async testing](async-testing.md) - the asyncio surface in full
 - [Coverage](coverage.md) - `--cov` and coverage.py integration

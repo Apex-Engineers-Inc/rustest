@@ -1,10 +1,13 @@
 # Organizing your tests
 
-As your project grows, you'll need to organize your tests effectively. This guide shows you how to structure tests for maintainability and clarity.
+A handful of tests fits in one file. Once you have dozens, you need to find the tests for a
+piece of code quickly, run a subset while you work, and share setup between files. This
+page covers the tools for that: directory layout, naming, marks, test classes and
+`conftest.py`.
 
 ## Directory structure
 
-A typical Python project with tests looks like this:
+Most Python projects keep their tests in a `tests/` directory beside the code:
 
 ```
 my_project/
@@ -22,18 +25,12 @@ my_project/
 └── README.md
 ```
 
-### Why a `tests/` directory?
+A separate `tests/` directory keeps test code out of the package you ship, gives you one
+place to look for tests, and lets you run all of them with `rustest tests/`.
 
-Keeping tests separate from code gives you:
+### Mirroring the code's structure
 
-- **Cleaner structure.** Code and tests don't mix
-- **Easy to find.** All tests in one place
-- **Better packaging.** Tests don't ship with your app
-- **Flexible testing.** Run all tests with one command
-
-### Alternative structure
-
-For larger projects, mirror your code structure:
+In a larger project, give `tests/` the same layout as your code:
 
 ```
 my_project/
@@ -54,38 +51,31 @@ my_project/
         └── test_queries.py
 ```
 
-This makes it easy to find tests for specific code files.
+The tests for `src/myapp/api/users.py` are then in `tests/api/test_users.py`, where you
+would look for them.
 
 ## Naming conventions
 
-Rustest automatically finds tests using these patterns:
+rustest decides what is a test by name. These are pytest's default rules:
 
-### Test files
+| Kind | Collected | Not collected |
+|---|---|---|
+| Test files | `test_*.py` (`test_auth.py`), `*_test.py` (`auth_test.py`) | `tests.py`, which matches neither pattern |
+| Test functions | `test_*` (`test_login`) | `check_login`, which does not start with `test_` |
+| Test classes | `Test*` (`TestUserAuth`) | `AuthTests`, which does not start with `Test` |
 
-- `test_*.py` is collected, for example `test_auth.py`
-- `*_test.py` is collected, for example `auth_test.py`
-- `tests.py` is not collected, because it matches neither pattern
+If your project changes these rules with pytest's `python_files`, `python_classes` or
+`python_functions` settings, rustest reads the same settings.
 
-### Test functions
-
-- `test_*()` is collected, for example `test_login()`
-- `check_login()` is not collected, because it doesn't start with `test_`
-
-### Test classes
-
-- `Test*` is collected, for example `TestUserAuth`
-- `AuthTests` is not collected, because it doesn't start with `Test`
-
-These are pytest's defaults, and rustest reads the same `python_files`, `python_classes`
-and `python_functions` ini settings if your project overrides them.
-
-::: {.callout-tip title="Be Consistent"}
-Pick one style (`test_*.py` or `*_test.py`) and stick with it across your project.
+::: {.callout-tip title="Pick one file pattern"}
+Use either `test_*.py` or `*_test.py` across a project, not both, so everyone knows what a
+test file looks like.
 :::
 
 ## Grouping tests with marks
 
-**Marks** let you categorize and filter tests:
+A **mark** is a label you attach to a test with a decorator. Marks let you run, or leave
+out, a whole category of tests at once:
 
 <!--rustest.mark.skip-->
 ```python
@@ -106,7 +96,9 @@ def test_large_dataset():
     assert result.success
 ```
 
-### Running specific marks
+### Running by mark
+
+Select tests by mark with `-m`:
 
 ```bash
 # Run only unit tests
@@ -121,18 +113,20 @@ rustest -m "integration or slow"
 
 ### Common marks
 
-<!--rustest.mark.skip-->
-```python
-@mark.unit          # Fast, isolated unit tests
-@mark.integration   # Tests that touch databases, APIs, etc.
-@mark.slow          # Tests that take time
-@mark.smoke         # Critical tests to run first
-@mark.regression    # Tests for previously fixed bugs
-```
+You choose the mark names. These are common ones:
+
+| Mark | Typical meaning |
+|---|---|
+| `@mark.unit` | Fast tests of one function or class, with no outside dependencies |
+| `@mark.integration` | Tests that touch a database, an API or the file system |
+| `@mark.slow` | Tests that take long enough to leave out of quick runs |
+| `@mark.smoke` | A small set of critical tests to run first |
+| `@mark.regression` | Tests for bugs that were fixed, so they stay fixed |
 
 ## Test classes
 
-Group related tests in classes:
+A class whose name starts with `Test` groups related tests. Each method whose name starts
+with `test_` is a test:
 
 ```python
 from rustest import raises
@@ -164,14 +158,14 @@ class TestUserAuth:
         assert user.is_logged_in is False
 ```
 
-### Benefits of test classes
+A test class keeps one area of behavior together, and the class name becomes part of each
+test's full name, such as `test_auth.py::TestUserAuth::test_logout`. A class does not need
+an `__init__` method; rustest creates a new instance for each test.
 
-- **Logical grouping.** Related tests stay together
-- **Shared setup.** A fixture defined in the class is available to every test in it
-- **Clearer output.** The class name is part of every node id
-- **Easier navigation.** One place to look for one area of behavior
+### Sharing setup in a class
 
-### Sharing setup in classes
+A fixture defined inside a class is available to every test in that class, and only to
+them:
 
 ```python
 from rustest import fixture
@@ -206,9 +200,11 @@ class TestShoppingCart:
         assert cart.total == 0.00
 ```
 
-## Sharing fixtures with conftest.py
+## Sharing fixtures with `conftest.py`
 
-For fixtures used across multiple test files, use `conftest.py`:
+To use a fixture in several test files, put it in a file named `conftest.py`. rustest
+loads it automatically, and every test in that directory and the directories below it can
+use its fixtures without importing anything:
 
 ```
 tests/
@@ -218,7 +214,7 @@ tests/
 └── test_comments.py
 ```
 
-**`conftest.py`:**
+`conftest.py`:
 
 <!--rustest.mark.skip-->
 ```python
@@ -237,11 +233,11 @@ def api_client():
     return client
 ```
 
-**`test_users.py`:**
+`test_users.py`:
 
 <!--rustest.mark.skip-->
 ```python
-# No imports needed! Fixtures from conftest.py are automatically available
+# No import needed: fixtures from conftest.py are available automatically
 def test_create_user(database):
     user = database.create_user("alice@example.com")
     assert user is not None
@@ -251,9 +247,9 @@ def test_get_user_api(api_client):
     assert user["name"] == "Alice"
 ```
 
-### Nested conftest.py
+### Nested `conftest.py` files
 
-You can have multiple `conftest.py` files at different levels:
+Each directory can have its own `conftest.py`:
 
 ```
 tests/
@@ -268,11 +264,13 @@ tests/
     └── test_database.py
 ```
 
-Fixtures in inner `conftest.py` override outer ones if they have the same name.
+A fixture in an inner `conftest.py` replaces an outer fixture with the same name, for the
+tests under that inner directory only. That lets integration tests, for example, use a
+real `database` while unit tests get a fake one under the same name.
 
 ## Separating test types
 
-Organize tests by type for flexibility:
+Splitting tests by type into directories lets you pick a subset by path:
 
 ```
 tests/
@@ -285,8 +283,6 @@ tests/
 └── e2e/              # End-to-end tests
     └── test_workflows.py
 ```
-
-Run specific types:
 
 ```bash
 # Only unit tests (fast)
@@ -301,15 +297,15 @@ rustest tests/
 
 ## Running tests efficiently
 
-### Run only changed tests
+### Re-run what failed
 
-Use `--lf` (last failed) to rerun failed tests:
+`--lf` (last failed) runs only the tests that failed in the previous run:
 
 ```bash
 rustest --lf
 ```
 
-Use `--ff` (failed first) to run failed tests first, then all others:
+`--ff` (failed first) runs the previous failures first, then everything else:
 
 ```bash
 rustest --ff
@@ -317,7 +313,7 @@ rustest --ff
 
 ### Filter by name
 
-Run tests matching a pattern:
+`-k` selects tests whose names contain the text you give it:
 
 ```bash
 # Run all login tests
@@ -326,36 +322,60 @@ rustest -k "login"
 # Run tests with "user" or "auth" in the name
 rustest -k "user or auth"
 
-# Exclude anything matching "slow"
+# Leave out anything matching "slow"
 rustest -k "not slow"
 ```
 
-`-k` matches a case-insensitive substring against the test's file name, class name and
-function name (parameter id included), and also against the names of any marks it carries.
-So `-k "not slow"` drops both a test called `test_slow_import` and a test carrying
-`@mark.slow`. When you mean the mark and only the mark, use `-m "not slow"`.
+`-k` is broader than it looks. It matches, ignoring case, against the test's function name
+(including a parametrized id such as `[5-3-7]`), its class name, the names of its file and
+the directories above it, and the names of any marks it carries. `-m` matches marks and
+nothing else.
 
-### Stop on first failure
+The difference shows when a name and a mark share a word. In this file, one test is marked
+`slow` and another merely has `slow` in its name:
 
-Fail fast for quick debugging:
+<!--rustest.mark.skip-->
+```python
+from rustest import mark
 
-```bash
-rustest -x  # Exit after first failure
+@mark.slow
+def test_large_dataset():
+    rows = list(range(1_000_000))
+    assert len(rows) == 1_000_000
+
+def test_slow_import():
+    import json
+    assert json.loads("[1, 2]") == [1, 2]
+
+def test_add():
+    assert 2 + 3 == 5
 ```
 
-### Combine options
+{{< termshow file="intro-organizing-marks" autoplay="false" loop="false" >}}
+
+`-m slow` runs only the marked test. `-k slow` runs both, because `test_slow_import`
+contains the word too. When you mean the mark, use `-m`.
+
+### Stop at the first failure
+
+`-x` stops the run at the first failing test, which keeps the output short while you
+debug:
 
 ```bash
-# Run failed tests first, stop on first new failure
+rustest -x
+```
+
+### Combining options
+
+```bash
+# Run last run's failures first, and stop at the first failure
 rustest --ff -x
 
-# Run unit tests, skip slow ones
+# Run the unit tests, leaving out slow ones
 rustest tests/unit/ -m "not slow"
 ```
 
-## Real-world project structure
-
-Here's a complete example:
+## A complete project layout
 
 ```
 my_api/
@@ -380,58 +400,58 @@ my_api/
 └── README.md
 ```
 
-**Workflow:**
+A workflow for this layout:
 
 ```bash
-# During development: fast unit tests
+# While developing: the fast unit tests
 rustest tests/unit/
 
-# Before committing: all tests
+# Before committing: everything
 rustest
 
-# In CI: all tests with verbose output
+# In CI: everything, listing each test by name
 rustest -v
 ```
 
-## Best practices
+## Good habits
 
 ### Keep tests fast
 
-Fast tests get run. Slow ones get skipped, then ignored, then deleted. Aim to keep unit
-tests under 100ms each:
+Fast tests get run. Slow ones get skipped, then ignored. Keep unit tests free of sleeps,
+network calls and real databases, and mark the tests that need them:
 
 <!--rustest.mark.skip-->
 ```python
 from rustest import mark
 
-# ✅ GOOD: Fast test
+# Fast: pure computation
 def test_calculate():
     result = add(2, 3)
     assert result == 5
 
-# ❌ BAD: Slow test
+# Slow: talks to a real service, so it is marked and can be left out with -m "not slow"
 @mark.slow
 def test_api_integration():
-    time.sleep(5)  # Avoid sleeps in tests!
     result = call_external_api()
     assert result.status == 200
 ```
 
-### Name tests descriptively
+### Name tests after what they check
 
 ```python
-# ❌ BAD
+# Unhelpful: says nothing when it fails
 def test_1():
     ...
 
-# ✅ GOOD
+# Helpful: the name is the bug report
 def test_login_fails_with_invalid_password():
     ...
 ```
 
-### One assert per test (usually)
+### One behavior per test
 
-Focus each test on one behavior:
+Several asserts in one test are fine when they all check the same behavior. These tests
+each check one fact about signing up:
 
 ```python
 from types import SimpleNamespace
@@ -441,7 +461,6 @@ def signup(email, password):
         raise ValueError("Invalid email format")
     return SimpleNamespace(email=email, name="Alice", is_active=True)
 
-# ✅ GOOD
 def test_user_signup_creates_user():
     user = signup("alice@example.com", "password")
     assert user is not None
@@ -450,7 +469,7 @@ def test_user_signup_sets_email():
     user = signup("alice@example.com", "password")
     assert user.email == "alice@example.com"
 
-# ⚠️ ACCEPTABLE
+# Also reasonable: three asserts about the user that signup returns
 def test_user_signup():
     user = signup("alice@example.com", "password")
     assert user is not None
@@ -458,11 +477,10 @@ def test_user_signup():
     assert user.is_active is True
 ```
 
-Use multiple asserts if they're all checking the same behavior.
+Split a test when its asserts check different behaviors, such as signing up and then
+logging in.
 
-### Test edge cases
-
-Don't just test the happy path:
+### Test the edge cases
 
 ```python
 from rustest import approx, raises
@@ -486,18 +504,17 @@ def test_divide_floats():
 
 ## What's next?
 
-That is the end of the beginner track. Across the six pages you have seen why automated
-testing pays for itself, how to write and run a test, the fundamentals (arrange-act-assert,
-assertions, edge cases), fixtures, parametrization, and how to lay out a suite that has
-outgrown one file.
+This is the end of the beginner track. Across six pages you have seen why automated
+testing is worth doing, how to write and run a test, how a test is shaped, fixtures,
+parametrization, and how to lay out a suite that has outgrown one file.
 
-The reference documentation picks up where this leaves off:
+The rest of the guide picks up from here:
 
-[Core Testing Guide](writing-tests.md)
+[Writing tests](writing-tests.md)
 
 Or go straight to a topic:
 
-- [Marks & Filtering](marks.md), for advanced mark usage
-- [Test Classes](test-classes.md), for class-based testing patterns
-- [CLI Usage](cli.md), for every command-line option
-- [Fixtures](fixtures.md), for scopes, autouse and the rest
+- [Marks and skipping](marks.md), for skipping tests and more on marks
+- [Test classes](test-classes.md), for class-based tests
+- [CLI usage](cli.md), for every command-line option
+- [Fixtures](fixtures.md), for scopes, `autouse` and the rest

@@ -4,72 +4,79 @@
 
 </div>
 
-**rustest is a Rust-powered test runner that runs your existing pytest suite unchanged.**
+**rustest runs your existing pytest suite, unchanged, on a test engine written in Rust.**
 
-Point it at your tests. There is no compatibility flag, no migration step, and no plugin to
-install: `import pytest` resolves to rustest's own implementation on every run. rustest does
-not run pytest's plugin and hook system: a session that needs it (a conftest hook that
-changes what runs, `-p PLUGIN`, an option rustest does not have) is handed to pytest whole,
-with a one-line notice, and runs at pytest's speed ([details](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html#when-rustest-hands-a-session-to-pytest)).
+Install it and point it at the tests you already have. `import pytest`, your fixtures,
+`conftest.py` files, marks and parametrize ids keep working, and rustest reports the same node
+ids, the same outcomes and the same exit code pytest would. There is no compatibility flag to
+turn on and nothing in your tests to rewrite.
 
-**[Documentation](https://apex-engineers-inc.github.io/rustest)** · [Quick Start](https://apex-engineers-inc.github.io/rustest/user-guide/quickstart.html) · [Coming from pytest](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html)
+What you get for switching: asyncio, mocking, coverage and a parallel worker pool with no
+plugins to install, machine-readable output for CI and coding agents, and a runner that is
+faster than pytest on most suites. Speed is not the main point of this release, though. The
+work behind 1.0 went into agreeing with pytest, so that switching is safe.
 
-## Try it now
+When a suite needs something only pytest can do, such as an installed plugin, a `-p PLUGIN`
+argument, or a conftest hook rustest does not run, rustest prints one line on stderr naming
+the reason and hands the whole session to pytest. Your results stay correct; that run goes at
+pytest's speed. ([When that happens](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html#when-rustest-hands-a-session-to-pytest).)
+
+**[Documentation](https://apex-engineers-inc.github.io/rustest)** · [Quick start](https://apex-engineers-inc.github.io/rustest/user-guide/quickstart.html) · [Coming from pytest](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html)
+
+## Try it on your suite
 
 <!--pytest.mark.skip-->
 ```bash
-pip install "rustest==1.0.0rc1"    # or: uv pip install "rustest==1.0.0rc1"
+pip install "rustest==1.0.0rc1"    # or: uv add "rustest==1.0.0rc1"
 rustest tests/
 ```
 
-That is the whole migration for most suites.
+For most suites that is the whole migration. rustest needs Python 3.12, 3.13 or 3.14, and
+ships prebuilt wheels for Linux, macOS and Windows
+([installation](https://apex-engineers-inc.github.io/rustest/user-guide/installation.html)).
+The [documentation home page](https://apex-engineers-inc.github.io/rustest) plays recordings
+of a real passing run and a real failing one, if you want to see the output first.
 
-> **This is a release candidate.** It is named explicitly above because pip and uv skip
-> pre-releases by default, so a plain `pip install rustest` still gives you the previous
-> stable release. That is deliberate: the candidate is here to be tried, not to land on
-> anyone who did not ask for it.
+> **1.0.0rc1 is a release candidate.** pip and uv skip pre-releases by default, so a plain
+> `pip install rustest` still installs the previous stable release. Name the version, as
+> above, to get this one.
 
-## Does it actually agree with pytest?
+## Does it agree with pytest?
 
-This question matters more than speed, so it is measured rather than asserted. Sixteen
-real, unmodified open-source pytest suites are run under both runners and graded on **every
-node id and every outcome count**:
+This is measured, not asserted. Sixteen real, unmodified open-source pytest suites run under
+both runners and are graded on every node id and every outcome count:
 
-| Verdict | Count | Meaning |
+| Verdict | Suites | Meaning |
 |---|---:|---|
-| **MATCH** | 13 | Every node id and every outcome count identical to pytest's |
-| **EXPLAINED** | 3 | Every remaining difference covered by a ledger entry naming its mechanism |
-| **DIVERGE** | 0 | A difference with no such entry |
+| MATCH | 13 | Every node id and every outcome count identical to pytest's |
+| EXPLAINED | 3 | Every remaining difference is covered by a ledger entry naming its cause |
+| DIVERGE | 0 | A difference with no such entry |
 
-None of the three EXPLAINED rows is rustest getting a test result wrong. **marshmallow**
-puts a wall-clock reading inside a node id. **psutil**'s differences are its own timing: a
-live CPU-frequency reading, and tests that race a process's start or exit under any parallel
-run (pytest-xdist fails one of them too). **rich**'s `test_suppress` introspects the
-*identity* of the `pytest` module object rather than using its API, and that is the one class
-of test rustest structurally cannot pass. Two of the thirteen MATCH, **fastapi** and
-**werkzeug**, were handed to pytest whole when measured, as yours would be, because each used
-a plugin rustest did not run. werkzeug's was pytest-timeout's `timeout` mark, which rustest
-now runs itself.
+None of the three EXPLAINED suites is rustest getting a test result wrong:
 
-Underneath the sweep sits a conformance corpus that diffs rustest against real pytest on
-node ids, outcome tallies and exit codes, case by case, on every commit.
+- **marshmallow** puts a wall-clock reading inside a node id, so the ids differ between any
+  two runs.
+- **psutil** has a live CPU-frequency reading and tests that race a process's start or exit
+  under any parallel run. pytest-xdist fails one of them too.
+- **rich** has one test, `test_suppress`, that checks the identity of the `pytest` module
+  object rather than using its API. That is the one kind of test rustest cannot pass.
 
-## What about speed?
+Two of the thirteen MATCH suites, fastapi and werkzeug, were handed to pytest when they were
+measured, as yours would be, because each used a plugin rustest did not run. werkzeug's was
+pytest-timeout's `timeout` mark, which rustest now runs itself.
 
-**Speed is not what this release is about.** The rewrite behind it was spent on
-compatibility, stability and reliability: on running your pytest suite unchanged and agreeing with
-pytest, which is what the table above measures. Making it *fast* is the next body of work,
-not this one.
+Beneath the sweep, a conformance corpus diffs rustest against real pytest on node ids,
+outcome tallies and exit codes, case by case, on every commit.
 
-What it does today, honestly: **1.2x to 5.7x** across those same sixteen suites,
-**1.3x** aggregated over all of them, **2.74x** across the fifteen that are not dominated
-by their own test bodies. Useful, and measured rather than asserted, but a long way from
-the headline multipliers rustest used to advertise. Those described an earlier engine that
-has since been deleted, and they are gone from every page rather than quietly inherited.
+## How much faster is it?
 
-There is deliberately no single headline multiplier, because a test runner can only make the
-*framework* part of a run faster, never your code. That share is measurable per suite, and
-it is the ceiling:
+Across those sixteen suites, rustest's wall-clock speedup over pytest ranged from **1.2x to
+5.7x**. Over all sixteen together it is **1.3x**, because one suite (psutil) spends almost
+all of its time in its own test code. Over the other fifteen it is **2.74x**.
+
+There is no single headline number because a test runner can only speed up the framework's
+share of a run, never your test bodies. That share is measurable per suite, and it sets the
+ceiling:
 
 | Suite | Framework share | Speedup |
 |---|---:|---:|
@@ -81,46 +88,29 @@ it is the ceiling:
 | click | 78% | 2.50x |
 | marshmallow | 90% | 2.73x |
 
-**A 1.2x on a body-bound suite and a 5.7x on a framework-bound one are the same result.**
-If your suite spends 95% of its wall clock inside your own functions, no runner will give
-you more than a few percent, so if speed is your only reason to switch, measure your own
-framework share first. The component numbers are where today's difference comes from:
+A 1.62x on werkzeug and a 2.73x on marshmallow are the same result: werkzeug spends 99% of
+its time inside its own tests and marshmallow 10%. If your suite is mostly network calls,
+database round-trips or numeric work, expect a few percent, and measure your own framework
+share before switching for speed alone.
 
-| Component (500 files / 5,000 tests) | pytest | rustest | |
+The gain comes from two components, measured on a generated suite of 500 files and 5,000
+tests:
+
+| Component | pytest | rustest | Ratio |
 |---|---:|---:|---:|
-| Warm collection | 8.39s | 227.6ms | **~37x** |
-| Marginal per-test framework overhead | 933.6µs | 117.9µs | **~8x** |
+| Warm collection | 8.39s | 227.6ms | ~37x |
+| Marginal per-test framework overhead | 933.6µs | 117.9µs | ~8x |
 
-The full table, the method, the machine conditions and the caveats are in
-**[Performance](https://apex-engineers-inc.github.io/rustest/user-guide/performance.html)**,
-including the suite where rustest was *slower* until a fix landed, and why the overhead
-metric above should be quoted carefully.
+[Performance](https://apex-engineers-inc.github.io/rustest/user-guide/performance.html) has
+the full table, the method and the caveats, including why the overhead figure is noisy on a
+loaded machine. Earlier rustest releases advertised much larger multipliers; those measured
+an engine that has since been deleted, and they no longer apply. Making rustest faster is
+the next body of work.
 
-## The agent loop
+## Writing tests
 
-`--llm` emits the run as JSONL, failures only, one object per line, with a published schema.
-`--lf` reruns only what failed off a warm collection:
-
-<!--pytest.mark.skip-->
-```bash
-rustest --llm tests/          # full run; failures as JSONL on stdout
-# ... apply a fix ...
-rustest --llm --lf tests/     # only what failed, ~230ms to collect
-```
-
-```json
-{"t":"fail","id":"test_auth.py::test_login","file":"test_auth.py","line":8,
- "status":"failed","msg":"...\nAssertionError: assert 401 == 200",
- "stdout":"POST /login user=admin"}
-```
-
-One line, one parse: the id, the file, the line, why it failed **with the values**, and what
-the test printed on the way there. `rustest --llm-schema` prints the contract.
-[Details](https://apex-engineers-inc.github.io/rustest/user-guide/llm-output.html).
-
-## Quick start
-
-Write a test in `test_example.py`:
+Existing pytest tests need no changes. For new tests you can import from `rustest` or keep
+using `pytest`; both spellings run the same way. Put this in `test_example.py`:
 
 ```python
 from rustest import fixture, parametrize, mark, raises
@@ -146,7 +136,7 @@ def test_exception():
         1 / 0
 ```
 
-pytest's own spellings work too. This is the same file, and it runs identically:
+The same tests in pytest's spelling:
 
 ```python
 import pytest
@@ -160,83 +150,110 @@ def test_square(value, expected):
     assert value ** 2 == expected
 ```
 
-Run them:
+The command line follows pytest's:
 
 <!--pytest.mark.skip-->
 ```bash
-rustest                      # Run all tests
-rustest tests/               # Run a specific directory
-rustest -k "test_sum"        # Filter by name
-rustest -m "slow"            # Filter by mark
-rustest -n 8                 # Set the worker pool size
-rustest --lf                 # Rerun last failed
-rustest -x                   # Stop on first failure
-rustest --cov=src            # Coverage, no plugin needed
+rustest                      # run every test under the current directory
+rustest tests/               # run one directory
+rustest -k "test_sum"        # select by name
+rustest -m "slow"            # select by mark
+rustest -x                   # stop at the first failure
+rustest --lf                 # rerun only what failed last time
+rustest -n 8                 # set the worker pool size
+rustest --cov=src            # measure coverage
 ```
 
-## What's built in
+## What is built in
 
-| | Replaces |
+These need no plugin:
+
+| rustest | Replaces |
 |---|---|
-| `@mark.asyncio`, loop scopes | pytest-asyncio |
+| `@mark.asyncio`, with loop scopes | pytest-asyncio |
 | The `mocker` fixture | pytest-mock |
-| `--cov` / `--cov-report` (via `sys.monitoring`) | pytest-cov |
-| A worker pool, `-n` | pytest-xdist (by file; a long file in slices) |
-| `--lf` / `--ff` / `-x` / `--maxfail` | built into pytest |
-| Python fences in `.md` files run as tests (off by default; `--codeblocks`) | pytest-codeblocks |
-| `--llm` JSONL, `--report-json` | no pytest equivalent |
+| `--cov` / `--cov-report`, through `sys.monitoring` | pytest-cov |
+| A worker pool, `-n` | pytest-xdist (distributes by file; a long file is split into slices) |
+| `--lf` / `--ff` / `-x` / `--maxfail` | pytest's own options |
+| Python code blocks in `.md` files run as tests (off by default; `--codeblocks`) | pytest-codeblocks |
+| `--llm` JSONL output and `--report-json` | No pytest equivalent |
 
-## Compatibility, stated honestly
+## Output for coding agents
 
-Compatibility is the default behaviour, not a mode. It is not total, and the gaps are
-documented rather than discovered. rustest does **not** have:
-
-- **A plugin system.** By design. A conftest's fixtures load, and the hooks most conftests
-  define (`pytest_configure`, `pytest_collection_modifyitems`, `pytest_generate_tests`, the
-  per-test and session-end hooks) run natively; any other hook, or an installed plugin that
-  changes outcomes, hands the session to pytest. [Why, and what replaces the most popular plugins](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-plugins.html)
-- **Seven built-in fixtures**, including `testdir`, `capfdbinary` and
-  `record_xml_attribute`. Requesting one is a loud, named error, never a silent skip. A test
-  file that uses `pytester` runs under pytest, and only that file
-- **`--runxfail`**, which hands the session to pytest
-- **Item reordering** for shared higher-scoped parametrized fixtures
-
-The complete, current list is
-**[pytest compatibility](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html)**.
-There is no `--v1` escape hatch behind it: the previous engine was deleted, not frozen, so
-that page is the whole statement of what rustest does.
-
-## Installation
+`--llm` writes the run as JSON Lines on stdout: a header line, one line per failure (passing
+tests are left out), and a summary line. `--lf` then reruns only what failed. An agent can fix
+and re-check in a tight loop without parsing terminal output:
 
 <!--pytest.mark.skip-->
 ```bash
-pip install "rustest==1.0.0rc1"
-# or
-uv add "rustest==1.0.0rc1"
+rustest --llm tests/          # full run; failures as JSONL
+# ... apply a fix ...
+rustest --llm --lf tests/     # rerun only what failed
 ```
 
-**Python 3.12 to 3.14.** [Installation guide](https://apex-engineers-inc.github.io/rustest/user-guide/installation.html)
+This is the failure line from a real run, wrapped here for width:
 
-## Upgrading from an older rustest?
+```json
+{"t":"fail","id":"test_auth.py::test_login","file":"test_auth.py","line":8,
+ "status":"failed","msg":"Traceback (most recent call last):\n  File \"C:\\tmp\\rt-readme\\test_auth.py\", line 8, in test_login\n    assert status == 200\nAssertionError: assert 401 == 200",
+ "stdout":"POST /login user=admin"}
+```
 
-`--pytest-compat` and `--v1` are removed and now exit 4; `rustest.run()` is keyword-only and
-returns an exit code rather than a `RunReport`; `indirect=` parametrization follows pytest's
-semantics; `--llm` output is schema 5; option abbreviations (`--work 4`) are no longer
-accepted; and the public fixture classes are now the ones a test receives. See the
-**[upgrade guide](https://apex-engineers-inc.github.io/rustest/user-guide/migration-guide.html)**
-and the **[changelog](https://apex-engineers-inc.github.io/rustest/user-guide/changelog.html)**.
+One parse gives the node id, the file and line, the failed assertion with its values, and
+what the test printed. `rustest --llm-schema` prints the schema the output follows
+([details](https://apex-engineers-inc.github.io/rustest/user-guide/llm-output.html)).
+
+## What rustest does not do
+
+Compatibility is the default, not a mode, but it is not total. rustest does not have:
+
+- **A plugin system**, by design. A conftest's fixtures load, and the hooks most conftests
+  define run natively: `pytest_configure`, `pytest_collection_modifyitems`,
+  `pytest_generate_tests`, the per-test hooks and the session-end hooks. Any other hook, or
+  an installed plugin that could change outcomes, hands the session to pytest.
+  [Why, and what replaces the popular plugins](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-plugins.html).
+- **Seven built-in fixtures**, including `testdir`, `capfdbinary` and
+  `record_xml_attribute`. Requesting one is an error that names it, never a silent skip. A
+  test file that uses `pytester` runs under pytest, and only that file does.
+- **`--runxfail`**. Passing it hands the session to pytest.
+- **Item reordering** for tests that share a higher-scoped parametrized fixture. rustest
+  keeps source order, so such a fixture can be set up more times than under pytest.
+
+The complete list is in
+[pytest compatibility](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html).
+The previous engine was deleted rather than kept behind a flag, so that page is the whole
+statement of what rustest does.
+
+## Upgrading from an older rustest
+
+- `--pytest-compat` and `--v1` are removed; passing either exits 4.
+- `rustest.run()` is keyword-only and returns pytest's exit code as an `int` instead of a
+  `RunReport`.
+- `indirect=` parametrization follows pytest's semantics.
+- `--llm` output is schema 5.
+- Option abbreviations such as `--work 4` are no longer accepted.
+- The public fixture classes are the ones a test receives.
+- Python 3.12 is the minimum.
+- Markdown code blocks are off by default, and a `def test_*` inside one now runs.
+
+The [upgrade guide](https://apex-engineers-inc.github.io/rustest/user-guide/migration-guide.html)
+covers each change, and the
+[changelog](https://apex-engineers-inc.github.io/rustest/user-guide/changelog.html) has the
+rest.
 
 ## Learn more
 
-- **[Quick Start](https://apex-engineers-inc.github.io/rustest/user-guide/quickstart.html)**, five minutes start to finish
-- **[New to testing?](https://apex-engineers-inc.github.io/rustest/user-guide/intro-why-test.html)**, a beginner track that assumes nothing
-- **[CLI reference](https://apex-engineers-inc.github.io/rustest/user-guide/cli.html)**, every flag
-- **[API reference](https://apex-engineers-inc.github.io/rustest/reference/index.html)**, generated from the source
+- [Quick start](https://apex-engineers-inc.github.io/rustest/user-guide/quickstart.html): write and run a first test in five minutes
+- [New to testing?](https://apex-engineers-inc.github.io/rustest/user-guide/intro-why-test.html): a beginner track that assumes nothing
+- [CLI reference](https://apex-engineers-inc.github.io/rustest/user-guide/cli.html): every flag
+- [API reference](https://apex-engineers-inc.github.io/rustest/reference/index.html): generated from the source
 
 ## Contributing
 
-Contributions welcome. See the [development guide](https://apex-engineers-inc.github.io/rustest/user-guide/development.html) for setup.
+Contributions are welcome. The
+[development guide](https://apex-engineers-inc.github.io/rustest/user-guide/development.html)
+covers setup.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT. See [LICENSE](LICENSE).

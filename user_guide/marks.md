@@ -1,8 +1,10 @@
 # Marks & skipping
 
-A mark is a label attached to a test. Rustest uses marks for the behaviours pytest uses them
-for (skipping, expected failures, async execution) and lets you invent your own to categorise
-tests for `-m` filtering.
+Marks let you say things about a test without changing its body: skip it on Windows, expect it
+to fail until a bug is fixed, run it on an event loop, or file it under `slow` so you can leave
+it out of a quick run with `-m "not slow"`. The built-in marks behave as they do in pytest, so
+a suite that already uses them needs no edits. You can also invent your own marks, with no
+registration step.
 
 ## Skipping tests
 
@@ -80,7 +82,7 @@ def test_expensive_operation() -> None:
     pass
 ```
 
-## Standard Pytest marks
+## Standard pytest marks
 
 ### @mark.skipif
 
@@ -146,10 +148,10 @@ def test_strict_xfail() -> None:
 - `strict`: When `True`, a test that unexpectedly passes fails the suite, with pytest's
   `[XPASS(strict)]` prefix.
 
-`strict` defaults to the `xfail_strict` ini option. With pytest 9 or later installed, as in
-pytest 9, it defaults to `strict_xfail` (of which `xfail_strict` is the alias; the canonical
-name wins when both are set), then to the `strict` ini. It is `False` unless the project sets
-one of them. A `strict=` on the mark wins over the inis.
+`strict` defaults to the `xfail_strict` ini option, and is `False` unless the project sets it.
+When pytest 9 or later is installed, rustest follows pytest 9's lookup instead: `strict_xfail`
+(with `xfail_strict` as its alias; the canonical name wins when both are set), then the
+`strict` ini. A `strict=` on the mark wins over the inis.
 
 A `skip` mark beats an `xfail` mark on the same test. An `xfail` also applies during setup and
 teardown, so a test with a broken fixture and an `xfail` mark reports XFAIL rather than ERROR.
@@ -220,8 +222,8 @@ class TestAsyncOperations:
 ```
 
 A test's loop scope does not widen to match the async fixtures it requests. See the
-[Async Event Loops](async-event-loops.md) page for what does decide it, and the
-[Async Testing Guide](async-testing.md) for writing async tests generally.
+[async event loops](async-event-loops.md) page for what does decide it, and the
+[async testing guide](async-testing.md) for writing async tests generally.
 
 ### @mark.usefixtures
 
@@ -276,9 +278,14 @@ needs the same setup, or when the fixture's name would collide with a parameter 
 
 ## Custom marks
 
-Any attribute on `mark` becomes a mark. Nothing needs registering first: rustest does not read
-the `markers` ini option and emits no unknown-mark warning, and `--strict-markers` is accepted
-and ignored with a note on stderr.
+Any attribute on `mark` becomes a mark. Nothing needs registering first: a mark made from
+`rustest.mark` is never checked against the `markers` ini option, produces no unknown-mark
+warning, and is not affected by `--strict-markers`.
+
+Marks spelled `pytest.mark.name` follow pytest's rules instead. An unregistered one produces a
+`PytestUnknownMarkWarning`, and `--strict-markers` turns that into a collection error
+(`'name' not found in `markers` configuration option`, exit 2). Register those marks in the
+`markers` ini option, as you would for pytest.
 
 ```python
 from rustest import mark
@@ -313,7 +320,7 @@ def test_full_workflow() -> None:
 
 ## Marks with arguments
 
-A mark called with arguments carries them, and `-m` can filter on the keyword ones.
+A mark can carry arguments, and `-m` can filter on the keyword ones.
 
 ```python
 from rustest import mark
@@ -473,7 +480,7 @@ parametrized case can be xfailed while its siblings run normally.
 
 ## Filtering tests by marks
 
-`-m` takes a boolean expression over mark names. Rustest ports pytest's expression grammar,
+`-m` takes a boolean expression over mark names. It uses pytest's expression grammar,
 including its error messages and their 1-based column numbers, so a bad expression exits 4 with
 the wording you would grep for under pytest.
 
@@ -593,8 +600,8 @@ rustest -m "slow or integration"
 
 ## Keeping a mark registry
 
-Since rustest requires no registration, a module docstring is a decent place to record what
-each mark in the project is supposed to mean.
+Because `rustest.mark` marks need no registration, nothing in the project says what each one
+means. A module docstring is a decent place to record it.
 
 ```python
 # marks.py
@@ -626,8 +633,8 @@ def test_calculation():
 
 ### Use consistent mark names
 
-Since `-m` matches exactly, a typo is a mark nobody will ever select, and rustest will not warn
-you about it. Pick one spelling convention.
+Since `-m` matches exactly, a typo in a `rustest.mark` mark is a mark nobody will ever select,
+and rustest will not warn you about it. Pick one spelling convention.
 
 Good, consistent naming:
 
@@ -741,6 +748,6 @@ when you already know at import that the test should not run.
 
 ## Next steps
 
-- [Test Classes](test-classes.md) - Use marks with test classes
-- [CLI Usage](cli.md) - Filter tests using the command line
-- [Writing Tests](writing-tests.md) - Organize your tests effectively
+- [Test classes](test-classes.md) - Use marks with test classes
+- [CLI usage](cli.md) - Filter tests using the command line
+- [Writing tests](writing-tests.md) - Organize your tests effectively

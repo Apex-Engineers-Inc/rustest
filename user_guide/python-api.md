@@ -3,7 +3,7 @@
 `rustest.run()` runs a suite from inside Python and returns pytest's exit code. It is the
 same entry point the `rustest` command uses: the CLI parses arguments and calls this.
 
-::: {.callout-warning title="This function changed shape in this release"}
+::: {.callout-warning title="This function changed shape in 1.0"}
 `run()` used to take arguments including `capture_output`, `pytest_compat`, `no_color`
 and `verbose`, and it returned a `rustest.reporting.RunReport` object. It is now
 **keyword-only**, takes a different set of arguments (`ascii` is still one of them;
@@ -80,12 +80,13 @@ All keyword-only.
 | `color` | `"auto"` / `"yes"` / `"no"` (or `"always"` / `"never"`) | `"auto"` | `--color` |
 | `ascii` | `bool` | `False` | `--ascii` |
 | `pytest_fallback` | `bool` | `False` | the CLI turns it on; `--no-pytest-fallback` turns it off |
+| `strict_markers` | `bool` | `False` | `--strict-markers` |
 
 `pytest_fallback=True` makes the engine stop at the collection barrier, before anything runs
 or prints, when a conftest or plugin defines a hook only pytest can honour, and `run()` raises
 `rustest.core.NeedsPytest` (its `reasons` name each one) instead of returning. The CLI catches it and
-hands the session to pytest, which a library caller has no argument list to do; the default
-`False` runs the session and prints the `NOTE`, as before. `NeedsPytest` is not exported from `rustest`.
+hands the session to pytest, which a library caller has no argument list to do. The default
+`False` runs the session and prints a `NOTE` on stderr naming the hooks it did not run. `NeedsPytest` is not exported from `rustest`.
 
 `cov=None` and `cov=[""]` are not the same thing. `None` means no coverage at all, and is the
 only value that leaves the workers with no `sys.monitoring` tool registered. `[""]`, which is
@@ -209,13 +210,13 @@ pytest's plain progress lines, not the live display.
 
 `run()` is a *runner*, not a framework API. There is no programmatic hook for modifying
 collection, registering fixtures from outside a `conftest.py`, or subscribing to test events
-as they happen: rustest has no plugin or hook system, by design
-([why](pytest-plugins.md)). If you need to react to individual results, read the
+as they happen: rustest does not run pytest's plugin system
+([details](pytest-plugins.md)). If you need to react to individual results, read the
 `report_json` file or consume [`--llm`](llm-output.md).
 
 ## Next steps
 
-- [CLI Usage](cli.md), every argument above as a flag
-- [LLM Output](llm-output.md), the JSONL alternative to `report_json`
-- [API Reference](../reference/index.html), decorators, fixtures, `approx`, exception types
-- [Writing Tests](writing-tests.md), create tests to run with the API
+- [CLI usage](cli.md), every argument above as a flag
+- [LLM output](llm-output.md), the JSONL alternative to `report_json`
+- [API reference](../reference/index.html), decorators, fixtures, `approx`, exception types
+- [Writing tests](writing-tests.md), create tests to run with the API

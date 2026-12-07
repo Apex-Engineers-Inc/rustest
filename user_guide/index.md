@@ -14,31 +14,36 @@ body-classes: "gd-homepage"
 [Quick start](user-guide/quickstart.md) [Coming from pytest](user-guide/pytest-compat.md) [GitHub](https://github.com/Apex-Engineers-Inc/rustest)
 :::
 
-There is no flag to enable pytest compatibility; it is the only behaviour. `import pytest`
-resolves to rustest's own implementation on every run, so an existing suite just runs. rustest
-does not run pytest's plugin and hook system: a session that needs it is handed to pytest whole,
-with one line saying why ([when](user-guide/pytest-compat.md#when-rustest-hands-a-session-to-pytest),
-and [plugins](user-guide/pytest-plugins.md)).
+Install rustest, run it where you would run pytest, and your suite runs as it is: `import
+pytest`, fixtures, `conftest.py` files, marks and parametrize ids all work, and the node ids,
+outcomes and exit code match what pytest reports. There is no compatibility mode to switch on
+and nothing in your tests to change.
+
+rustest does not run pytest's plugin and hook system. When a session needs it, rustest prints
+one line saying why and hands the whole session to pytest, so the results are still right and
+that run goes at pytest's speed ([when this happens](user-guide/pytest-compat.md#when-rustest-hands-a-session-to-pytest),
+and [what replaces the popular plugins](user-guide/pytest-plugins.md)).
+
+This is a real run of `rustest examples/tests/ -v` in the rustest repository, recorded as it
+appears in a terminal:
 
 {{< termshow file="quickstart" autoplay="false" loop="false" >}}
 
-That is a real run of `rustest examples/tests/ -v` in this repository, recorded rather than
-transcribed, as it looks in a terminal. It plays back as SVG frames, so it stays sharp at any
-zoom and costs a fraction of what the same clip would cost as a GIF.
+Each file gets a line with its time, `-v` lists every test under its file with the
+parametrize ids pytest would generate, and the summary comes last.
 
 ::: {.callout-note title="A release candidate, and what it is for"}
-The version is named explicitly above because pip and uv skip pre-releases by default, so a
-plain `pip install rustest` still gives the previous stable release.
+The version is named in the install command because pip and uv skip pre-releases by default:
+a plain `pip install rustest` still installs the previous stable release.
 
-This release is the result of a ground-up rewrite of the engine, and the rewrite was
-spent on **compatibility, stability and reliability**: being a runner that genuinely
-agrees with pytest, measured against a conformance corpus and sixteen real open-source
-suites. It is also faster than pytest, but that is not what this release is about, and
-[Performance](user-guide/performance.md) reports the numbers rather than advertising them. Speed is
-the next body of work.
+The engine in this release was rewritten from the ground up, and the rewrite went into
+compatibility, stability and reliability: agreeing with pytest, as measured against a
+conformance corpus and sixteen real open-source suites. rustest is also faster than pytest,
+but speed is the next body of work, and [Performance](user-guide/performance.md) reports the
+current numbers without dressing them up.
 :::
 
-## Which describes you?
+## Where to start
 
 ::: {.rt-cards}
 
@@ -47,9 +52,9 @@ the next body of work.
 New to testing
 :::
 
-**Start at [Why automated testing?](user-guide/intro-why-test.md)** The beginner track assumes nothing.
-It walks from "why bother" through your first test, fixtures, parametrization and how to
-organise a suite as it grows.
+**Start with [Why automated testing?](user-guide/intro-why-test.md)** The beginner track
+assumes nothing. It goes from why tests are worth writing, through your first test, fixtures
+and parametrization, to organising a suite as it grows.
 
 1. [Why automated testing?](user-guide/intro-why-test.md)
 2. [Testing basics](user-guide/intro-testing-basics.md)
@@ -64,15 +69,13 @@ organise a suite as it grows.
 Coming from pytest
 :::
 
-**Run `rustest tests/` and see what happens.** For most suites that is the whole migration.
-Then read:
+**Run `rustest tests/` and compare.** For most suites that is the whole migration. Then read:
 
-- [pytest compatibility](user-guide/pytest-compat.md), the honest gap list, including the things
-  rustest does not do and why
-- [Comparison with pytest](user-guide/comparison.md), feature by feature
-- [Plugin replacements](user-guide/pytest-plugins.md). rustest does not load pytest plugins, by
-  design; this is what replaces the most popular ones
-- [Upgrade guide](user-guide/migration-guide.md), the breaking changes if you are coming from an older
+- [pytest compatibility](user-guide/pytest-compat.md): what rustest does not do, and why
+- [Comparison with pytest](user-guide/comparison.md): feature by feature
+- [Plugin replacements](user-guide/pytest-plugins.md): rustest does not load pytest plugins,
+  so this is what covers the popular ones
+- [Upgrade guide](user-guide/migration-guide.md): the breaking changes, if you used an older
   rustest
 :::
 
@@ -81,21 +84,27 @@ Then read:
 Already running rustest
 :::
 
-**Go straight to the reference.**
+**Go to the reference.**
 
-- [CLI usage](user-guide/cli.md), every flag
-- [LLM output](user-guide/llm-output.md), JSONL for agents and tooling, and the `--llm --lf` loop
-- [Performance](user-guide/performance.md), the sixteen-suite measurement and how to work out what
-  *your* suite will get
-- [API Reference](reference/index.html), generated from the source
+- [CLI usage](user-guide/cli.md): every flag
+- [LLM output](user-guide/llm-output.md): JSONL for agents and tooling, and the `--llm --lf`
+  loop
+- [Performance](user-guide/performance.md): the sixteen-suite measurement, and how to work out
+  what your own suite will gain
+- [API reference](reference/index.html): generated from the source
 :::
 
 :::
 
-## What it looks like
+## What a test looks like
+
+The decorators are pytest's, imported from `rustest`. pytest's own spellings
+(`@pytest.fixture`, `@pytest.mark.parametrize`) work too.
 
 ```python
-from rustest import fixture, parametrize, mark, raises
+import asyncio
+
+from rustest import fixture, mark, parametrize, raises
 
 
 @fixture
@@ -110,60 +119,61 @@ def test_deposit(account, amount, expected):
 
 
 @mark.asyncio
-async def test_async_settlement():
-    assert 42 == 42
+async def test_balance_lookup(account):
+    await asyncio.sleep(0)
+    assert account["balance"] == 100
 
 
-def test_withdrawal_over_balance(account):
+def test_unknown_field(account):
     with raises(KeyError):
         account["overdraft"]
 ```
 
-Same decorators as pytest, and pytest's spellings work too. No plugin needed for `asyncio`,
-mocking, or coverage.
+The async test needs no plugin. Neither do mocking (the `mocker` fixture) or coverage
+(`--cov`).
 
 ## When something fails
 
-A failing run is the output that matters, so it is worth seeing before you commit to a
-runner. This one is recorded from a real run too: a wrong subtotal in a two-test file, then
-`--lf` to re-run only what failed.
+The failure report is the output you read most, so here is one. This recording is a two-test
+file with a wrong subtotal, run once, then rerun with `--lf` so only the failed test runs
+again:
 
 {{< termshow file="failure" autoplay="false" loop="false" >}}
 
-The assertion is rewritten to show the values that produced it, and the failing source is
-shown with an arrow on the line that raised. The `FAILED` node id at the bottom is pytest's
-spelling, and the exit code is pytest's.
+The assertion shows the values that produced it (`assert 520 == 500`), and the source of the
+failing test is printed with an arrow on the line that raised. The `FAILED` line names the
+test by its pytest node id, and the exit code is the one pytest would return.
 
-## What you get
+## What is included
 
-| | |
+| Feature | What you get |
 |---|---|
-| **Familiar** | `@fixture`, `@parametrize`, `@mark`, `raises`, `approx`, and `import pytest` works |
-| **Async built in** | `@mark.asyncio` with pytest-asyncio's loop-scope model. No plugin |
-| **Mocking built in** | The `mocker` fixture. No pytest-mock |
-| **Coverage built in** | `--cov` through `sys.monitoring`. No pytest-cov |
-| **Markdown testing** | Python fences in `.md` files run as tests (off by default; `--codeblocks`). This site's examples are tested that way |
-| **Machine-readable** | `--llm` JSONL, `--report-json`, and pytest's exit codes |
-| **Honest failures** | pytest-shaped `FAILURES` and `short test summary info` sections, with assertion rewriting |
+| pytest's API | `@fixture`, `@parametrize`, `@mark`, `raises`, `approx`, and `import pytest` |
+| Async tests | `@mark.asyncio` with pytest-asyncio's loop-scope model, no plugin |
+| Mocking | The `mocker` fixture, no pytest-mock |
+| Coverage | `--cov` through `sys.monitoring`, no pytest-cov |
+| Markdown testing | Python code blocks in `.md` files run as tests (off by default; `--codeblocks`). The examples on this site are tested that way in CI |
+| Machine-readable output | `--llm` JSONL, `--report-json`, and pytest's exit codes |
+| pytest-shaped failure reports | Rewritten assertions; piped output carries pytest's `FAILURES` and `short test summary info` sections |
 
-## Where it is fast, and where it is not
+## How much faster it is
 
-rustest can only speed up the *framework* part of a run, never your own test bodies. On
-sixteen real open-source suites it ranged from **1.2x to 5.7x**, and the number a given
-suite gets is predictable from how much of its time is framework rather than body.
-[Performance](user-guide/performance.md) has the full table, the method, and the caveats.
+rustest can only speed up the framework's part of a run, never your own test bodies. On
+sixteen real open-source suites its speedup over pytest ranged from **1.2x to 5.7x**, and
+how much a suite gains follows from how much of its time is framework rather than test code.
+[Performance](user-guide/performance.md) has the full table, the method and the caveats.
 
-## Production notes
+## At a glance
 
 - MIT licensed
 - Python 3.12 to 3.14
-- No plugin system, by design. [The reasoning](user-guide/pytest-plugins.md)
-- [Known gaps](user-guide/pytest-compat.md), kept current and cross-checked against a conformance
+- No plugin system, by design ([the reasoning](user-guide/pytest-plugins.md))
+- [Known gaps](user-guide/pytest-compat.md), kept current and checked against a conformance
   corpus that diffs rustest against real pytest
 
 ## Community
 
 - [GitHub repository](https://github.com/Apex-Engineers-Inc/rustest)
 - [Issue tracker](https://github.com/Apex-Engineers-Inc/rustest/issues)
-- [Development guide](user-guide/development.md), how to build and contribute
+- [Development guide](user-guide/development.md): how to build and contribute
 - [License](https://github.com/Apex-Engineers-Inc/rustest/blob/main/LICENSE)

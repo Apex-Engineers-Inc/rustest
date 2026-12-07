@@ -323,7 +323,8 @@ replaced zensical/MkDocs; there is no `zensical.toml` and no `mkdocs.yml`.
   (it globs one level and copies by basename), which is why the six beginner pages carry
   an `intro-` prefix instead of living in a subdirectory.
 - Config + nav + API-reference discovery: `great-docs.yml`
-- Landing page: `README.md` (great-docs generates the site index from it)
+- Home page: `user_guide/index.md` (`homepage: user_guide` in `great-docs.yml`). `README.md`
+  is the GitHub and PyPI page only, so a `termshow` shortcode there renders as literal text
 - API reference: **auto-generated** from `python/rustest` docstrings by the `reference:`
   key. The five hand-written `docs/api/*.md` pages are gone — do not re-add them.
 - Build: `poe docs-build` · Preview: `poe docs` — both go through `scripts/docs.py`.

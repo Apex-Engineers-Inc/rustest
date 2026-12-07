@@ -1,23 +1,25 @@
 # Async testing
 
-Rustest runs `async def` tests natively. There is no plugin to install and nothing to enable:
-the engine ports pytest-asyncio's model directly, including loop scopes, the
-`asyncio_mode` / `asyncio_default_test_loop_scope` / `asyncio_default_fixture_loop_scope` ini
-options, and the `@mark.asyncio` marker itself. It adds one keyword pytest-asyncio has no
-equivalent for, `timeout`.
+If your suite already has `async def` tests written for pytest-asyncio, they run under rustest
+unchanged. There is no plugin to install and nothing to enable: the engine ports
+pytest-asyncio's model directly, including loop scopes, the `asyncio_mode`,
+`asyncio_default_test_loop_scope` and `asyncio_default_fixture_loop_scope` ini options, and
+the `@mark.asyncio` marker itself. It adds one keyword pytest-asyncio has no equivalent for,
+`timeout`, which stops a hung test from stalling CI.
 
 rustest's own async support is asyncio's. With anyio installed, a test marked `anyio` runs
 natively too, on anyio's own test runner for each `anyio_backend` (asyncio and trio), as under
-anyio's pytest plugin; `anyio_mode = auto` and anyio's `free_tcp_port` family of fixtures hand
-the session to pytest. tornasync and twisted have no equivalent handling.
+anyio's pytest plugin. `anyio_mode = auto` and anyio's `free_tcp_port` family of fixtures hand
+the session to pytest, which then runs at pytest's speed. tornasync and twisted have no
+equivalent handling.
 
-## What is Async? (for beginners)
+## What async means in a test suite
 
-If you're new to async programming, here's a simple explanation:
+If you are new to async programming, here is the short version.
 
 **Regular (synchronous) code** runs one thing at a time. If you're waiting for a slow operation (like downloading a file), your program just sits there waiting.
 
-**Asynchronous code** can start a slow operation and then do other things while waiting. It's like ordering food at a restaurant - you don't stand at the counter waiting; you sit down and do other things until your food is ready.
+**Asynchronous code** can start a slow operation and do other work while waiting, much like sitting down after you order food instead of standing at the counter.
 
 In Python, async functions use `async def` and you `await` operations that might take time:
 
@@ -158,8 +160,8 @@ async def test_multiple_operations():
 ## Loop scopes
 
 `loop_scope` controls how long the event loop your test runs on lives. Tests that name the same
-scope run on the same loop; a narrower scope means a fresh loop more often. The four values are
-`function`, `class`, `module` and `session`, and the resolution rule is pytest-asyncio's: the
+scope run on the same loop; a narrower scope means a fresh loop more often. The five values are
+`function`, `class`, `module`, `package` and `session`, and the resolution rule is pytest-asyncio's: the
 closest `asyncio` marker's `loop_scope`, or `asyncio_default_test_loop_scope` when no marker
 sets one.
 
@@ -317,7 +319,7 @@ follow from getting it wrong.
 
 ### Overriding the event loop policy
 
-Define an `event_loop_policy` fixture and rustest builds each loop under it, the same way
+Define an `event_loop_policy` fixture and rustest builds each loop under it, as
 pytest-asyncio does:
 
 <!--rustest.mark.skip-->
@@ -331,7 +333,7 @@ def event_loop_policy():
     return asyncio.DefaultEventLoopPolicy()
 ```
 
-## Built-in timeout support
+## Built-in timeout
 
 `@mark.asyncio(timeout=...)` fails a test that runs too long. pytest-asyncio has no timeout
 keyword, so the equivalent there is a `pytest-timeout` dependency or a hand-written
@@ -516,7 +518,7 @@ async def test_with_timeout():
     assert result is not None
 ```
 
-With rustest, it's just:
+With rustest, the timeout is one keyword:
 
 ```python
 # rustest: Built-in timeout
@@ -715,8 +717,7 @@ that yields instead of returning, and pytest-asyncio makes the same call.
 
 ### Timeouts (manual vs built-in)
 
-`@mark.asyncio(timeout=...)` bounds the whole test (see [Built-in Timeout
-Support](#built-in-timeout-support) above). `asyncio.wait_for()` inside the body bounds one
+`@mark.asyncio(timeout=...)` bounds the whole test (see [Built-in timeout](#built-in-timeout) above). `asyncio.wait_for()` inside the body bounds one
 operation, which is what you want when different parts of a test need different budgets:
 
 ```python
@@ -734,14 +735,14 @@ async def slow_operation():
 async def very_slow_operation():
     await asyncio.sleep(5)
 
-# RECOMMENDED: Use built-in timeout for whole-test timeout
+# Built-in timeout: bounds the whole test
 @mark.asyncio(timeout=5.0)
 async def test_with_builtin_timeout():
     """Whole test fails if it exceeds 5 seconds."""
     result = await slow_operation()
     assert result is not None
 
-# ALTERNATIVE: Manual timeout for specific operations within a test
+# Manual timeout: bounds one operation inside a test
 @mark.asyncio
 async def test_with_manual_timeout():
     """Only the specific operation has a timeout."""
@@ -901,7 +902,7 @@ class TestAsyncDatabase:
         assert not db.is_connected()
 ```
 
-### Mixed sync and Async tests
+### Mixed sync and async tests
 
 You can mix sync and async tests in the same class:
 
@@ -975,7 +976,7 @@ async def test_expected_exception():
 
 ### Loop overhead
 
-Creating a new event loop for each test (function scope) has some overhead. For test suites with many small async tests, consider using broader scopes:
+Creating a new event loop for each test (function scope) has some overhead. A suite with many small async tests can use a broader scope:
 
 ```python
 import asyncio
@@ -1055,7 +1056,7 @@ async def test_async():
     result = await async_operation()
     assert result == expected
 
-# With timeout - built-in! No manual wrapping needed
+# With timeout - built in, no wrapping needed
 @mark.asyncio(timeout=5.0)
 async def test_with_timeout():
     result = await async_operation()
@@ -1074,7 +1075,7 @@ async def test_with_timeout():
 
 ## Common patterns
 
-### Shared Async resources
+### Shared async resources
 
 Use module or class-scoped loops for shared async resources:
 
@@ -1106,7 +1107,7 @@ async def test_with_shared_pool():
 
 ## Best practices
 
-1. **Always use timeouts**: Add `timeout=X` to every async test to prevent hanging tests in CI:
+1. **Put a timeout on async tests.** `timeout=X` keeps a hung test from stalling CI:
    <!--rustest.mark.skip-->
    ```python
    @mark.asyncio(timeout=30.0)  # Good: has a timeout
@@ -1147,7 +1148,7 @@ async def test_with_shared_pool():
 ## Next steps
 
 - [Async event loops](async-event-loops.md) - Loop scope configuration and troubleshooting
-- [Marks & Skipping](marks.md) - Learn more about marks
+- [Marks and skipping](marks.md) - Learn more about marks
 - [Fixtures](intro-fixtures.md) - Use fixtures with async tests
 - [Parametrization](intro-parametrization.md) - Parametrize async tests
 - [Test Classes](test-classes.md) - Organize async tests in classes

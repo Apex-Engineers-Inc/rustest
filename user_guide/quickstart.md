@@ -1,6 +1,8 @@
 # Quick start
 
-Writing and running your first tests with rustest, start to finish.
+This page takes you from an empty directory to a set of passing tests: a plain test, a
+fixture, a parametrized test, the assertion helpers and marks. If you know pytest, every
+step will look familiar. Install rustest first ([installation](installation.md)).
 
 ## 1. Write your first test
 
@@ -16,36 +18,42 @@ def test_string_operations() -> None:
     assert "world" in text
 ```
 
+rustest collects files named `test_*.py` and, inside them, functions named `test_*`, the same
+rules pytest uses. A test passes when it returns without raising.
+
 ## 2. Run your tests
 
-Run your tests with the `rustest` command, then again with `-v`:
+Run `rustest` in that directory, then run it again with `-v`:
 
 {{< termshow file="first-run" autoplay="false" loop="false" >}}
 
-The recording is what a terminal shows: a spinner while rustest collects, an overall bar
-while the tests run, a `✓`/`✗` line per file with its time, every test under `-v`, and then the
-summary. Anything that went wrong prints above the summary. When stdout is a pipe or a file
-the same run is written as pytest's own progress section instead (one line per file, one per
-test under `-v`); see [CLI usage](cli.md#output-control).
+In a terminal you see a spinner while rustest collects, a progress bar while the tests run,
+a `✓` or `✗` line per file with its time, every test under `-v`, and then the summary.
+Anything that went wrong prints above the summary. When stdout is a pipe or a file, the same
+run is written in pytest's own progress format instead (one line per file, or one per test
+under `-v`); see [CLI usage](cli.md#output-control).
 
-The verbosity ladder has three rungs:
+There are three levels of detail:
 
-| Rung | You get |
-|---|---|
-| `-q` | Only the overall bar in a terminal (bare letters when piped), then the failures and the summary |
-| *default* | A `✓`/`✗` line per file in a terminal (pytest's one line per file when piped), then the failures and the summary |
-| `-v` | Every test listed with its outcome (pytest's `PASSED`/`FAILED` lines when piped) |
+| Flag | In a terminal | Piped to a file or another program |
+|---|---|---|
+| `-q` | Only the overall progress bar | pytest's bare progress letters |
+| *(none)* | A `✓`/`✗` line per file | pytest's one line per file |
+| `-v` | Every test with its outcome | pytest's `PASSED`/`FAILED` line per test |
+
+All three then print the failure reports and the summary line.
 
 ::: {.callout-note title="Which stream is which"}
-**stdout** carries the payload: the per-test lines and the failure blocks. **stderr**
+**stdout** carries the results: the per-test lines and the failure reports. **stderr**
 carries the diagnostics: collection errors, anything the workers wrote, and the summary
-line. So `rustest > results.txt` leaves you a grep-able file of results while the summary
+line. So `rustest > results.txt` leaves you a file of results you can grep, while the summary
 still reaches your terminal.
 :::
 
-## 3. Using fixtures
+## 3. Share setup with a fixture
 
-Fixtures provide reusable test data and setup. Add this to your test file:
+A fixture is a function that builds something a test needs. A test asks for it by naming it as
+a parameter, and rustest calls the fixture and passes in the result:
 
 ```python
 from rustest import fixture
@@ -59,11 +67,13 @@ def test_user_data(sample_data: dict) -> None:
     assert sample_data["age"] == 30
 ```
 
-Rustest detects that `test_user_data` needs the `sample_data` fixture and injects it.
+Each test that requests `sample_data` gets a fresh dictionary, so one test cannot leak changes
+into another. [Fixtures](fixtures.md) covers scopes, teardown and fixtures that depend on
+other fixtures.
 
-## 4. Parametrized tests
+## 4. Run one test with many inputs
 
-Run the same test with different inputs using `@parametrize`:
+`@parametrize` runs the same test once per set of arguments:
 
 ```python
 from rustest import parametrize
@@ -77,34 +87,35 @@ def test_double(value: int, expected: int) -> None:
     assert value * 2 == expected
 ```
 
-That is three separate test cases. Run it with `-v` to see the ids parametrization
-generates, then select one of them with `-k`:
+That is three separate tests. The recording runs the file with `-v` to show the ids
+parametrization generates, then selects one of them with `-k`:
 
 {{< termshow file="parametrize" autoplay="false" loop="false" >}}
 
-Those bracketed ids are pytest's, byte for byte, which is what makes `-k` selections and
-CI failure reports portable between the two runners.
+The bracketed ids are the ones pytest generates, byte for byte, so a `-k` selection or a node
+id copied from a CI failure works the same under either runner.
 
-## 5. Assertion helpers
+## 5. Check floats and exceptions
 
-Rustest provides helpers for two assertions that are awkward to write by hand:
+Two assertions are awkward to write by hand: comparing floating-point results, and checking
+that code raises. rustest provides `approx` and `raises` for them, as pytest does:
 
 ```python
 from rustest import approx, raises
 
 def test_floating_point() -> None:
-    # Handle floating point precision
+    # 0.1 + 0.2 is 0.30000000000000004, so == 0.3 would fail
     assert 0.1 + 0.2 == approx(0.3)
 
 def test_exceptions() -> None:
-    # Assert that code raises an exception
+    # Passes only if the block raises ValueError with a matching message
     with raises(ValueError, match="invalid"):
         raise ValueError("invalid input")
 ```
 
-## 6. Organizing tests with marks
+## 6. Label tests with marks
 
-Use marks to organize and categorize your tests:
+A mark is a label on a test. Marks let you run or skip a group of tests by label:
 
 ```python
 from rustest import mark
@@ -116,43 +127,47 @@ def test_calculation() -> None:
 @mark.integration
 @mark.slow
 def test_database_integration() -> None:
-    # This test has multiple marks
+    # This test has two marks
     pass
 ```
 
+`rustest -m slow` runs only the tests marked `slow`, and `rustest -m "not slow"` runs the
+rest. Marks made from `rustest.mark` need no registering; [Marks](marks.md) covers mark
+expressions, `skip`, `xfail`, and the registration rules for marks spelled `pytest.mark`.
+
 ## Running tests
 
-### Basic usage
+### Common commands
 
 <!--rustest.mark.skip-->
 ```bash
-# Run all tests in current directory
+# Run every test under the current directory
 rustest
 
 # Run tests in specific paths
 rustest tests/ integration/
 
-# Filter tests by name pattern
-rustest -k "user"  # Runs test_user_login, test_user_data, etc.
+# Select tests by name
+rustest -k "user"  # runs test_user_login, test_user_data, and so on
 
-# Show print statements during execution
+# Show print() output as tests run
 rustest --no-capture
 
-# Run the python fences in a markdown file as tests -- --codeblocks turns the tier on
+# Run the Python code blocks in a markdown file as tests
 rustest README.md --codeblocks
 ```
 
-Markdown has to be **named**, and the tier itself is **off by default**. A directory
-argument collects no `.md` at all even when the tier is on, which is what pytest walking the
-same tree does too. Naming a `.md` file with nothing enabling the tier, with no
-`--codeblocks` and no `[tool.rustest] codeblocks = true`, is a usage error, matching
-`pytest README.md` exactly. See [Markdown Testing](markdown-testing.md) for the config spellings and what a
-block actually runs.
+Running markdown files as tests is off by default, and the files have to be named on the
+command line. A directory argument collects no `.md` files even when the feature is on, which
+is also what pytest does when it walks the same tree. Naming a `.md` file without turning the
+feature on (no `--codeblocks`, and no `[tool.rustest] codeblocks = true`) is a usage error,
+the same answer `pytest README.md` gives. See [Markdown testing](markdown-testing.md) for the
+config settings and what a code block runs.
 
 ### From Python
 
-You can also run rustest programmatically. `run()` is keyword-only and returns pytest's exit
-code as an `int`:
+You can also run rustest from Python. `run()` takes keyword arguments only and returns
+pytest's exit code as an `int`:
 
 <!--rustest.mark.skip-->
 ```python
@@ -160,10 +175,10 @@ from rustest import run
 
 exit_code = run(paths=["tests"])
 
-# With filtering
+# With a -k filter
 exit_code = run(paths=["tests"], keyword="user")
 
-# For per-test detail, write a JSON report and read it back
+# For per-test results, write a JSON report and read it back
 run(paths=["tests"], report_json="report.json")
 ```
 
@@ -171,7 +186,7 @@ run(paths=["tests"], report_json="report.json")
 
 ## What's next?
 
-- [Writing Tests](writing-tests.md), more on test functions and structure
-- [Fixtures](fixtures.md), fixture scopes and dependencies
-- [Parametrization](parametrization.md), the full parametrization surface
-- [CLI Usage](cli.md), the complete CLI reference
+- [Writing tests](writing-tests.md): test functions, classes and structure
+- [Fixtures](fixtures.md): fixture scopes and dependencies
+- [Parametrization](parametrization.md): everything `@parametrize` can do
+- [CLI usage](cli.md): every command-line option

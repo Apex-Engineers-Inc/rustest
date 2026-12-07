@@ -316,9 +316,10 @@ output is pytest's own, live, and the exit code is pytest's.
 
 {{< termshow file="fallback" autoplay="false" loop="false" >}}
 
-That is a recorded run of a project whose `conftest.py` skips every `slow` test in
-`pytest_runtest_setup`: only pytest can honour that, so the session goes to pytest
-(here with `-q`, so pytest prints its bare letters and summary).
+That is a recorded run of a project whose `conftest.py` collects tests from YAML files
+with `pytest_collect_file`. Only pytest runs a custom collector, so the session goes to
+pytest (here with `-q`, so pytest prints its bare letters and summary), and all three tests,
+the Python one and the two YAML ones, run there.
 
 pytest's cache is pointed at `.rustest_cache` (`-o cache_dir=.rustest_cache`), the directory
 rustest already writes, so `--lf` and `--ff` agree between the two runners. A project that
@@ -621,7 +622,7 @@ Moving it up costs nothing, because the fixtures were already registered run-wid
 
 ## Migration
 
-### Step 1: just run it
+### Step 1: run it
 
 ```bash
 rustest tests/
@@ -722,9 +723,11 @@ async def test_async():
     assert result
 ```
 
-### `error: unrecognized arguments: --pytest-compat`, or exit 4
+### `ERROR: --pytest-compat has been removed`, exit 4
 
-The flag is gone; drop it. `rustest tests/` already does what it used to ask for.
+The flag is gone; drop it. `rustest tests/` already does what it used to ask for. `--v1`
+gives the same exit code for the same kind of reason; see
+[the upgrade guide](migration-guide.md).
 
 ## See also
 

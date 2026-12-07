@@ -87,8 +87,12 @@ def _scene_root() -> Path:
 
 
 def _load_scenes() -> list[dict[str, Any]]:
-    with SCENES.open("rb") as fh:
-        return tomllib.load(fh).get("scene", [])
+    """``scenes.toml``, then every ``demos/scenes/*.toml`` (one per page) in name order."""
+    scenes: list[dict[str, Any]] = []
+    for path in [SCENES, *sorted((SCENES.parent / "scenes").glob("*.toml"))]:
+        with path.open("rb") as fh:
+            scenes.extend(tomllib.load(fh).get("scene", []))
+    return scenes
 
 
 _TOKENS = re.compile(r"(\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r|\n)")

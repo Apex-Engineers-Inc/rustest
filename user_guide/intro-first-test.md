@@ -1,6 +1,8 @@
 # Your first test in 5 minutes
 
-Zero to passing tests, in about the time it takes to make coffee.
+On this page you install rustest, write a test, watch it pass, break it on purpose to see
+what a failure looks like, and then test a small module of real code. Each step takes a
+minute or two.
 
 ## Step 1: install rustest
 
@@ -16,6 +18,9 @@ With uv:
 uv add "rustest==1.0.0rc1"
 ```
 
+The version is part of the command because 1.0.0rc1 is a pre-release, and pip and uv skip
+pre-releases unless you name one.
+
 ## Step 2: create a test file
 
 Create a new file called `test_math.py`:
@@ -26,38 +31,40 @@ def test_addition():
     assert result == 4
 ```
 
-Three things make that a test rustest will find and run:
+rustest finds tests by name, so three things make this a test it will run:
 
-- **File name**: `test_math.py`. Test files start with `test_` (or end with `_test.py`)
-- **Function name**: `test_addition()`. Test functions start with `test_`
-- **assert**: this checks that something is true. If `result == 4`, the test passes. If not, it fails
+- The file name starts with `test_`. A name ending in `_test.py` also works.
+- The function name starts with `test_`.
+- The function uses `assert` to state what must be true. If `result == 4` is true, the
+  test passes. If it is false, `assert` raises an error and the test fails.
 
 ## Step 3: run your test
 
-In your terminal, run `rustest`:
+In your terminal, in the same directory as `test_math.py`, run `rustest`:
 
 {{< termshow file="first-test-pass" autoplay="false" loop="false" >}}
 
-You just wrote and ran your first automated test.
+You have written and run your first automated test.
 
-## Understanding what happened
+## What happened
 
 When you ran `rustest`, it:
 
-1. **Found your test file** (`test_math.py`)
-2. **Found your test function** (`test_addition`)
-3. **Ran the function**
-4. **Checked the assertion**, and `result == 4` was true, so the test passed
-5. **Reported the results**: how many tests it found, a `✓` line for the file, then the
-   count and how long it took
+1. Searched the current directory for test files and found `test_math.py`.
+2. Found the test function `test_addition` inside it.
+3. Called the function.
+4. Saw the `assert` succeed, so it counted the test as passed.
+5. Reported the result: how many tests it collected, a `✓` line for the file, and the
+   count of passed tests with the time the run took.
 
-A green run is deliberately short. Anything that went wrong appears *above* the summary
-line, with the failing line of your test marked. (Piped into a file or a CI log, the same
-run prints pytest's progress line, `test_math.py .`, instead.)
+A passing run is deliberately short. When something goes wrong, the details appear above
+that last line, with the failing line of your test marked. If you pipe the output into a
+file or run it in a CI log, rustest prints pytest's plain progress line instead, which
+looks like `test_math.py .`.
 
 ## Step 4: see a failing test
 
-Break the test on purpose:
+A test is only useful if it fails when the code is wrong, so break this one on purpose:
 
 <!--rustest.mark.skip-->
 ```python
@@ -70,24 +77,29 @@ Run `rustest` again:
 
 {{< termshow file="first-test-fail" autoplay="false" loop="false" >}}
 
-Rustest shows you:
+Read the failure report from the top:
 
-- **Where it failed**: the test and `test_math.py:3`, which most terminals let you click
-- **The line**: the failing source with its neighbours, and an arrow (`→`) on the line that
-  raised
-- **What went wrong**: `AssertionError: assert 4 == 5`. Rustest rewrites the assertion so
-  you see the *values*, not just that something was false
-- **A copyable list**: a `FAILED` line with the node id at the bottom, so a long red run
-  ends with the roll-call rather than making you scroll
+- The heading names the test and its location, `test_math.py:3`. Most terminals let you
+  click that location to open the file.
+- `AssertionError: assert 4 == 5` shows the values on each side of the `==`. rustest
+  rewrites the assertion so you see what `result` actually held, not only that the
+  comparison was false.
+- Below that is the test's source with an arrow (`→`) on the line that failed.
+- At the bottom, a `FAILED` line gives the test's full name. In a long run with many
+  failures, these lines collect at the end so you do not have to scroll back for them.
 
-::: {.callout-tip title="Re-running just the failures"}
-Use `--lf` (last-failed) to re-run only what went red. It needs no copying; pasting a
-single node id back as a path argument works too, as [the CLI guide](cli.md) explains.
+::: {.callout-tip title="Re-running only the failures"}
+`rustest --lf` (last failed) re-runs only the tests that failed last time. You can also
+paste a test's full name from a `FAILED` line as an argument, as
+[the CLI guide](cli.md) explains.
 :::
+
+Change the `5` back to `4` before you go on.
 
 ## Step 5: test something real
 
-Two-plus-two is a warm-up. Create a file called `calculator.py`:
+Testing `2 + 2` shows the mechanics. A real test checks your own code. Create a file called
+`calculator.py`:
 
 ```python
 def add(a, b):
@@ -97,7 +109,7 @@ def multiply(a, b):
     return a * b
 ```
 
-Now create `test_calculator.py`:
+Now create `test_calculator.py` next to it:
 
 <!--rustest.mark.skip-->
 ```python
@@ -116,15 +128,16 @@ def test_multiply():
     assert result == 20
 ```
 
-Run `rustest`, then add `-v` to see the names:
+Run `rustest`, then `rustest -v` (verbose), which lists each test by name:
 
 {{< termshow file="first-test-real" autoplay="false" loop="false" >}}
 
-Three passing tests against real code.
+The test file imports `add` and `multiply` from your module and checks each one with known
+inputs. If someone later changes `multiply` and gets it wrong, `test_multiply` fails.
 
 ## Step 6: add more assertions
 
-You can have multiple assertions in one test:
+One test can make several assertions:
 
 ```python
 def test_string_operations():
@@ -137,13 +150,14 @@ def test_string_operations():
     assert text.upper() == "HELLO WORLD"
 ```
 
-All four assertions must pass for the test to succeed.
+The test passes only if all four assertions do. The first one that fails stops the test
+and is the one reported.
 
 ## Common patterns
 
 ### Testing for expected errors
 
-Sometimes you *want* code to raise an error:
+Sometimes the correct behavior is an error. `raises` checks for one:
 
 ```python
 from rustest import raises
@@ -153,31 +167,33 @@ def test_division_by_zero():
         result = 10 / 0
 ```
 
-This test **passes** if a `ZeroDivisionError` is raised. If no error occurs, the test fails.
+This test passes if the code inside the `with` block raises `ZeroDivisionError`. If it
+raises nothing, the test fails.
 
 ### Testing with floating point numbers
 
-Floating point math can be imprecise:
+Computers store most decimal fractions approximately, so arithmetic on them can be off in
+the last digit. `0.1 + 0.2` is `0.30000000000000004`, and this assertion fails:
 
 <!--rustest.mark.skip-->
 ```python
 result = 0.1 + 0.2
-assert result == 0.3  # This might fail!
+assert result == 0.3  # fails: 0.30000000000000004 != 0.3
 ```
 
-Use `approx()` for tolerant comparisons:
+Compare floats with `approx()`, which allows a small tolerance:
 
 ```python
 from rustest import approx
 
 def test_floating_point():
     result = 0.1 + 0.2
-    assert result == approx(0.3)  # This works!
+    assert result == approx(0.3)
 ```
 
 ### Testing multiple related cases
 
-You'll often want to test similar things with different inputs. For now, you can write separate tests:
+You will often test one function with several inputs. For now, write one test per case:
 
 ```python
 def add(a, b):
@@ -193,11 +209,12 @@ def test_add_negative_numbers():
     assert add(-5, -3) == -8
 ```
 
-Later, you'll learn about **parametrization**, which collapses all three into one.
+[Parametrization](intro-parametrization.md), a few pages on, turns these three tests into
+one test with a list of inputs.
 
 ## Organizing your tests
 
-As you write more tests, organize them in a `tests/` directory:
+As the number of tests grows, put them in a `tests/` directory:
 
 ```
 my_project/
@@ -208,11 +225,14 @@ my_project/
 └── utils.py              # More code
 ```
 
-Rustest will automatically find all `test_*.py` files in the `tests/` directory.
+Run with no arguments, rustest searches the current directory and the directories below
+it, so it finds the files in `tests/` without being told where they are. It skips the
+directories pytest skips, such as virtual environments, `build`, `dist`, `node_modules`
+and anything starting with a dot, so it does not run the tests of packages you installed.
 
 ## Running specific tests
 
-You don't have to run all tests every time:
+You do not have to run every test every time:
 
 ```bash
 # Run all tests
@@ -221,32 +241,34 @@ rustest
 # Run tests in a specific file
 rustest tests/test_calculator.py
 
-# Run tests matching a pattern
-rustest -k "add"  # Runs test_add_positive_numbers and test_add_negative_numbers
+# Run tests whose name contains "add"
+rustest -k "add"
 
-# Run with verbose output
+# List each test by name as it runs
 rustest -v
 ```
 
+With the files from step 5, `rustest -k "add"` runs `test_add_positive_numbers` and
+`test_add_negative_numbers` and skips `test_multiply`.
+
 ## What you've learned
 
-In just 5 minutes, you:
+You have:
 
-- Installed rustest
-- Wrote your first test
-- Ran tests and saw passing and failing results
-- Tested real code
-- Learned common testing patterns
-- Organized tests properly
+- installed rustest
+- written a test, and seen it pass and fail
+- tested functions from your own module
+- checked for errors with `raises` and compared floats with `approx`
+- run all of your tests, one file, or only the tests matching a name
 
 ## What's next?
 
-The fundamentals behind what you just did:
+The ideas behind what you just did:
 
-[Learn Testing Basics](intro-testing-basics.md)
+[Testing basics](intro-testing-basics.md)
 
-Or jump straight to more advanced topics:
+Or go on to the tools that make larger suites manageable:
 
-- [Making Tests Reusable (Fixtures)](intro-fixtures.md), so you stop repeating setup
-- [Testing Multiple Cases (Parametrization)](intro-parametrization.md), to test many inputs at once
-- [Organizing Your Tests](intro-organizing.md), for structuring larger projects
+- [Fixtures](intro-fixtures.md), so you stop repeating setup code
+- [Parametrization](intro-parametrization.md), to run one test over many inputs
+- [Organizing your tests](intro-organizing.md), for structuring larger projects

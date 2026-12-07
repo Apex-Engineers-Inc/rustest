@@ -1,0 +1,73 @@
+# Recordings for user_guide/coverage.md. See demos/README.md for the format.
+#
+# A small src-layout project: `cart.py` is partly tested and `discounts.py` is never imported,
+# so the table shows a partial file and a 0% one, and a 90% threshold fails.
+
+[[scene]]
+name = "coverage-report"
+title = "rustest --cov=src tests/"
+dir = "cov-demo"
+cols = 76
+commands = [
+    ["rustest", "--cov=src", "tests/"],
+    ["rustest", "--cov=src", "--cov-report=term-missing", "--cov-fail-under=90", "tests/"],
+]
+
+[scene.files]
+"pyproject.toml" = '''
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+'''
+"src/shop/__init__.py" = ""
+"src/shop/cart.py" = '''
+def subtotal(prices: dict[str, int], cart: dict[str, int]) -> int:
+    return sum(prices[item] * count for item, count in cart.items())
+
+
+def shipping(total: int) -> int:
+    if total >= 5000:
+        return 0
+    return 499
+'''
+"src/shop/discounts.py" = '''
+def percent_off(total: int, percent: int) -> int:
+    return total - total * percent // 100
+'''
+"tests/test_cart.py" = '''
+from shop.cart import shipping, subtotal
+
+
+def test_subtotal() -> None:
+    assert subtotal({"apples": 150}, {"apples": 2}) == 300
+
+
+def test_free_shipping() -> None:
+    assert shipping(6000) == 0
+'''
+
+[[scene]]
+name = "coverage-branch"
+title = "rustest --cov=src --cov-branch --no-pytest-fallback tests/"
+dir = "cov-branch-demo"
+cols = 88
+commands = [["rustest", "--cov=src", "--cov-branch", "--no-pytest-fallback", "tests/"]]
+
+[scene.files]
+"pyproject.toml" = '''
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+'''
+"src/shop/__init__.py" = ""
+"src/shop/cart.py" = '''
+def shipping(total: int) -> int:
+    if total >= 5000:
+        return 0
+    return 499
+'''
+"tests/test_cart.py" = '''
+from shop.cart import shipping
+
+
+def test_free_shipping() -> None:
+    assert shipping(6000) == 0
+'''

@@ -180,28 +180,35 @@ cols = 88
 commands = [["rustest", "-q"]]
 
 [scene.files]
-"pytest.ini" = '''
-[pytest]
-markers =
-    slow: a slow test
-'''
 "conftest.py" = '''
 import pytest
 
 
-def pytest_runtest_setup(item):
-    if "slow" in item.keywords:
-        pytest.skip("slow")
+def pytest_collect_file(parent, file_path):
+    if file_path.suffix == ".yaml" and file_path.name.startswith("test"):
+        return YamlFile.from_parent(parent, path=file_path)
+
+
+class YamlFile(pytest.File):
+    def collect(self):
+        for line in self.path.read_text().splitlines():
+            name, _, value = line.partition(":")
+            yield YamlItem.from_parent(self, name=name.strip(), value=value.strip())
+
+
+class YamlItem(pytest.Item):
+    def __init__(self, *, value, **kwargs):
+        super().__init__(**kwargs)
+        self.value = value
+
+    def runtest(self):
+        assert self.value == "ok"
+'''
+"test_prices.yaml" = '''
+basket: ok
+checkout: ok
 '''
 "test_shop.py" = '''
-import pytest
-
-
 def test_total():
     assert 2 * 3 == 6
-
-
-@pytest.mark.slow
-def test_whole_catalogue():
-    assert sum(range(1000)) == 499500
 '''

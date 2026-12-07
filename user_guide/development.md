@@ -73,7 +73,7 @@ uv sync --all-extras
 
 That covers testing, linting and type checking. It deliberately leaves out the
 documentation toolchain, which lives in its own environment for a reason described under
-[Building Documentation Locally](#building-documentation-locally).
+[Building documentation locally](#building-documentation-locally).
 
 ### 3. Build the Rust extension
 
@@ -131,8 +131,8 @@ rustest/
 │   ├── __init__.py               # Public API, exported lazily
 │   ├── __main__.py               # CLI entry point
 │   ├── decorators.py             # @fixture, @parametrize, @mark, outcome exceptions
-│   ├── _worker.py             # The worker: collection and execution inside Python
-│   ├── _builtins.py           # The engine's builtin fixtures, ported from pytest
+│   ├── _worker.py                # The worker: collection and execution inside Python
+│   ├── _builtins.py              # The engine's builtin fixtures, ported from pytest
 │   ├── builtin_fixtures.py       # MonkeyPatch
 │   ├── cli.py                    # Command-line interface
 │   ├── core.py                   # Wrapper around the Rust layer; run() lives here
@@ -203,6 +203,24 @@ $env:PATH = "$HOME\AppData\Roaming\uv\python\cpython-3.14.2-windows-x86_64-none;
 
 Adjust the version to whatever `uv python list` says the project resolves.
 :::
+
+## Formatting and linting
+
+CI fails on formatting, lint and type errors, so run these before you commit. The pre-commit
+hooks below run them for you.
+
+```bash
+# Rust: run for any Rust change
+cargo fmt
+cargo fmt --check
+cargo clippy --lib -- -D warnings
+
+# Python: run for any Python change
+uv run ruff format python
+uv run ruff format --check python
+uv run ruff check python
+uv run basedpyright python
+```
 
 ## Pre-commit hooks
 
@@ -391,9 +409,10 @@ Three pieces:
 3. `src/lib.rs` is the whole boundary. It registers four `#[pyfunction]`s and does nothing
    else; `python/rustest/core.py` is what calls them.
 
-The four are `v2_resolve_config`, `v2_collect`, `v2_run` and `v2_static_stdlib_allowlist`.
-The last two of those are debug surfaces, exposed so their answers can be checked against
-a real interpreter rather than trusted.
+The four are `resolve_config`, `collect`, `run` and `static_stdlib_allowlist`. The last is
+a test aid: it exposes the list of standard-library modules static collection treats as safe
+to import, so a test can check that list against each real interpreter instead of trusting a
+copy.
 
 **Example:**
 
@@ -528,7 +547,7 @@ Pages are authored in `.md`, not `.qmd`, and that is load-bearing. great-docs an
 render both, but rustest's own code-block collector only claims `.md`
 (`src/engine/collect.rs::is_markdown`), so keeping the extension is what keeps every example on
 the site reaching the CI gate at all (with the limits on that gate described under
-[Python Tests](#python-tests)). Quarto's executable fences are spelled ```` ```{python} ````,
+[Python tests](#python-tests)). Quarto's executable fences are spelled ```` ```{python} ````,
 which the collector deliberately does not match.
 
 ## Quick reference
@@ -570,6 +589,6 @@ case, so the new behaviour cannot regress unnoticed.
 
 ## See also
 
-- [Performance](performance.md) - Understanding rustest's speed
-- [Comparison with pytest](comparison.md) - Feature compatibility
-- [API Reference](../reference/index.html) - Code you might modify
+- [Performance](performance.md) - measured results and caveats
+- [Comparison with pytest](comparison.md) - feature compatibility
+- [API reference](../reference/index.html) - code you might modify

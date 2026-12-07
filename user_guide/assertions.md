@@ -720,7 +720,10 @@ Rustest rewrites your assertions the way pytest does, so a failure reports the o
 just `AssertionError`. A failed `==` between two strings, lists, dicts or sets prints a diff of
 where they differ; a failed comparison involving a call prints what each subexpression
 evaluated to; a failed `in` shows the containing text. A failing `assert x == approx(y)` prints
-approx's own index/obtained/expected table.
+approx's own message, and `raises` that sees no exception reports `DID NOT RAISE`. This run has
+one failure of each kind:
+
+{{< termshow file="assertions-failures" autoplay="false" loop="false" >}}
 
 Two differences from pytest are worth knowing. Assertion verbosity is fixed at pytest's level 0,
 so `-v` does not lengthen diffs or un-truncate reprs the way it does under pytest. And failure

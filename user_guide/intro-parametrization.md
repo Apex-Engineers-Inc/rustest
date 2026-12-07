@@ -1,10 +1,12 @@
 # Testing multiple cases with parametrization
 
-Often you want to test the same logic with different inputs. Parametrization lets you do this efficiently without writing repetitive tests.
+Parametrization runs one test function once for each set of inputs you list. You write the
+check once, add a case by adding a line, and each case passes or fails on its own, under a
+name that tells you which inputs it used.
 
-## The problem: repetitive tests
+## The problem: one test per input
 
-Imagine testing an `add()` function:
+Here are five tests for an `add()` function:
 
 ```python
 def add(a, b):
@@ -26,11 +28,12 @@ def test_add_with_zero():
     assert add(0, 5) == 5
 ```
 
-Five function definitions for one behavior. The only thing that changes is the numbers.
+Five functions check one behavior. Only the numbers differ, and every new case means
+another function.
 
-## The solution: parametrization
+## The solution: `@parametrize`
 
-**Parametrization** lets you run the same test with different inputs:
+List the inputs once and write the test once:
 
 ```python
 from rustest import parametrize
@@ -50,9 +53,11 @@ def test_add(a, b, expected):
     assert result == expected
 ```
 
-**This one test runs 5 times** with different inputs.
+rustest runs `test_add` five times, once per row, and counts each run as a separate test.
 
 ## How it works
+
+Here is a smaller version, with two rows:
 
 ```python
 from rustest import parametrize
@@ -69,38 +74,28 @@ def test_add(a, b, expected):
     assert result == expected
 ```
 
-The three pieces:
+`@parametrize` takes two arguments:
 
-1. **`"a,b,expected"`** are the names of the parameters, matching the function arguments
-2. **`[(1, 2, 3), (10, 20, 30)]`** is the list of value tuples
-3. **`test_add(a, b, expected)`** receives one tuple per run
+1. `"a,b,expected"` names the parameters. The names must match the test function's
+   arguments.
+2. `[(1, 2, 3), (10, 20, 30)]` is the list of cases. Each tuple holds one value per name,
+   in the same order.
 
-For each tuple, rustest:
-- Assigns values to `a`, `b`, and `expected`
-- Runs the test function
-- Reports pass/fail separately
+For each tuple, rustest assigns the values to `a`, `b` and `expected`, runs the test, and
+records a pass or fail for that case alone. Run it, then run it again with `-v` to see each
+case listed:
 
-When you run this:
+{{< termshow file="intro-parametrization-run" autoplay="false" loop="false" >}}
 
-```
-2 passed in 0.32s
-```
+The summary says `2 passed`: one test function, two tests. With `-v`, each case is listed
+with an id built from its values, `test_add[1-2-3]` and `test_add[10-20-30]`. If one case
+fails, only that case is reported as failed; the others still run and still pass.
 
-Two tests, not one: each parameter set is counted, run and reported separately. Add `-v`
-to see the ids rustest generated from the values:
+## Worked examples
 
-```
-test_add.py::test_add[1-2-3] PASSED                                     [ 50%]
-test_add.py::test_add[10-20-30] PASSED                                  [100%]
+### Email validation
 
-2 passed in 0.32s
-```
-
-If one set fails, only that set goes red. The others still run and still report.
-
-## Real-world examples
-
-### Testing email validation
+Valid and invalid inputs usually belong in two tests, each with its own list:
 
 ```python
 import re
@@ -127,7 +122,9 @@ def test_invalid_emails(email):
     assert is_valid_email(email) is False
 ```
 
-### Testing password strength
+With a single parameter name, each case is a plain value rather than a tuple.
+
+### Password strength
 
 ```python
 from rustest import parametrize
@@ -152,7 +149,10 @@ def test_password_strength(password, expected_strength):
     assert strength == expected_strength
 ```
 
-### Testing edge cases
+### Edge cases
+
+A case list is a convenient place to collect edge cases, with a comment on each saying why
+it is there:
 
 ```python
 from rustest import parametrize
@@ -172,9 +172,7 @@ def test_sum_list(input, expected):
     assert result == expected
 ```
 
-## Parametrize multiple parameters
-
-Test combinations of inputs:
+### Objects built from the inputs
 
 ```python
 from rustest import parametrize
@@ -197,9 +195,9 @@ def test_rectangle_area(width, height, expected_area):
     assert rect.area() == expected_area
 ```
 
-## Testing for errors
+## Expected errors
 
-Parametrize expected errors too:
+Parametrization works with `raises` too:
 
 ```python
 from rustest import parametrize, raises
@@ -214,9 +212,11 @@ def test_division_by_zero(dividend, divisor):
         result = dividend / divisor
 ```
 
-## Making tests easier to read
+## Naming the cases
 
-Values make serviceable ids, but names make better ones. Pass `ids=`:
+Ids built from values work for numbers. For strings and objects they get long or hard to
+read, and they do not say what a case is for. Pass `ids=` to name each case yourself, one
+name per row:
 
 ```python
 from types import SimpleNamespace
@@ -238,15 +238,11 @@ def test_login(username, password, should_succeed):
 
 Each case now reports under the name you gave it:
 
-```
-test_login.py::test_login[valid_credentials] PASSED                     [ 33%]
-test_login.py::test_login[wrong_password] PASSED                        [ 66%]
-test_login.py::test_login[unknown_user] PASSED                          [100%]
-```
+{{< termshow file="intro-parametrization-ids" autoplay="false" loop="false" >}}
 
-## Combining parametrization with fixtures
+## Parametrization with fixtures
 
-You can use both together:
+A test can take fixtures and parameters together:
 
 ```python
 from types import SimpleNamespace
@@ -279,24 +275,23 @@ def test_create_user(database, name, email):
     assert user.email == email
 ```
 
-The fixture runs for **each** parameter set.
+Each case is a separate test, so the `database` fixture runs once per case: Alice and Bob
+each get a new database, and the cleanup after `yield` runs after each.
 
-## When to use parametrization
+## When to parametrize
 
-Use parametrization when you:
+Parametrize when:
 
-- Test the same logic with different inputs
-- Want to test many edge cases
-- Need to verify similar behaviors with different data
+- the same check applies to many inputs
+- you want to collect edge cases in one list
+- adding a case should be a one-line change
 
-Skip it when:
-
-- Tests have different logic (use separate tests)
-- You're only testing one or two cases (regular tests are simpler)
+Write separate tests when the cases need different logic, or when there are only one or two
+of them and a plain test reads more easily.
 
 ## Common patterns
 
-### Testing string transformations
+### String transformations
 
 ```python
 from rustest import parametrize
@@ -314,7 +309,9 @@ def test_to_uppercase(input, expected):
     assert to_uppercase(input) == expected
 ```
 
-### Testing number ranges
+### Number ranges
+
+Test both sides of a limit, and the limit itself:
 
 ```python
 from rustest import parametrize
@@ -331,7 +328,7 @@ def test_invalid_ages(age):
     assert is_valid_age(age) is False
 ```
 
-### Testing different data structures
+### Different data structures
 
 ```python
 from rustest import parametrize
@@ -345,39 +342,44 @@ def test_sum_iterables(data):
     assert sum(data) == 6
 ```
 
-## Debugging parametrized tests
+## Debugging a failing case
 
-When a parametrized test fails, rustest shows you which case failed:
+Suppose one row in the list is wrong. Here `5 + 3` is listed as `7`:
 
+<!--rustest.mark.skip-->
+```python
+from rustest import parametrize
+
+def add(a, b):
+    return a + b
+
+@parametrize("a,b,expected", [
+    (1, 2, 3),
+    (10, 20, 30),
+    (5, 3, 7),
+    (0, 5, 5),
+])
+def test_add(a, b, expected):
+    assert add(a, b) == expected
 ```
-================================== FAILURES ===================================
-_______________________________ test_add[5-3-7] _______________________________
-Traceback (most recent call last):
-  File "/path/to/test_math.py", line 5, in test_add
-    assert a + b == expected
-AssertionError: assert (5 + 3) == 7
-=========================== short test summary info ===========================
-FAILED test_math.py::test_add[5-3-7]
 
-1 failed, 3 passed in 0.43s
-```
+Run it, then select the failing case on its own with `-k`:
 
-The failing case names itself. `test_add[5-3-7]` carries the parameter values in the
-heading and again in the `short test summary info` line, so you never have to count which
-case was the third one.
+{{< termshow file="intro-parametrization-failure" autoplay="false" loop="false" >}}
 
-To re-run just that case while you fix it, select it with `-k`:
+The failure is reported as `test_add[5-3-7]`, so the id tells you which row failed without
+counting rows. `assert 8 == 7` shows the two sides of the comparison, and the line below it,
+`where 8 = add(5, 3)`, shows where the 8 came from. The other three cases passed.
 
-```bash
-rustest test_math.py -k "5-3-7"
-```
+The second command, `rustest -k 5-3-7`, runs only the case whose id contains `5-3-7` and
+deselects the other three. That is a quick loop while you fix one case.
 
 ## What's next?
 
 Structure a suite that has grown past a single file:
 
-[Organizing Your Tests](intro-organizing.md)
+[Organizing your tests](intro-organizing.md)
 
-For custom ids, indirect parametrization and stacked decorators:
+For stacked decorators, indirect parametrization and parametrizing whole test classes:
 
-[Parametrization Guide](parametrization.md)
+[Parametrization guide](parametrization.md)

@@ -87,7 +87,7 @@ class TestDatabase:
         assert len(database["data"]) == 1
 ```
 
-::: {.callout-warning title="Shared State"}
+::: {.callout-warning title="Shared state"}
 A class-scoped fixture is built once and handed to every test in the class. When the
 value is mutable, whatever one test does to it is what the next test sees.
 :::
@@ -217,51 +217,10 @@ class TestDatabaseIntegration:
 
 ## Organizing tests with classes
 
-### By feature
-
-```python
-class TestUserAuthentication:
-    def test_login_success(self):
-        pass
-
-    def test_login_failure(self):
-        pass
-
-    def test_logout(self):
-        pass
-
-class TestUserProfile:
-    def test_update_email(self):
-        pass
-
-    def test_update_password(self):
-        pass
-
-    def test_delete_account(self):
-        pass
-```
-
-### By test type
-
-```python
-from rustest import mark
-
-@mark.unit
-class TestUnitMath:
-    def test_addition(self):
-        assert 1 + 1 == 2
-
-    def test_subtraction(self):
-        assert 5 - 3 == 2
-
-@mark.integration
-class TestIntegrationAPI:
-    def test_get_user(self):
-        pass
-
-    def test_create_user(self):
-        pass
-```
+Group by feature (`TestUserAuthentication`, `TestUserProfile`) or by kind of test, putting a
+mark on the class so every method inherits it (`@mark.unit class TestUnitMath`, as in
+[Marks on test classes](#marks-on-test-classes)). Keep each class on one component, and name
+it for what it covers: `-k TestPasswordReset` is a usable selector, `-k TestStuff` is not.
 
 ## Nested test classes
 
@@ -276,7 +235,7 @@ class TestOuter:
         def test_something(self):
             pass
 
-# Better - use flat structure with descriptive names
+# Easier to select: a flat class with a descriptive name
 class TestOuterInner:
     def test_something(self):
         pass
@@ -532,52 +491,6 @@ coordinate; use the parameter the rest of the time.
 :::
 
 ## Best practices
-
-### Keep classes focused
-
-Each class should test a single component or feature:
-
-```python
-# Good - focused on one component
-class TestShoppingCart:
-    def test_add_item(self):
-        pass
-
-    def test_remove_item(self):
-        pass
-
-    def test_calculate_total(self):
-        pass
-
-# Less ideal - testing multiple components
-class TestEverything:
-    def test_cart_add(self):
-        pass
-
-    def test_user_login(self):
-        pass
-
-    def test_payment_process(self):
-        pass
-```
-
-### Use descriptive class names
-
-```python
-# Good - clear what's being tested
-class TestUserRegistration:
-    pass
-
-class TestPasswordReset:
-    pass
-
-# Less clear
-class TestUser:
-    pass
-
-class TestStuff:
-    pass
-```
 
 ### Don't overuse class scope
 

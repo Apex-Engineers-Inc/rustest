@@ -1,0 +1,72 @@
+# Writing tests page: default output and -v output for a suite with one failure and one skip.
+[[scene]]
+name = "writing-tests-default"
+title = "rustest"
+dir = "myproject"
+cols = 76
+commands = [["rustest"]]
+
+[scene.files]
+"test_example.py" = '''
+import pytest
+
+
+def test_basic_assertion() -> None:
+    assert 1 + 1 == 2
+
+
+def test_string_operations() -> None:
+    assert "hello world".startswith("hello")
+
+
+def test_list_operations() -> None:
+    items = [1, 2, 3]
+    items.append(4)
+    assert len(items) == 4
+
+
+@pytest.mark.skip(reason="not implemented yet")
+def test_future_feature() -> None:
+    assert False
+
+
+def test_broken_feature() -> None:
+    result = 2 + 2
+    assert result == 5
+'''
+
+[[scene]]
+name = "writing-tests-verbose"
+title = "rustest -v"
+dir = "myproject"
+cols = 76
+commands = [["rustest", "-v"]]
+
+[scene.files]
+"test_example.py" = '''
+import pytest
+
+
+def test_basic_assertion() -> None:
+    assert 1 + 1 == 2
+
+
+def test_string_operations() -> None:
+    assert "hello world".startswith("hello")
+
+
+def test_list_operations() -> None:
+    items = [1, 2, 3]
+    items.append(4)
+    assert len(items) == 4
+
+
+@pytest.mark.skip(reason="not implemented yet")
+def test_future_feature() -> None:
+    assert False
+
+
+def test_broken_feature() -> None:
+    result = 2 + 2
+    assert result == 5
+'''

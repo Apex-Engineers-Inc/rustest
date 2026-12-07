@@ -1,11 +1,12 @@
 # Testing basics
 
-You have a passing test. These are the ideas underneath it: how a test is shaped, what you
-can assert, and what separates a test you'll thank yourself for from one you'll delete.
+You have a passing test. This page covers the ideas underneath it: how a test is shaped,
+what you can check with `assert`, and what separates a test that keeps catching bugs from
+one you end up deleting.
 
-## The anatomy of a test
+## The shape of a test
 
-Every test follows a simple pattern called **Arrange-Act-Assert** (AAA):
+Most tests follow the same three steps, known as **arrange, act, assert**:
 
 ```python
 from types import SimpleNamespace
@@ -28,11 +29,12 @@ def test_user_signup():
     assert user.is_active is True
 ```
 
-Three steps, in order:
+Keeping the steps in this order, and visibly separate, means anyone reading the test can
+see what it sets up, what it does, and what it expects.
 
-### 1. Arrange (setup)
+### 1. Arrange
 
-Prepare everything you need for the test:
+Prepare everything the test needs:
 
 ```python
 # ARRANGE
@@ -40,15 +42,12 @@ email = "alice@example.com"
 password = "secure_password"
 ```
 
-This might include:
-- Creating test data
-- Setting up database connections
-- Configuring mock objects
-- Preparing input values
+In a larger test this step might create test data, open a database connection, or replace
+a slow dependency with a fake one.
 
-### 2. Act (execute)
+### 2. Act
 
-Run the code you're testing:
+Call the code you are testing:
 
 <!--rustest.mark.skip-->
 ```python
@@ -56,11 +55,12 @@ Run the code you're testing:
 user = signup(email, password)
 ```
 
-This is usually **one line**: the specific function or method you're testing.
+This is usually one line. If the act step grows to several calls, the test is probably
+checking more than one behavior.
 
-### 3. Assert (verify)
+### 3. Assert
 
-Check that the results are correct:
+Check that the result is what it should be:
 
 <!--rustest.mark.skip-->
 ```python
@@ -69,17 +69,20 @@ assert user.email == email
 assert user.is_active is True
 ```
 
-If all assertions pass, the test succeeds. If any fail, the test fails and shows you why.
+If every assertion holds, the test passes. If one fails, the test stops there and rustest
+reports which assertion failed and the values involved.
 
-::: {.callout-tip title="Keep it simple"}
-Each test should focus on **one specific behavior**. If you're testing too many things, split it into multiple tests.
+::: {.callout-tip title="One behavior per test"}
+Each test should check one behavior. If a test is checking several unrelated things,
+split it, so a failure tells you which one broke.
 :::
 
-## Types of assertions
+## What you can assert
 
-Assertions are how you verify correctness. Here are the most common patterns:
+`assert` takes any Python expression. If the expression is true, nothing happens. If it is
+false, the test fails. These are the checks you will write most often.
 
-### Equality checks
+### Equality
 
 ```python
 def test_calculations():
@@ -88,7 +91,7 @@ def test_calculations():
     assert [1, 2, 3] == [1, 2, 3]
 ```
 
-### Boolean checks
+### Truth and identity
 
 ```python
 from types import SimpleNamespace
@@ -103,7 +106,7 @@ def test_boolean_conditions():
     assert result is not None
 ```
 
-### Membership checks
+### Membership
 
 ```python
 def test_membership():
@@ -114,7 +117,7 @@ def test_membership():
     assert "name" in user_dict
 ```
 
-### Comparison checks
+### Comparison
 
 ```python
 def test_comparisons():
@@ -127,7 +130,7 @@ def test_comparisons():
     assert len(items) > 0
 ```
 
-### Type checks
+### Type
 
 ```python
 class User:
@@ -145,7 +148,8 @@ def test_types():
 
 ## Testing for errors
 
-Sometimes you *want* your code to raise an error. Use `raises()`:
+Sometimes the correct behavior is to raise an error, such as rejecting an invalid email
+address. `raises()` checks for that:
 
 ```python
 from types import SimpleNamespace
@@ -161,9 +165,10 @@ def test_invalid_email():
         signup("not-an-email", "password")
 ```
 
-This test **passes** if `ValueError` is raised. If no error occurs, or a different error occurs, the test fails.
+This test passes if the code inside the `with` block raises `ValueError`. If it raises
+nothing, or raises a different kind of error, the test fails.
 
-You can also check the error message:
+To check the error message too, pass `match`:
 
 ```python
 from types import SimpleNamespace
@@ -179,43 +184,50 @@ def test_error_message():
         signup("not-an-email", "password")
 ```
 
-The test only passes if:
-1. A `ValueError` is raised
-2. The error message contains "Invalid email format"
+Now the test passes only if a `ValueError` is raised and its message contains a match for
+`"Invalid email format"`. `match` is a regular expression searched anywhere in the
+message, so plain text works as long as it has no characters such as `.`, `(` or `?` that
+mean something special in a regular expression.
 
-## Numeric comparisons with tolerance
+## Comparing floating point numbers
 
-Floating point math is imprecise. Use `approx()` for tolerant comparisons:
+Computers store most decimal fractions approximately, so `0.1 + 0.2 == 0.3` is false.
+Compare floats with `approx()`, which allows a small tolerance:
 
 ```python
 from rustest import approx
 
 def test_floating_point():
     result = 0.1 + 0.2
-    assert result == approx(0.3)  # Works!
+    assert result == approx(0.3)
 ```
 
-You can specify the tolerance:
+To set the tolerance yourself, pass `abs` (an absolute difference) or `rel` (a fraction of
+the expected value):
 
 ```python
 from rustest import approx
 
 def test_with_tolerance():
     result = 10.1
-    assert result == approx(10, abs=0.2)  # Within ±0.2
+    assert result == approx(10, abs=0.2)  # anything from 9.8 to 10.2 passes
 ```
 
-This works with:
-- Single numbers: `approx(3.14)`
-- Lists: `approx([1.1, 2.2, 3.3])`
-- Dictionaries: `approx({"x": 1.1, "y": 2.2})`
-- Complex numbers: `approx(1.1 + 2.2j)`
+`approx()` also compares collections element by element:
 
-## What makes a good test?
+| Expected value | Example |
+|---|---|
+| A single number | `approx(3.14)` |
+| A list | `approx([1.1, 2.2, 3.3])` |
+| A dictionary | `approx({"x": 1.1, "y": 2.2})` |
+| A complex number | `approx(1.1 + 2.2j)` |
+
+## What makes a good test
 
 ### Independent
 
-Each test should run independently. One test shouldn't depend on another:
+Each test should pass or fail on its own, whatever ran before it. These two tests share a
+global variable, so the second one only works if the first has already run:
 
 ```python
 from types import SimpleNamespace
@@ -228,7 +240,7 @@ def signup(email, password):
 def login(user):
     return SimpleNamespace(success=user is not None)
 
-# ❌ BAD: Tests depend on each other
+# Avoid: test_user_login depends on test_create_user having run first
 user = None
 
 def test_create_user():
@@ -237,10 +249,13 @@ def test_create_user():
     assert user is not None
 
 def test_user_login():
-    # This fails if test_create_user didn't run first!
     result = login(user)
     assert result.success
 ```
+
+Run `test_user_login` on its own (for example with `rustest -k login`) and `user` is still
+`None`, so it fails for a reason that has nothing to do with logging in. Give each test the
+setup it needs instead:
 
 ```python
 from types import SimpleNamespace
@@ -253,36 +268,40 @@ def signup(email, password):
 def login(user):
     return SimpleNamespace(success=user is not None)
 
-# ✅ GOOD: Each test is independent
+# Better: each test creates what it needs
 def test_create_user():
     user = signup("alice@example.com", "password")
     assert user is not None
 
 def test_user_login():
-    # Set up everything we need
     user = signup("alice@example.com", "password")
     result = login(user)
     assert result.success
 ```
 
+When several tests need the same setup, a [fixture](intro-fixtures.md) removes the
+repetition without bringing back the shared state.
+
 ### Fast
 
-Tests should run quickly so you can run them often:
+You run fast tests often, and that is when they catch bugs. A test that sleeps or waits on
+the network slows down every run:
 
 <!--rustest.mark.skip-->
 ```python
-# ❌ BAD: Slow test
+# Avoid: this test spends five seconds doing nothing
 def test_slow_operation():
-    time.sleep(5)  # Don't do this!
+    time.sleep(5)
     assert calculate() == 42
 
-# ✅ GOOD: Fast test
+# Better
 def test_fast_operation():
-    result = calculate()  # Should be instant
+    result = calculate()
     assert result == 42
 ```
 
-If you must have slow tests (like API calls), mark them so you can skip them:
+Some tests are slow for a good reason, such as calling a real external API. Mark them so
+you can leave them out of quick runs:
 
 <!--rustest.mark.skip-->
 ```python
@@ -294,17 +313,18 @@ def test_external_api():
     assert response.status == 200
 ```
 
-Then run fast tests only:
+Then run everything except the slow tests:
 
 ```bash
 rustest -m "not slow"
 ```
 
-Marks get a fuller treatment in [Organizing Your Tests](intro-organizing.md).
+[Organizing your tests](intro-organizing.md) covers marks in more detail.
 
 ### Readable
 
-Someone else, or you in six months, should understand what the test does:
+Someone else, or you in six months, should be able to tell what a test checks from its
+name and body. Compare these two tests of the same function:
 
 ```python
 def f(a, b):
@@ -313,22 +333,24 @@ def f(a, b):
 def add(a, b):
     return a + b
 
-# ❌ BAD: Unclear test
+# Avoid: the name and variables say nothing
 def test_x():
     a = f(1, 2)
     assert a == 3
 
-# ✅ GOOD: Clear test
+# Better: the name says what is being verified
 def test_add_function_sums_two_numbers():
     result = add(1, 2)
     assert result == 3
 ```
 
-Good test names answer: **"What does this test verify?"**
+A good test name answers the question "what does this test verify?". When it fails, the
+name is the first thing you read.
 
 ### Focused
 
-Test one thing at a time:
+One test that checks signup, login and the profile page fails the same way whichever of
+the three broke. Three separate tests tell you which one it was:
 
 ```python
 from types import SimpleNamespace
@@ -344,7 +366,7 @@ def login(user):
 def get_profile(user):
     return user
 
-# ❌ BAD: Testing too much
+# Avoid: one test, three behaviors
 def test_user_operations():
     user = signup("alice@example.com", "password")
     assert user is not None
@@ -355,7 +377,7 @@ def test_user_operations():
     profile = get_profile(user)
     assert profile.name == "Alice"
 
-# ✅ GOOD: Separate focused tests
+# Better: one test per behavior
 def test_signup_creates_user():
     user = signup("alice@example.com", "password")
     assert user is not None
@@ -371,26 +393,26 @@ def test_profile_shows_user_name():
     assert profile.name == "Alice"
 ```
 
-When one test fails, you immediately know *what* broke.
+## Grouping and naming tests
 
-## Test organization strategies
+### Group related tests in one file
 
-### Group related tests
+Put the tests for one area of your code in one file, named after it:
 
 <!--rustest.mark.skip-->
 ```python
 # test_user_auth.py
 def test_signup_with_valid_email():
-    # ...
+    ...
 
 def test_signup_with_invalid_email():
-    # ...
+    ...
 
 def test_login_with_correct_password():
-    # ...
+    ...
 
 def test_login_with_wrong_password():
-    # ...
+    ...
 ```
 
 ### Use descriptive file names
@@ -403,9 +425,9 @@ tests/
 └── test_utils.py          # Utility function tests
 ```
 
-### Test edge cases
+### Test the edge cases
 
-Don't just test the happy path:
+Bugs cluster at the edges of what a function accepts, so test more than the typical case:
 
 ```python
 def add(a, b):
@@ -425,56 +447,49 @@ def test_add_large_numbers():
     assert add(1_000_000, 2_000_000) == 3_000_000
 ```
 
-Think about:
-- Empty inputs (`[]`, `""`, `None`)
-- Zero and negative numbers
-- Very large values
-- Invalid inputs
-- Boundary conditions
+Cases worth considering for most functions:
+
+- empty inputs (`[]`, `""`, `None`)
+- zero and negative numbers
+- very large values
+- invalid inputs
+- the values either side of a limit, such as 17, 18 and 19 for an age limit of 18
 
 ## Running and filtering tests
 
-Run all tests:
-
 ```bash
+# Run every test
 rustest
-```
 
-Run specific tests:
-
-```bash
 # Run one file
 rustest tests/test_auth.py
 
-# Run tests matching a pattern
-rustest -k "login"  # Runs all tests with "login" in the name
-
-# Run tests in a directory
+# Run one directory
 rustest tests/unit/
+
+# Run tests with "login" in the name
+rustest -k "login"
+
+# List each test by name as it runs
+rustest -v
 ```
 
-See detailed output:
-
-```bash
-rustest -v  # Verbose mode shows each test name
-```
+`-k` matches the text you give it against the test's name, and also against the names of
+its file, directories, class and marks, ignoring case. The [CLI guide](cli.md) lists every option.
 
 ## What's next?
 
-### Make tests reusable
+### Reuse setup code
 
-[Learn About Fixtures](intro-fixtures.md)
+[Fixtures](intro-fixtures.md) let you define setup once and use it in many tests, instead
+of copying it into each one.
 
-Fixtures let you reuse setup code across multiple tests. Instead of copying the same setup everywhere, define it once and use it everywhere.
+### Test many inputs at once
 
-### Test multiple cases efficiently
+[Parametrization](intro-parametrization.md) runs one test over a list of inputs, without
+writing a test per case.
 
-[Learn About Parametrization](intro-parametrization.md)
+### Organize a larger suite
 
-Test the same logic with different inputs without writing repetitive tests.
-
-### Organize larger test suites
-
-[Organizing Your Tests](intro-organizing.md)
-
-Structure tests for real projects with marks, test classes, and shared `conftest.py` fixtures.
+[Organizing your tests](intro-organizing.md) covers directory layout, marks, test classes
+and shared `conftest.py` fixtures.

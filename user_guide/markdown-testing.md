@@ -1,15 +1,15 @@
 # Markdown code block testing
 
-rustest can run the Python code blocks in your markdown files as tests, so a documentation
-example that stops working fails the build instead of sitting there misleading people. This
-is rustest's own extension: pytest collects nothing from a `.md` file.
+Documentation examples rot: an API gets renamed, a page keeps showing the old call, and
+nobody notices until a reader does. rustest can run the Python code blocks in your markdown
+files as tests, so an example that stops working fails the build instead.
 
-The feature covers the same ground as pytest-codeblocks, including its skip markers, and
-needs no plugin.
+pytest collects nothing from a `.md` file, so this is a rustest extension. It covers the same
+ground as pytest-codeblocks, including its skip markers, and needs no plugin.
 
-**It is off by default.** A block that defines `def test_*` functions runs each as its own
-test, with its own node id, rather than as a dead-code example that looks tested and isn't. Read
-"Enabling It" first; every other section on this page assumes the setting is on.
+**It is off by default.** Turn it on first ("Enabling it" below); every other section on this
+page assumes the setting is on. A block that defines `def test_*` functions runs each as its
+own test, with its own node id, so an example that looks tested really is.
 
 ## Enabling it
 
@@ -46,40 +46,31 @@ downward walk. A `[tool.rustest]` table in a subdirectory's `pyproject.toml`, or
 above the repository, is not honoured.
 
 Without any of the above, naming a `.md` file is a usage error, exit 4 with
-`found no collectors for <path>`, which is pytest's own answer for the same argument:
+`found no collectors for <path>`, which is pytest's own answer for the same argument.
+`--codeblocks` turns collection on for one run without touching config. The first command
+below has neither; the second adds the flag:
 
-```bash
-rustest README.md    # ERROR: found no collectors for README.md   (no config, no flag)
-```
+{{< termshow file="markdown-testing-enable" autoplay="false" loop="false" >}}
 
-`--codeblocks` turns collection on for one run without touching config:
-
-```bash
-rustest README.md --codeblocks
-```
-
-`--no-codeblocks` is the off half of the same pair, and it beats config: it is what lets you
-suppress the tier for one run even when `[tool.rustest] codeblocks = true` is set, which is
-genuinely useful during a tight non-doc iteration loop:
+`--no-codeblocks` is the off half of the same pair, and it beats config. It suppresses
+collection for one run even when `[tool.rustest] codeblocks = true` is set, which helps in a
+tight non-doc iteration loop:
 
 ```bash
 rustest --no-codeblocks tests/
 ```
 
-This repository enables the setting for itself in `pyproject.toml`, which is what makes
-`rustest README.md user_guide/*.md`, the exact line CI runs, a real gate rather than one
-that passes vacuously because nothing was collected.
+This repository enables the setting in its own `pyproject.toml`, which makes
+`rustest README.md user_guide/*.md`, the line CI runs, a real gate rather than one that
+passes because nothing was collected.
 
 ## Naming the files
 
 **Markdown files must be named as arguments.** A directory argument collects none, whatever
-the setting above says. Run from this repository, the two lines below do very different
-things:
+the setting above says. In the project below, `codeblocks = true` is set in
+`pyproject.toml`. Passing the directory reports `no tests ran`; passing the file runs it:
 
-```bash
-rustest README.md user_guide/fixtures.md   # runs the python fences in both files
-rustest user_guide/                        # "no tests ran": a walk never collects .md
-```
+{{< termshow file="markdown-testing-naming" autoplay="false" loop="false" >}}
 
 This matches what pytest does with the same tree. A directory walk that picked up `.md`
 would mean `rustest tests/` running tests `pytest tests/` never sees, which is how a repo
@@ -93,7 +84,7 @@ rustest README.md user_guide/*.md
 
 ## Markdown file example
 
-Create a markdown file (e.g., `example.md`):
+Create a markdown file such as `example.md`:
 
 ````markdown
 # Example Documentation
@@ -123,28 +114,16 @@ assert isinstance(now, datetime)
 ```
 ````
 
-Run rustest with the setting enabled:
+Run it with the setting enabled:
 
 ```bash
-rustest example.md --codeblocks
-```
-
-Output:
-
-```
-3 passed in 0.45s
+rustest example.md --codeblocks -v
 ```
 
 A block with no test function is one node, named by its index and the line the opening
-fence sits on, so a failure points at the right place in the page:
-
-```
-example.md::codeblock_0_line_3 PASSED                                   [ 33%]
-example.md::codeblock_1_line_8 PASSED                                   [ 66%]
-example.md::codeblock_2_line_13 PASSED                                  [100%]
-
-3 passed in 0.45s
-```
+fence sits on, so a failure points at the right place in the page. The second recording
+under "Enabling it" above shows these three nodes: `codeblock_0_line_3`,
+`codeblock_1_line_8` and `codeblock_2_line_13`.
 
 Every block is compiled with the markdown file as its filename, so a traceback names the
 page and the line rather than an anonymous `<string>`.
@@ -209,22 +188,16 @@ relied on an autouse fixture at block top level needs to move that dependency in
 ## Two node shapes
 
 **A block defining one or more `def test_*` functions produces one node per test**, each
-addressable on its own:
+addressable on its own. **A block defining no test function keeps a single node**, passing
+if the body executes cleanly. Most documentation blocks are imports, config snippets and
+one-line assertions, and stay in this second shape without growing an extra id segment.
 
-```
-user_guide/fixtures.md::codeblock_3_line_88::test_uses_tmp_path PASSED
-user_guide/fixtures.md::codeblock_3_line_88::test_cleanup PASSED
-```
+The page below has one block of each shape. The first run lists every node; the second
+selects one test with `-k`:
 
-**A block defining no test function keeps a single node**, passing if the body executes
-cleanly:
+{{< termshow file="markdown-testing-nodes" autoplay="false" loop="false" >}}
 
-```
-user_guide/quickstart.md::codeblock_7_line_204 PASSED
-```
-
-Most documentation blocks are imports, config snippets and one-line assertions, and stay in
-this second shape without growing an extra id segment.
+The first block is the single-node shape; its assertion is what it passes or fails on:
 
 ```python
 def double(x: int) -> int:
@@ -252,14 +225,16 @@ def test_sibling():
 ```
 ````
 
-The first block fails; `test_sibling` still collects and passes. This changes the exit code
-too: a page with a broken block now exits **1** (failing tests), not **2** (a collection
-error), because the failure is attributed to the block that actually broke rather than to
-the whole file.
+The first block fails; `test_sibling` still collects and passes:
+
+{{< termshow file="markdown-testing-failing" autoplay="false" loop="false" >}}
+
+The exit code is **1** (failing tests), not **2** (a collection error), because the failure
+is attributed to the block that broke rather than to the whole file.
 
 ### A block that raises after defining some tests
 
-This is the one case with real nuance, so it is worth stating in full. Given:
+This is the one case with real nuance. Given:
 
 ````markdown
 ```python
@@ -274,6 +249,8 @@ def test_never_defined():
     assert True
 ```
 ````
+
+{{< termshow file="markdown-testing-raises-late" autoplay="false" loop="false" >}}
 
 - `test_reached` was already defined when the raise happened, so it is collected and runs on
   its own merits.
@@ -323,7 +300,8 @@ Keep the marker on the line directly above the opening fence. One line may sit b
 and the marker still applies, but anything more and it is forgotten, so a marker separated
 from its fence by a paragraph does nothing.
 
-The skipped block reports as `SKIPPED (Skipped via HTML comment marker)`.
+A skipped block reports as skipped with the reason `Skipped via HTML comment marker`. The
+recording under "Code block sharing state" below shows one.
 
 ::: {.callout-warning title="A skip marker is permanent, and it is silent"}
 Skipping does not just exempt a block from this run. It exempts it from every future run,
@@ -372,24 +350,13 @@ echo "Hello"
 
 ## Code block sharing state
 
-The fresh-namespace rule above is what this looks like in practice. The second block here
-fails, because `x` belongs to the first block's namespace and nothing carries it over:
+The fresh-namespace rule above is what this looks like in practice. In the page below, the
+first block is skipped, and the last one fails because `x` belongs to the second block's
+namespace and nothing carries it over:
 
-````markdown
-# Example
+{{< termshow file="markdown-testing-skip" autoplay="false" loop="false" >}}
 
-```python
-# Block 1
-x = 10
-```
-
-```python
-# Block 2 - FAILS! x is not defined here
-assert x == 10  # NameError: name 'x' is not defined
-```
-````
-
-If you need shared state, put it in one code block:
+To share state, put it in one code block:
 
 ````markdown
 ```python
@@ -588,7 +555,7 @@ run(paths=["tests/"], codeblocks=False)
 - A block must be a complete, compilable Python fragment unless it is marked skipped
 - Interactive console transcripts are not recognised; render them as `text` if you need them
 - Autouse fixtures reach a block's inner tests but never the block's own top-level
-  statements. See "How a Block Executes" above
+  statements. See "How a block executes" above
 - Assertion rewriting does not apply inside a block, the same as any other non-Tier-S `.py`
   file: a failing `assert` is a bare `AssertionError`, without the rewritten
   `assert 41 == 42`-style comparison

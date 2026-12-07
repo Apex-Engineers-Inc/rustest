@@ -11,7 +11,8 @@ poe demos failure       # or just one
 
 ## How a scene is put together
 
-`scenes.toml` declares each one:
+`scenes.toml` declares each one, and so does any `scenes/<page>.toml` beside it (one file per
+documentation page, read after `scenes.toml` in name order):
 
 | Key | What it does |
 |---|---|

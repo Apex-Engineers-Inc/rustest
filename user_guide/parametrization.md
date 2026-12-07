@@ -20,13 +20,10 @@ def test_double(input: int, expected: int) -> None:
     assert input * 2 == expected
 ```
 
-This collects three tests. Under `-v`:
+This collects three tests. Run with `-v`, each one is listed by its own node id, with the
+generated id in brackets:
 
-```
-test_double.py::test_double[1-2] PASSED                                 [ 33%]
-test_double.py::test_double[2-4] PASSED                                 [ 66%]
-test_double.py::test_double[3-6] PASSED                                 [100%]
-```
+{{< termshow file="parametrization-basic" autoplay="false" loop="false" >}}
 
 ## How IDs are generated
 
@@ -40,7 +37,7 @@ produces for the same values. One component per argument name, joined with `-`:
   its own and falls back to `<argname><index>`. That is why
   `@parametrize("numbers", [[1, 2, 3], [10, 20, 30]])` collects `numbers0` and `numbers1`.
 
-Pass `ids=` when the generated form is unreadable; see [Custom Test IDs](#custom-test-ids).
+Pass `ids=` when the generated form is unreadable; see [Custom test IDs](#custom-test-ids).
 
 ## Parameter formats
 
@@ -121,13 +118,9 @@ def test_square(value: int, expected: int) -> None:
     assert value ** 2 == expected
 ```
 
-Under `-v`:
+Under `-v`, the names you gave replace the generated ids:
 
-```
-test_square.py::test_square[two] PASSED                                 [ 33%]
-test_square.py::test_square[three] PASSED                               [ 66%]
-test_square.py::test_square[four] PASSED                                [100%]
-```
+{{< termshow file="parametrization-ids" autoplay="false" loop="false" >}}
 
 `ids=` also accepts a callable. It is called once per *individual value*, not once per row,
 and the results are joined with `-`; a value the callable answers `None` for falls back to
@@ -387,8 +380,8 @@ from rustest import parametrize
     ("a", 1),                   # Single character
     ("hello", 5),               # Normal case
     ("hello world", 11),        # With space
-    ("🎉", 1),                  # Unicode emoji
-], ids=["empty", "single", "normal", "with_space", "emoji"])
+    ("é", 1),                   # Non-ASCII character
+], ids=["empty", "single", "normal", "with_space", "non_ascii"])
 def test_string_length(text: str, expected: int) -> None:
     assert len(text) == expected
 ```

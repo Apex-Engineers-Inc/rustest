@@ -23,13 +23,8 @@ installs the shim, so `import pytest` resolves to rustest's own implementation w
 ask for it or not. A flag that can only ever be a no-op is worse than no flag, so passing it
 now **exits 4** with a message naming the change.
 
-```bash
-rustest --pytest-compat tests/   # exit 4
-rustest tests/                   # what you want
-```
-
 **Action:** delete `--pytest-compat` from any CI command line, pre-commit hook, `addopts` or
-script.
+script. `rustest tests/` does what it used to ask for.
 
 ### `--v1` is gone
 
@@ -37,6 +32,10 @@ Same exit code, different reason: the engine it selected no longer exists. There
 to fall back to, which means the gap list in [pytest compatibility](pytest-compat.md) is now
 the *complete* statement of what rustest does and does not do. No "use `--v1` for this"
 escape hatch remains.
+
+Here is what each removed flag prints:
+
+{{< termshow file="migration-guide-removed-flags" autoplay="false" loop="false" >}}
 
 ### Option abbreviations are no longer accepted
 
@@ -71,12 +70,24 @@ longer supported.
 ### `rustest.run()` changed shape
 
 This is the breaking change most likely to bite a programmatic caller, because it changes
-both the arguments and the return type:
+both the arguments and the return type. Every argument is now **keyword-only**, and several
+were renamed:
 
-| | Before | Now |
-|---|---|---|
-| Arguments | positional and keyword, including `capture_output`, `pytest_compat`, `ascii`, `no_color`, `verbose` | **keyword-only**, and a different set. See [the Python API page](python-api.md) |
-| Returns | a `rustest.reporting.RunReport` object | an **`int`**: pytest's exit code |
+| Before | Now |
+|---|---|
+| `capture_output=` | `capture=` |
+| `pytest_compat=` | gone; the shim is always installed |
+| `no_color=True` | `color="never"` |
+| `verbose=` (bool) | `verbosity=` (`-1`, `0` or `1`) |
+| `enable_codeblocks=` | `codeblocks=` |
+| `pattern=` | `keyword=` |
+| returns a `rustest.reporting.RunReport` | returns an **`int`**: pytest's exit code |
+
+`codeblocks=` also changed its default, from `True` to `None`, which means "the config
+decides", as on the command line. `run(paths=["README.md"])` with nothing in
+`[tool.rustest]` or the pytest ini section now collects nothing; pass `codeblocks=True`
+where a script relied on the old default. The full signature is on
+[the Python API page](python-api.md).
 
 `run` is now the engine entry point directly rather than a translating wrapper, and that
 is deliberate. A compatibility shim would have accepted `pytest_compat=False` and silently

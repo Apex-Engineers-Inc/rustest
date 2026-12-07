@@ -2,9 +2,10 @@
 
 Test files have to be able to import the code they test. This page describes exactly which
 directories rustest puts on `sys.path`, where they come from, and what to do when an import
-fails.
+fails. If your suite already imports correctly under pytest, it does here too, because both
+read the same configuration.
 
-## TL;DR
+## The short answer
 
 Set `pythonpath` in your pytest config and your imports work in both runners:
 
@@ -75,8 +76,10 @@ A `[pytest]` section in `setup.cfg` is rejected with pytest's own message, `[pyt
 in setup.cfg files is no longer supported, change to [tool:pytest] instead.` Use
 `[tool:pytest]` there.
 
-`-o`/`--override-ini` will not set `pythonpath` from the command line. It supports `addopts`
-and refuses everything else rather than accepting the flag and quietly doing nothing.
+`-o`/`--override-ini` does not set `pythonpath` natively. rustest overrides only `addopts`
+and `cache_dir` itself. Any other key hands the session to pytest, which applies it; with
+`--no-pytest-fallback` it is a usage error (exit 4) rather than a flag that quietly does
+nothing.
 
 ### Multiple paths
 

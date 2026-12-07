@@ -1,6 +1,11 @@
-# Async event loops in Rustest
+# Async event loops
 
-## For newcomers to Async programming
+If your async tests share a database connection, an HTTP client or any other async resource,
+the event loop each one runs on decides whether they work. This page explains how rustest
+chooses a loop, the two settings that control it, and the errors a mismatch produces.
+The model is pytest-asyncio's, so a suite configured for it behaves the same here.
+
+## What an event loop is
 
 An event loop is the scheduler that runs your coroutines. It decides which one gets the CPU
 next, tracks what is waiting on I/O, and resumes each one when its result arrives.
@@ -32,7 +37,7 @@ async def test_something(database):
     await database.query()  # different loop, so this raises
 ```
 
-## How Rustest decides which loop to use
+## How rustest decides which loop to use
 
 Rustest ports pytest-asyncio's loop-scope model rather than inventing one. Two independent
 rules decide the answer, and **nothing inspects the fixture graph to reconcile them**. When a
@@ -95,7 +100,7 @@ single test without touching the configuration.
 
 ### Examples
 
-#### Isolated tests, which is the default
+#### Isolated tests (the default)
 
 ```python
 import asyncio
@@ -450,34 +455,35 @@ async def test_2(counter):
 
 The loop-scope rules are the same, which is the point: rustest ports them from
 `pytest_asyncio/plugin.py` so a suite already configured for pytest-asyncio behaves
-identically. Two differences are worth knowing.
+identically. One default differs.
 
 `asyncio_mode` defaults to `auto` here and `strict` there, so an unmarked async test runs
 under rustest and errors under pytest-asyncio.
 
-Rustest also has no separate `@pytest_asyncio.fixture` decorator. An `async def` fixture
-declared with plain `@fixture` is awaited in `auto` mode. In `strict` mode it is not, and the
-test receives a coroutine object, which is what pytest-asyncio does with the same shape.
+`@pytest_asyncio.fixture` works under rustest, including its `loop_scope` argument. In
+`auto` mode a plain `@fixture` on an `async def` is awaited as well. In `strict` mode it is
+not, and the test receives a coroutine object, which is what pytest-asyncio does with the
+same shape.
 
-Where pytest-asyncio spells the scope on each declaration:
+A suite written for pytest-asyncio can spell the scope on each declaration:
 
 <!--rustest.mark.skip-->
 ```python
 import pytest
 import pytest_asyncio
 
-# Must explicitly specify loop_scope for fixtures
+# loop_scope on the fixture
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def database():
     return Database()
 
-# Must explicitly specify loop_scope for tests
+# loop_scope on the test
 @pytest.mark.asyncio(loop_scope="session")
 async def test_query(database):
     await database.query()
 ```
 
-rustest takes it from the project's configuration instead:
+Rustest also accepts the configuration form, which sets the scope once for the project:
 
 <!--rustest.mark.skip-->
 ```python
@@ -495,7 +501,7 @@ async def test_query(database):
 
 That is two configuration lines once, rather than a `loop_scope=` on every declaration. The
 cost is that the coupling is no longer visible at the call site, which is why the warning near
-the top of this page exists.
+the middle of this page exists.
 
 ## Best practices
 
@@ -554,7 +560,7 @@ async def test_something():
     await do_work()
 ```
 
-### Keep fixtures Async when the resource is Async
+### Keep fixtures async when the resource is async
 
 An async fixture is awaited on its loop and torn down on the same one.
 

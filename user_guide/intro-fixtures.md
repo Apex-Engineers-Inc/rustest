@@ -1,10 +1,13 @@
 # Making tests reusable with fixtures
 
-As you write more tests, you'll notice yourself copying the same setup code over and over. Fixtures solve this problem by letting you **define setup once and reuse it everywhere**.
+A fixture is a function that prepares something a test needs, such as an object, a file or
+a connection, and hands it to every test that asks for it. With fixtures you write setup
+code once instead of copying it into each test, and you can attach cleanup that runs after
+the test whether it passed or failed.
 
-## The problem: repetitive setup
+## The problem: repeated setup
 
-Imagine you're testing a shopping cart:
+Here are three tests for a shopping cart:
 
 ```python
 class ShoppingCart:
@@ -39,11 +42,14 @@ def test_multiple_items():
     assert cart.total == 2.25
 ```
 
-Every test builds its own `ShoppingCart()`. Three copies of one line today, thirty tomorrow.
+Every test builds its own `ShoppingCart()`. That is one repeated line today. When creating
+a cart grows to five lines, or needs a database, you have five lines in thirty tests to
+keep in step.
 
-## The solution: fixtures
+## The solution: a fixture
 
-A **fixture** is a reusable piece of setup code:
+Move the setup into a function, mark it with `@fixture`, and have each test ask for it by
+name:
 
 ```python
 from rustest import fixture
@@ -81,30 +87,30 @@ def test_multiple_items(cart):
     assert cart.total == 2.25
 ```
 
-**What happened?**
-
-1. We defined `cart` as a fixture using `@fixture`
-2. Each test function accepts `cart` as a parameter
-3. Rustest automatically **calls the fixture** and **passes the result** to your test
-
-The setup exists in one place now.
+The setup now lives in one place, the `cart` function. The tests never call it
+themselves; they list `cart` as a parameter and rustest supplies it.
 
 ## How fixtures work
 
-When you run a test that uses a fixture:
+When rustest is about to run `test_add_item(cart)`, it:
 
-1. **Rustest sees** the test needs the `cart` fixture
-2. **Rustest calls** the `cart()` function
-3. **Rustest passes** the result to your test function
-4. **Your test runs** with the cart
+1. Reads the test's parameter names and sees `cart`.
+2. Finds the fixture with that name and calls it.
+3. Passes the return value to the test as the `cart` argument.
+4. Runs the test.
 
-The parameter name is the whole wiring mechanism, which is why it has to match the fixture's name.
+The parameter name is the whole connection between a test and a fixture, so it has to
+match the fixture's name exactly.
 
-## Fixture benefits
+rustest calls the fixture again for every test that uses it, so each test gets its own
+new, empty cart. Items one test adds never leak into the next, which keeps the tests
+independent.
 
-### Less code duplication
+## Why use fixtures
 
-Define setup once, use it everywhere:
+### Less repeated code
+
+Write the setup once and every test can use it:
 
 ```python
 from rustest import fixture
@@ -131,7 +137,7 @@ def database():
     db.connect()
     return db
 
-# Now every test can use database without repeating setup
+# Every test can use database without repeating the setup
 def test_insert_user(database):
     database.insert("users", {"name": "Alice"})
     assert database.count("users") == 1
@@ -142,9 +148,9 @@ def test_query_users(database):
     assert len(users) == 1
 ```
 
-### Easier maintenance
+### One place to change
 
-Change setup in one place, all tests update:
+When the setup changes, you change the fixture and every test that uses it follows:
 
 <!--rustest.mark.skip-->
 ```python
@@ -152,28 +158,26 @@ from rustest import fixture
 
 @fixture
 def database():
-    # Changed from SQLite to PostgreSQL?
-    # Update it here, and all tests still work!
+    # Moved from SQLite to PostgreSQL? Only this function changes.
     db = PostgresDatabase()
     db.connect("test_db")
     return db
 ```
 
-### Clearer tests
+### Shorter tests
 
-Tests focus on what they're testing, not setup details:
+With setup moved out, a test contains only what it is testing:
 
 <!--rustest.mark.skip-->
 ```python
 def test_user_login(database, user):
-    # The test is clear: we're testing login
     result = login(user.email, user.password)
     assert result.success is True
 ```
 
-## Real-world example: testing an API
+## A worked example: an API client
 
-Here is the same idea against an API client:
+The same pattern applied to an API client that needs a base URL and a login token:
 
 ```python
 from types import SimpleNamespace
@@ -214,11 +218,13 @@ def test_delete_resource(api_client):
     assert result.success is True
 ```
 
-Every test gets a fresh, authenticated API client without any setup code.
+Each test gets a new client that is already authenticated, and none of them mention the URL
+or the token.
 
-## Cleanup with yield fixtures
+## Cleaning up with `yield`
 
-Sometimes you need to clean up after tests (close files, disconnect from databases, and so on). Use `yield`:
+Some setup leaves something behind: a file on disk, an open connection. To clean it up,
+`yield` the value instead of returning it, and put the cleanup after the `yield`:
 
 ```python
 from rustest import fixture
@@ -241,37 +247,40 @@ def test_read_file(temp_file):
     with open(temp_file, "r") as f:
         content = f.read()
     assert content == "test data"
-    # After this test, temp_file is automatically deleted!
+    # The fixture deletes test.txt after this test finishes
 ```
 
-**How it works:**
+A `yield` fixture runs in three parts:
 
-1. Code before `yield` runs **before the test**
-2. The value after `yield` is **passed to the test**
-3. Code after `yield` runs **after the test** (cleanup)
+1. The code before `yield` runs before the test.
+2. The value after `yield` is passed to the test.
+3. The code after `yield` runs after the test.
 
-Cleanup happens whether the test passed or failed.
+The cleanup runs whether the test passed or failed, so a failing test does not leave
+`test.txt` behind.
 
 ## Built-in fixtures
 
-Rustest provides useful fixtures out of the box. Three you'll reach for constantly:
+rustest provides fixtures you can ask for without defining them. These three are the ones
+you will use most.
 
-### tmp_path: temporary directory
+### `tmp_path`: a temporary directory
 
 ```python
 def test_create_file(tmp_path):
-    # tmp_path is a Path object to a temporary directory
+    # tmp_path is a pathlib.Path to an empty directory for this test
     file = tmp_path / "test.txt"
     file.write_text("hello world")
 
     assert file.read_text() == "hello world"
-    # The whole temporary tree is removed when the run ends
 ```
 
-Each test gets its own directory, named after the test, so a failing run leaves something
-readable behind until the session finishes.
+Each test gets its own empty directory, named after the test, so tests cannot trip over
+each other's files. The directories are not deleted when the run ends: as in pytest, the
+directories from the three most recent runs are kept so you can inspect what a failing
+test wrote, and older ones are removed.
 
-### monkeypatch: modify things temporarily
+### `monkeypatch`: temporary changes
 
 ```python
 import os
@@ -282,10 +291,12 @@ def test_with_env_var(monkeypatch):
 
     # Your code that reads API_KEY will see "test_key_123"
     assert os.getenv("API_KEY") == "test_key_123"
-    # After the test, the environment is restored!
 ```
 
-### capsys: capture printed output
+`monkeypatch` can set environment variables, attributes and dictionary entries for the
+length of one test. When the test ends, every change is undone.
+
+### `capsys`: captured output
 
 ```python
 def test_print_message(capsys):
@@ -295,12 +306,17 @@ def test_print_message(capsys):
     assert captured.out == "Hello, World!\n"
 ```
 
-There are more: `tmp_path_factory`, `tmpdir`, `tmpdir_factory`, `capfd`, `caplog`, `cache`,
-`mocker`, `pytestconfig` and `recwarn`. The [fixtures guide](fixtures.md) covers them.
+`capsys.readouterr()` returns everything the test has printed so far, with standard output
+in `.out` and standard error in `.err`.
 
-## Fixtures can use other fixtures
+There are more built-in fixtures, including `tmp_path_factory`, `tmpdir`, `capfd`,
+`caplog`, `cache`, `mocker`, `pytestconfig` and `recwarn`. The
+[fixtures guide](fixtures.md) covers them.
 
-Fixtures can depend on other fixtures:
+## Fixtures that use other fixtures
+
+A fixture can ask for another fixture the same way a test does, by naming it as a
+parameter:
 
 ```python
 from types import SimpleNamespace
@@ -328,9 +344,8 @@ def database():
 
 @fixture
 def user(database):
-    # This fixture uses the database fixture!
-    user = database.create_user("alice@example.com")
-    return user
+    # This fixture uses the database fixture
+    return database.create_user("alice@example.com")
 
 def test_user_posts(database, user):
     # This test uses both fixtures
@@ -338,11 +353,13 @@ def test_user_posts(database, user):
     assert post.author == user
 ```
 
-Rustest resolves the dependencies and runs the fixtures in the order they require.
+rustest works out the order: `user` needs `database`, so `database` runs first. Within one
+test, each fixture runs once, so `test_user_posts` and the `user` fixture receive the same
+`database` object.
 
 ## Common patterns
 
-### Fixture for test data
+### Test data
 
 ```python
 from rustest import fixture
@@ -373,7 +390,7 @@ def test_import_users(sample_users, database):
     assert database.count("users") == 2
 ```
 
-### Fixture for configuration
+### Configuration
 
 ```python
 from types import SimpleNamespace
@@ -383,19 +400,23 @@ def create_app(config):
     return SimpleNamespace(is_debug=config["debug"])
 
 @fixture
-def test_config():
+def app_config():
     return {
         "debug": True,
         "database_url": "sqlite:///test.db",
         "api_key": "test_key",
     }
 
-def test_app_startup(test_config):
-    app = create_app(test_config)
+def test_app_startup(app_config):
+    app = create_app(app_config)
     assert app.is_debug is True
 ```
 
-### Fixture for mocks
+### A fake in place of a real service
+
+Your code may call something you do not want a test to touch, such as a service that
+sends real email. A fixture can use `monkeypatch` to swap in a fake that records what it
+was asked to do:
 
 ```python
 from rustest import fixture
@@ -423,30 +444,29 @@ def test_signup_sends_email(mock_email_service):
     assert mock_email_service[0]["subject"] == "Welcome!"
 ```
 
-## When to use fixtures
+After the test, `monkeypatch` puts the real `emails.send` back.
 
-Use fixtures when you:
+## When to use a fixture
 
-- Have the same setup in multiple tests
-- Need to clean up resources (files, connections, and the like)
-- Want to share test data across tests
-- Need complex setup that would clutter your tests
+Use a fixture when:
 
-Skip them when:
+- several tests need the same setup
+- something needs cleaning up afterwards, such as a file or a connection
+- the setup is long enough to hide what the test is checking
 
-- The setup is used in only one test (just put it in the test)
-- The fixture would be more confusing than helpful
+Leave the setup in the test when only one test uses it. A fixture for a single test adds a
+place to look without saving any code.
 
 ## What's next?
 
-Now that setup lives in one place, put the same test through many inputs:
+With setup in one place, the next step is running one test over many inputs:
 
-[Testing Multiple Cases (Parametrization)](intro-parametrization.md)
+[Parametrization](intro-parametrization.md)
 
-Or see how to organize larger test suites:
+Or see how to organize a larger suite:
 
-[Organizing Your Tests](intro-organizing.md)
+[Organizing your tests](intro-organizing.md)
 
-For scopes, autouse, `conftest.py` and the rest of the fixture machinery:
+For fixture scopes, `autouse`, `conftest.py` and the rest of the fixture machinery:
 
-[Fixtures Guide](fixtures.md)
+[Fixtures guide](fixtures.md)

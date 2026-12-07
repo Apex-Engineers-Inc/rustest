@@ -1,42 +1,37 @@
 # Why automated testing?
 
-If you have never written a test before, start here. This page is about what automated
-testing buys you and why it is worth the effort.
+An automated test is a small piece of code that runs your real code and checks the result.
+Once you have a few, you can change your program and find out within seconds whether you
+broke something, instead of finding out from a user. If you have never written a test
+before, start here: this page explains what tests buy you. The next page,
+[your first test](intro-first-test.md), has you write one.
 
-## The problem: bugs happen
+## Bugs come from change
 
-When you write code, bugs will happen. The question is not whether, but when and how many.
+Most bugs are not in code you are writing. They are in code you wrote last month, broken
+by a change you made today. Some familiar ways it happens:
 
-Maybe you:
-- Added a new feature and accidentally broke an existing one
-- Fixed a bug in one place, but created a new bug somewhere else
-- Changed a function and forgot it was used in 5 different places
-- Deployed code that worked on your machine, but crashed in production
+- You add a feature and break an existing one.
+- You fix a bug in one place and create another somewhere else.
+- You change a function and forget it is called from five places.
+- You ship code that worked on your machine and fails in production.
 
-**This is normal.** Even experienced developers make mistakes. The question is: how do you catch them?
+This happens to experienced developers too. The question is how quickly you find out.
 
-## The old way: manual testing
+## Checking by hand does not keep up
 
-The traditional approach is manual testing:
+Without tests, you check your work by hand: run the program, click through it or type some
+commands, look at what comes out, and repeat after every change.
 
-1. Write some code
-2. Run your program
-3. Click through the UI or run some commands
-4. Check if everything works
-5. Repeat... and repeat... and repeat...
+That works for a small program. It stops working as the program grows, for three reasons.
+It takes longer every time, because there is more to check. You skip things, because
+checking the same screen for the twentieth time is tedious. And you forget things: six
+months from now you will not remember the odd case that broke last spring.
 
-This works, but it has problems:
+## Let the computer do the checking
 
-- **It's slow.** Testing takes time, and you have to do it over and over
-- **It's boring.** Clicking the same buttons gets tedious fast
-- **It's error-prone.** You might forget to test something important
-- **It doesn't scale.** As your code grows, manual testing becomes impossible
-- **It's not repeatable.** Six months later, will you remember all the edge cases?
-
-## The better way: automated testing
-
-Your computer can do the checking for you. You write **test code** that exercises your
-**real code** and reports whether it behaved.
+An automated test writes the checking down as code, so the computer can repeat it exactly,
+as often as you like. Here is the smallest useful example, a function and a test for it:
 
 ```python
 # Your real code
@@ -46,23 +41,24 @@ def add(a, b):
 # Your test code
 def test_add():
     result = add(2, 3)
-    assert result == 5  # Check that it worked!
+    assert result == 5  # stop with an error if this is not true
 ```
 
-Now you can run this test anytime:
+The test calls `add` with known inputs and uses `assert` to state what the answer must
+be. Run it with rustest, the test runner this guide uses, and you get an answer back with
+no clicking and nothing to remember:
 
-```bash
-$ rustest
-1 passed in 0.40s
-```
+{{< termshow file="intro-why-test-pass" autoplay="false" loop="false" >}}
 
-That took less than half a second, with no clicking and no manual checking.
+rustest found the test, ran it, and reports `1 passed`. That run is now free to repeat
+after every change you make.
 
-## What automated tests give you
+## What tests give you
 
-### Confidence to change code
+### Freedom to change code
 
-With tests, you can refactor code and immediately know if you broke something:
+A test pins down what your code is supposed to do. With one in place, you can rewrite how
+the code does it and rerun the test to confirm nothing changed from the outside:
 
 ```python
 from types import SimpleNamespace
@@ -76,11 +72,13 @@ def test_user_registration():
     assert user.is_active is True
 ```
 
-Now you can safely change your registration logic. If the test still passes, you didn't break anything.
+Rewrite `register_user` however you like. While this test passes, a new user still gets
+the right email and is still active.
 
-### Bugs caught before your users see them
+### Bugs found before your users find them
 
-Tests catch bugs during development, not in production:
+A test can check that your code fails the way it should. This one passes only if dividing
+by zero raises `ZeroDivisionError`:
 
 ```python
 from rustest import raises
@@ -90,12 +88,12 @@ def test_divide_by_zero():
         result = 10 / 0
 ```
 
-This test *expects* an error. If your code handles it properly, the test passes. If not, the
-test fails and you fix it before shipping.
+If the error is not raised, the test fails, and you find out during development rather
+than after you ship.
 
-### Documentation that never lies
+### Examples that stay correct
 
-Tests show exactly how your code should be used:
+A test shows how your code is meant to be called:
 
 ```python
 from types import SimpleNamespace
@@ -113,62 +111,65 @@ def test_send_email():
     assert result.success is True
 ```
 
-Comments can become outdated. Tests are **executable documentation**: if they pass, they're accurate.
+A comment describing `send_email` can go out of date without anyone noticing. This example
+cannot: if `send_email` changes and the example stops working, the test fails.
 
-### A fast feedback loop
+### Fast, specific feedback
 
-Instead of manually testing everything, you get feedback in a second or two:
+When something does break, a test tells you what and where. Here is a login module with
+five tests. Four pass. The fifth expects that logging in as `"Alice"` with the wrong
+password says `"Invalid password"`:
 
-```bash
-$ rustest
-================================== FAILURES ===================================
-______________________ test_login_with_invalid_password _______________________
-Traceback (most recent call last):
-  File "/path/to/test_login.py", line 10, in test_login_with_invalid_password
-    assert result.message == "Invalid password"
-AssertionError: assert 'User not found' == 'Invalid password'
+<!--rustest.mark.skip-->
+```python
+# auth.py
+USERS = {"alice": "s3cret", "bob": "hunter2"}
 
-  - Invalid password
-  + User not found
-=========================== short test summary info ===========================
-FAILED test_login.py::test_login_with_invalid_password
+def login(username, password):
+    if username not in USERS:
+        return "User not found"
+    if USERS[username] != password:
+        return "Invalid password"
+    return "Welcome"
 
-1 failed, 4 passed in 0.33s
+# test_login.py (one of its five tests)
+def test_login_with_invalid_password():
+    message = login("Alice", "wrong")
+    assert message == "Invalid password"
 ```
 
-You immediately see what broke and where. Note the last two lines of the error: rustest
-rewrites your assertion so a string mismatch comes back as a **diff** (`-` is what you
-expected, `+` is what you got) rather than as a bare `AssertionError`. The other four tests
-still ran, because one failure does not stop the suite.
+Run the suite:
 
-### Fewer late-night surprises
+{{< termshow file="intro-why-test-feedback" autoplay="false" loop="false" >}}
 
-Knowing your code is tested means:
-- Fewer production bugs
-- Easier to add new features
-- Safer to refactor old code
-- Less stress when deploying
+The report names the failing test and its file and line, and shows the line that failed
+with an arrow on it. Under `AssertionError` is a diff: `-` is what the test expected and
+`+` is what the code returned. The code said `User not found`, because the usernames in
+`USERS` are lowercase and the lookup is case-sensitive. Whether that is a bug in the code
+or in the test is now a decision you make on purpose, not something a user reports.
 
-## The developer workflow
+The other four tests still ran. One failure does not stop the rest of the suite, so the
+last line, `4 passed, 1 failed`, tells you how much is broken.
 
-Here's how testing fits into your development:
+## How testing fits into your work
 
-1. **Write a test** that describes what you want your code to do
-2. **Run the test.** It fails, because your code doesn't exist yet
-3. **Write the code** to make the test pass
-4. **Run the test again.** It passes
-5. **Refactor** if needed, with the test there to catch mistakes
+A common way to work, called **test-driven development (TDD)**, puts the test first:
 
-This is called **Test-Driven Development (TDD)**, and many developers like it because:
-- You write better code (more modular, easier to test)
-- You think about edge cases upfront
-- You get instant feedback
+1. Write a test that describes what you want the code to do.
+2. Run it. It fails, because the code does not exist yet.
+3. Write the code that makes it pass.
+4. Run it again. It passes.
+5. Tidy the code up, rerunning the test to make sure you did not break it.
 
-You don't have to use TDD. Writing tests *after* your code is still worth doing.
+Writing the test first makes you decide what "working" means before you start, and you
+think about the awkward cases while they are cheap to handle. You do not have to work this
+way. Tests written after the code are just as useful for catching the next change that
+breaks it.
 
-## Real-world example
+## A worked example: a shopping cart
 
-Imagine you're building a shopping cart:
+Here is a small shopping cart and three tests for it. The `cart` fixture hands each test a
+new, empty cart; [fixtures](intro-fixtures.md) get their own page later.
 
 ```python
 from rustest import fixture
@@ -211,36 +212,44 @@ def test_cart_applies_discount(cart):
     assert cart.total == 900.00
 ```
 
-Now:
-- When you change the discount logic, these tests tell you if you broke anything
-- When you add a new feature (gift cards?), you can write tests first
-- When a bug is reported, you write a test that reproduces it, then fix it
+With these in place:
 
-## Common concerns
+- When you change how discounts are calculated, the tests tell you whether totals moved.
+- When you add a feature, such as gift cards, you can write its tests first.
+- When someone reports a bug, you write a test that reproduces it, then fix the code until
+  the test passes. The test stays, so that bug cannot come back unnoticed.
+
+## Common objections
 
 ### "Writing tests takes too long"
 
-At first, yes. You will get faster. And weigh it against the alternative:
-- How long does manual testing take?
-- How long does fixing production bugs take?
-- How long does it take to track down a bug you introduced 2 weeks ago?
-
-**Tests save time in the long run.**
+At first it does, and you get faster. Weigh it against the time it replaces: checking by
+hand after every change, tracking down a bug you introduced two weeks ago, and fixing one
+in production.
 
 ### "My code is simple, I don't need tests"
 
-Even simple code can have bugs. And simple code grows into complex code. Starting with tests is easier than adding them later.
+Simple code still has bugs, and simple code grows. Adding tests to a small program is
+easier than adding them to a large one.
 
 ### "I'll write tests later"
 
-We all say this. It rarely happens. The best time to write tests is **now**, when the code is fresh in your mind.
+Later rarely comes. The best time to write a test is while the code is fresh in your mind.
+
+## Why rustest
+
+rustest runs test suites written for pytest, the most widely used Python test runner,
+without changes, and agrees with pytest on which tests pass and which fail. The ideas in
+this guide (test functions, `assert`, fixtures, parametrization, marks) are pytest's ideas,
+so what you learn here carries over to most Python projects you will join. The examples
+import from `rustest`; `import pytest` and `@pytest.fixture` work in rustest too.
 
 ## What's next?
 
-Write one:
+Write and run a test of your own:
 
-[Write Your First Test](intro-first-test.md)
+[Write your first test](intro-first-test.md)
 
 Or read the fundamentals first:
 
-[Testing Basics](intro-testing-basics.md)
+[Testing basics](intro-testing-basics.md)

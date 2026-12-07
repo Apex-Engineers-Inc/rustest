@@ -171,12 +171,11 @@ built once and kept for that worker's lifetime. It is **not** torn down when the
 last test finishes, because a worker holds an arbitrary subset of the files and cannot know
 where the package's other tests ran.
 
-::: {.callout-tip title="When to Use Each Scope"}
-- **function**: Test isolation is important (default)
-- **class**: Expensive setup shared within a test class
-- **module**: Expensive setup shared within a file
-- **package**: As session, without a teardown at the package boundary
-- **session**: Very expensive setup (database connections, config loading)
+::: {.callout-tip title="Choosing a scope"}
+Pick the narrowest scope that pays for itself. `function` (the default) keeps tests
+independent of each other. Move to `class` or `module` when setup is slow and the value is
+safe to share, and to `session` for the slowest, such as a database connection or a loaded
+config. Remember that a shared mutable value carries one test's changes into the next.
 :::
 
 ## Fixture dependencies
@@ -390,61 +389,13 @@ class TestUserService:
         assert self.service.is_ready()
 ```
 
-### Common use cases for autouse
+### When to use autouse
 
-**1. Logging and Monitoring**
-
-```python
-from rustest import fixture, FixtureRequest
-
-@fixture(autouse=True)
-def test_logging(request: FixtureRequest):
-    """Log test start and end."""
-    print(f"Starting test: {request.node.name}")
-    yield
-    print(f"Finished test: {request.node.name}")
-```
-
-**2. Temporary File Cleanup**
-
-```python
-import rustest
-
-@rustest.fixture(autouse=True)
-def cleanup_temp_files(tmp_path):
-    """Ensure temp files are cleaned up."""
-    yield
-    # tmp_path is automatically cleaned up by rustest
-```
-
-**3. State Reset Across Tests**
-
-```python
-import rustest
-
-class GlobalState:
-    def __init__(self) -> None:
-        self.counter = 0
-    def reset(self) -> None:
-        self.counter = 0
-
-global_state = GlobalState()
-
-@rustest.fixture(autouse=True)
-def reset_global_state():
-    """Reset any global state before each test."""
-    global_state.reset()
-    yield
-    global_state.reset()
-```
-
-::: {.callout-tip title="When to Use Autouse"}
 Autouse suits work that every test in a scope needs and no test should have to remember:
-resetting a database, clearing a cache, initialising global state, logging the test
-boundary, cleaning up temporary files.
-:::
+resetting a database, clearing a cache or other global state, or logging the test boundary
+(`request.node.name` names the running test; see [request](#request---accessing-test-metadata-and-parameters)).
 
-## Yield fixtures (Setup/Teardown)
+## Yield fixtures (setup and teardown)
 
 Use `yield` to perform cleanup after tests:
 
@@ -803,54 +754,6 @@ def test_database(database):
     assert database.url is not None
 ```
 
-### Fixtures with complex setup
-
-```python
-from rustest import fixture
-
-class MockDB:
-    def drop_all(self):
-        pass
-    def stop(self):
-        pass
-
-class MockServer:
-    def stop(self):
-        pass
-
-def start_test_database():
-    return MockDB()
-
-def start_test_server(db):
-    return MockServer()
-
-def load_fixtures(db):
-    pass
-
-@fixture(scope="session")
-def test_environment():
-    """Set up a complete test environment."""
-    # Start test database
-    db = start_test_database()
-
-    # Start test server
-    server = start_test_server(db)
-
-    # Load test data
-    load_fixtures(db)
-
-    yield {"db": db, "server": server}
-
-    # Cleanup
-    server.stop()
-    db.drop_all()
-    db.stop()
-
-def test_environment_setup(test_environment):
-    assert test_environment["db"] is not None
-    assert test_environment["server"] is not None
-```
-
 ## Best practices
 
 ### Keep fixtures focused
@@ -901,65 +804,6 @@ def test_all_data(test_data):
     assert test_data["user"] is not None
 ```
 
-### Use appropriate scopes
-
-Choose the narrowest scope that meets your needs:
-
-```python
-from rustest import fixture
-
-def create_user():
-    return {"id": 1, "name": "Test User"}
-
-def load_config_from_file():
-    return {"env": "test", "debug": True}
-
-# Good - function scope for test isolation
-@fixture
-def user():
-    return create_user()
-
-# Good - session scope for expensive one-time setup
-@fixture(scope="session")
-def config():
-    return load_config_from_file()
-
-def test_user_isolation(user):
-    assert user["name"] == "Test User"
-
-def test_config(config):
-    assert config["env"] == "test"
-```
-
-### Document your fixtures
-
-Add docstrings to complex fixtures:
-
-```python
-from rustest import fixture
-
-class MockDB:
-    def cleanup(self):
-        pass
-
-def setup_test_database():
-    return MockDB()
-
-@fixture(scope="session")
-def database():
-    """Provides a PostgreSQL database connection for testing.
-
-    The database is populated with test data and cleaned up after
-    all tests complete. Shared across the entire test session.
-    """
-    db = setup_test_database()
-    yield db
-    db.cleanup()
-
-def test_database_documented(database):
-    assert database is not None
-```
-
 ## Built-in fixtures
 
 rustest ships ports of pytest's own built-in fixtures. They need no import and no `conftest.py` entry: `tmp_path`, `tmp_path_factory`, `tmpdir`, `tmpdir_factory`, `monkeypatch`, `capsys`, `capfd`, `caplog`, `cache`, `mocker`, `pytestconfig`, `recwarn`, `record_property` and `doctest_namespace`, plus `request`.
@@ -992,8 +836,8 @@ def test_create_subdirectory(tmp_path: Path) -> None:
 
 Use it whenever a test writes files, so nothing lands in the working tree. Each test gets its
 own directory, named after the test itself (sanitised and cut to 30 characters) so a failing
-run leaves a tree you can read. The whole tree is removed at the end of the session rather
-than after each test, which means a directory is still there while you are debugging.
+run leaves a tree you can read. Directories are not removed after each test, so one is still there
+while you debug. Like pytest, rustest keeps the newest three sessions' trees and removes older ones at exit.
 
 ::: {.callout-tip title="pathlib.Path"}
 `tmp_path` hands back a `pathlib.Path`, not a string, so you join with `/` and read and
@@ -1040,10 +884,10 @@ on the same counter, so the numbers are unique but not consecutive per name. Pas
 `numbered=False` for an exact name; that form raises if the directory already exists, which
 makes it usable as a uniqueness assertion.
 
-`tmp_path_factory` is session-scoped, so it lives for the worker's lifetime and removes
-everything it created when that worker finishes.
+`tmp_path_factory` is session-scoped, so it lives for the worker's lifetime. What it creates
+falls under the same retention as `tmp_path`.
 
-::: {.callout-note title="Factory vs Direct Fixture"}
+::: {.callout-note title="Factory or direct fixture"}
 `tmp_path` covers the common case of one directory per test.
 Reach for `tmp_path_factory` when a single test needs several, or needs to choose when
 each one appears.
@@ -1069,7 +913,7 @@ def test_with_legacy_tmpdir(tmpdir) -> None:
 and `pathlib.Path`.
 :::
 
-### tmpdir_factory - Session-level legacy temporary directories
+### tmpdir_factory - session-level legacy temporary directories
 
 `tmpdir_factory` is `tmp_path_factory` over the same tree, handing back `py.path.local` objects:
 
@@ -1192,7 +1036,7 @@ def test_with_context_manager() -> None:
     # Changes are reverted after the with block
 ```
 
-::: {.callout-tip title="Automatic Cleanup"}
+::: {.callout-tip title="Automatic cleanup"}
 The fixture undoes every change at teardown, including after a failing test, so one
 test's patches cannot leak into the next.
 :::
@@ -1227,7 +1071,7 @@ def test_multiple_captures(capsys) -> None:
 
 `readouterr()` returns an `(out, err)` pair of strings and resets the buffers.
 
-::: {.callout-tip title="Capture Resets on Read"}
+::: {.callout-tip title="Capture resets on read"}
 Because each `readouterr()` clears what it returns, a test can read the output of one
 phase, then the output of the next, without the two running together.
 :::
@@ -1249,7 +1093,7 @@ def test_fd_capture(capfd) -> None:
     assert captured.out.splitlines() == ["through sys.stdout", "straight to the descriptor"]
 ```
 
-::: {.callout-note title="When to Use capfd vs capsys"}
+::: {.callout-note title="capfd or capsys"}
 Use `capsys` for most Python output testing (`print`, `sys.stdout.write`).
 Use `capfd` when the output is written straight to a file descriptor: a subprocess that inherits it, a C extension, or a bare `os.write(1, ...)`.
 :::
@@ -1377,7 +1221,7 @@ def test_log_clearing(caplog) -> None:
     assert caplog.messages == ["Phase 2"]  # Only Phase 2 remains
 ```
 
-::: {.callout-tip title="Testing Logging Behavior"}
+::: {.callout-tip title="Testing logging behavior"}
 `caplog` is how a test asserts on logging itself: that the expected message was emitted,
 that it came out at the level you intended, that a secret never reached the log, or that
 an error path logged what it was supposed to before recovering.
@@ -1495,13 +1339,13 @@ def test_cache_key_organization(cache) -> None:
     assert cache.get("test/results/last_run", None)["passed"] == 42
 ```
 
-::: {.callout-tip title="Cache Use Cases"}
+::: {.callout-tip title="What to cache"}
 Anything a run would rather not recompute: the result of an expensive setup step, a
 record of what the previous run did, or a downloaded artifact a test needs. Reading
 rustest's own `cache/lastfailed` entry falls in the same category.
 :::
 
-::: {.callout-warning title="Cache Cleanup"}
+::: {.callout-warning title="Clearing the cache"}
 The cache persists between test runs by design. To clear the cache:
 ```bash
 rm -rf .rustest_cache/
@@ -1559,7 +1403,7 @@ def test_direct_mock_creation(mocker):
     mock_obj.method.assert_called_once()
 ```
 
-::: {.callout-tip title="pytest-mock Compatibility"}
+::: {.callout-tip title="pytest-mock compatibility"}
 A suite written against [pytest-mock](https://pytest-mock.readthedocs.io/) should run
 unchanged. Four pieces of it are missing: `mocker.patch.context_manager`, the
 `mock_use_standalone_module` ini, the wider-scoped `class_mocker`, `module_mocker`,
@@ -1649,7 +1493,7 @@ def test_reset_an_untracked_mock(mocker):
     mock_fn.assert_not_called()
 ```
 
-::: {.callout-note title="Automatic Cleanup"}
+::: {.callout-note title="Automatic cleanup"}
 Every patch and mock is undone when the test finishes. Calling `stop()` or `stopall()`
 yourself is only for undoing a patch early, in the middle of a test.
 :::
