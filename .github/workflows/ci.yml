@@ -107,12 +107,9 @@ jobs:
         # `user_guide/*.md` is the WHOLE site now, not the four-directory subset this
         # line used to name -- that subset was an artifact of the old `docs/` tree, and
         # the pages outside it (the beginner track, the pytest-comparison pages) were
-        # never checked. The great-docs cutover also settles the question its research
-        # raised: the site is authored in `.md`, not `.qmd`, so this collector still sees
-        # every page. great-docs and Quarto render both formats, but rustest's collector
-        # keys on `.md` (`src/engine/collect.rs::is_markdown`), and keeping the source
-        # extension is what keeps the examples executable. Quarto's own executable fences
-        # are spelled ```{python}, which this collector deliberately does not match.
+        # never checked. The site's pages are `.md`, not `.qmd`, because rustest's collector
+        # keys on `.md` (`src/engine/collect.rs::is_markdown`); keeping that extension is
+        # what keeps the examples executable and this step able to see every page.
 
   lint:
     name: Lint and Format

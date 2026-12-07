@@ -79,10 +79,9 @@ repos:
 
   # Sync root CHANGELOG.md into the documentation site.
   #
-  # The target moved from `docs/CHANGELOG.md` to `user_guide/changelog.md` with the
-  # great-docs cutover: `user_guide/` is the site's content directory now, and great-docs'
-  # own `changelog:` key (which scrapes GitHub Releases) is disabled in `great-docs.yml`
-  # precisely so this file stays the single authored source.
+  # The changelog page is `user_guide/changelog.md`, copied from `CHANGELOG.md` by this
+  # hook. Nothing scrapes GitHub Releases to generate it, so the root file stays the single
+  # authored source.
   - repo: local
     hooks:
       - id: sync-changelog

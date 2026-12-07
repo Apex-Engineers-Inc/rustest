@@ -1,0 +1,46 @@
+{# The reading style for rendered markdown, shared by guide pages, the home page and the
+   reference. Typography plugin defaults, with the modifiers below as the only changes. #}
+{% set prose = "prose prose-zinc dark:prose-invert
+  prose-headings:scroll-mt-20 prose-headings:font-semibold prose-headings:tracking-tight
+  prose-h1:text-4xl prose-h2:mt-14 prose-h2:text-2xl prose-h3:text-lg
+  prose-a:font-medium prose-a:text-oxide-700 prose-a:underline-offset-[3px] prose-a:decoration-oxide-700/30 hover:prose-a:decoration-oxide-700
+  dark:prose-a:text-oxide-400 dark:prose-a:decoration-oxide-400/30 dark:hover:prose-a:decoration-oxide-400
+  prose-code:font-normal prose-code:before:content-none prose-code:after:content-none
+  [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-zinc-100 [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5
+  [&_:not(pre)>code]:text-[0.85em] dark:[&_:not(pre)>code]:bg-zinc-800/80
+  prose-pre:rounded-xl prose-pre:border prose-pre:border-zinc-800 prose-pre:bg-[#0d1117] prose-pre:text-[13.5px] prose-pre:leading-relaxed
+  prose-table:text-sm prose-th:text-left prose-td:align-top
+  prose-li:my-1 prose-img:rounded-lg" %}
+
+{% macro sidebar_link(href, text, active) -%}
+<a href="{{ href }}" {% if active %}aria-current="page"{% endif %}
+   class="block border-l py-1 pl-3 -ml-px {{ 'border-oxide-600 font-medium text-zinc-950 dark:border-oxide-400 dark:text-white' if active else 'border-transparent text-zinc-600 hover:border-zinc-400 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white' }}">{{ text }}</a>
+{%- endmacro %}
+
+{% macro sidebar(groups, current) -%}
+<nav data-sidebar class="fixed inset-y-0 left-0 z-30 hidden w-72 overflow-y-auto border-r border-zinc-200 bg-white px-6 pb-10 pt-20 text-[0.9rem] lg:sticky lg:top-14 lg:block lg:h-[calc(100vh-3.5rem)] lg:w-64 lg:shrink-0 lg:border-none lg:bg-transparent lg:px-0 lg:pt-8 dark:border-zinc-800 dark:bg-zinc-950 lg:dark:bg-transparent">
+  {% for group in groups %}
+  <div class="mb-7">
+    <p class="mb-2 font-semibold text-zinc-950 dark:text-white">{{ group.title }}</p>
+    <div class="border-l border-zinc-200 dark:border-zinc-800">
+      {% for item in group["items"] %}{{ sidebar_link(item.href, item.title, item.href == current) }}{% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+
+{% macro toc(entries) -%}
+{% if entries %}
+<aside class="hidden w-56 shrink-0 xl:block">
+  <div class="sticky top-14 max-h-[calc(100vh-3.5rem)] overflow-y-auto pb-10 pt-8 text-sm">
+    <p class="mb-3 font-semibold text-zinc-950 dark:text-white">On this page</p>
+    <ul data-toc class="space-y-1.5 border-l border-zinc-200 dark:border-zinc-800">
+      {% for e in entries %}
+      <li><a href="#{{ e.id }}" class="-ml-px block border-l border-transparent text-zinc-500 hover:text-zinc-950 dark:hover:text-white {{ 'pl-3' if e.level == 2 else 'pl-6' }}">{{ e.text }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+</aside>
+{% endif %}
+{%- endmacro %}

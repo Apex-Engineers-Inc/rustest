@@ -37,10 +37,10 @@ terminal does rather than concatenating one after the other.
 Each `rustest` command runs through `scripts/_demo_terminal.py`: the real CLI, told that
 stdout is a terminal, with `rich` writing 16-colour escape sequences into the pipe. That is
 what makes the recording show the spinner, the bar redrawing in place and the coloured
-`✓`/`✗` lines a user sees, and not the pytest-format lines a pipe gets. great-docs replays the
-cursor movements with its own terminal emulator, one SVG keyframe per output event, so writes
-less than 80 ms apart are merged into one. OSC 8 links (the clickable `test_math.py:3`) are
-skipped by the emulator, so they are in the file and not on the page. Paths in a recording are
+`✓`/`✗` lines a user sees, and not the pytest-format lines a pipe gets. The player's terminal
+emulator replays the cursor movements, and the recorder merges writes less than 80 ms apart
+into one event. OSC 8 links (the clickable `test_math.py:3`) are in the file but are not
+rendered as links on the page. Paths in a recording are
 those of the machine that recorded it (`C:/tmp/shop` on Windows), which is why scenes pick a
 short `dir`.
 
@@ -55,14 +55,15 @@ from the process.
 ```
 
 `autoplay="false"` does not mean the recording sits there waiting to be clicked. A small
-IntersectionObserver in `great-docs.yml` starts each player as it scrolls into view, which
-is what the shortcode's own `autoplay` cannot do: that one fires at page init, so a
+IntersectionObserver in `site/static/site.js` starts each player as it scrolls into view, which
+is what the player's own `autoplay` cannot do: that one fires at page init, so a
 five-second recording below the fold has finished before anyone reaches it.
 
-great-docs pre-renders each `.termshow` into SVG keyframes at build time and inlines them,
-so playback needs no network and the frames stay sharp at any zoom. The player, the
-shortcode and the SVG renderer are all great-docs'; this directory only supplies the
-recordings.
+At build time `scripts/build_site.py` converts each `.termshow` to an asciicast v2 file
+(`casts/<name>.cast`), writes the colour theme into the cast's header, and replaces the
+shortcode with an [asciinema-player](https://github.com/asciinema/asciinema-player) element.
+The player is vendored in `site/static/vendor/` (v3.19.0, Apache-2.0), so playback needs no
+network. This directory only supplies the recordings.
 
 ## Re-recording
 

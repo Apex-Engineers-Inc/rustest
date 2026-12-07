@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_macros.html" import prose %}
+{% block body %}
+<main id="content">
+
+  <section class="mx-auto grid max-w-6xl items-center gap-12 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:pt-20">
+    <div>
+      <h1 class="text-[2.6rem] font-semibold leading-[1.05] tracking-tight text-zinc-950 sm:text-6xl dark:text-white">
+        Your pytest suite, run by rustest, unchanged.
+      </h1>
+      <p class="mt-6 max-w-xl text-lg leading-relaxed text-zinc-600 dark:text-zinc-400">
+        Install it and run it where you would run pytest. Your <code class="font-mono text-[0.9em] text-zinc-900 dark:text-zinc-100">conftest.py</code>
+        files, fixtures, marks and parametrize ids work as they are, and the node ids, outcomes
+        and exit code match what pytest reports.
+      </p>
+      <div class="mt-8 flex max-w-md items-center justify-between gap-3 rounded-lg bg-zinc-900 py-2.5 pl-4 pr-2 font-mono text-sm text-zinc-100 ring-1 ring-zinc-800 dark:bg-zinc-900">
+        <span class="truncate"><span class="select-none text-patina-400">$ </span><span data-copy-source>pip install "rustest==1.0.0rc1"</span></span>
+        <button type="button" data-copy class="shrink-0 rounded px-2 py-1 font-sans text-xs text-zinc-400 hover:bg-zinc-800 hover:text-white">Copy</button>
+      </div>
+      <div class="mt-6 flex flex-wrap gap-3 text-sm font-semibold">
+        <a href="{{ root }}user-guide/quickstart.html" class="rounded-lg bg-oxide-600 px-4 py-2.5 text-white shadow-sm hover:bg-oxide-700">Quick start</a>
+        <a href="{{ root }}user-guide/pytest-compat.html" class="rounded-lg px-4 py-2.5 text-zinc-900 ring-1 ring-zinc-300 hover:bg-zinc-50 dark:text-zinc-100 dark:ring-zinc-700 dark:hover:bg-zinc-900">Coming from pytest</a>
+      </div>
+    </div>
+
+    <figure class="min-w-0">
+      <div class="overflow-hidden rounded-xl bg-[#0d1117] shadow-2xl shadow-zinc-950/20 ring-1 ring-zinc-900/10 dark:ring-white/10">
+        <div class="border-b border-white/10 px-4 py-2.5 font-mono text-xs text-zinc-400">rustest examples/tests/ -v</div>
+        <div data-cast="quickstart" class="p-1"></div>
+      </div>
+      <figcaption class="mt-3 text-sm text-zinc-500">A real run in the rustest repository, recorded as it appeared in the terminal.</figcaption>
+    </figure>
+  </section>
+
+  {# The agreement result, set as the summary line of a test run, because that is what it is. #}
+  <section class="border-y border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/40">
+    <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+      <div class="flex items-center gap-4 font-mono text-base sm:text-xl">
+        <span class="hidden h-px flex-1 bg-zinc-300 sm:block dark:bg-zinc-700"></span>
+        <p class="text-center">
+          <span class="font-bold text-patina-600 dark:text-patina-400">13 matched</span><span class="text-zinc-400">,</span>
+          <span class="font-bold text-amber-600 dark:text-amber-400">3 explained</span><span class="text-zinc-400">,</span>
+          <span class="font-bold text-zinc-500">0 diverged</span>
+          <span class="text-zinc-500">across 16 real suites</span>
+        </p>
+        <span class="hidden h-px flex-1 bg-zinc-300 sm:block dark:bg-zinc-700"></span>
+      </div>
+      <p class="mx-auto mt-5 max-w-2xl text-center text-[0.95rem] leading-relaxed text-zinc-600 dark:text-zinc-400">
+        Sixteen open-source pytest suites, each run under pytest and under rustest and compared
+        node id by node id. A suite is explained when every remaining difference has a
+        documented cause; in none of the three is rustest getting a test result wrong.
+        <a class="font-medium text-oxide-700 underline decoration-oxide-700/30 underline-offset-[3px] hover:decoration-oxide-700 dark:text-oxide-400" href="{{ root }}user-guide/performance.html#the-sixteen-suite-sweep">See every suite</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+    <h2 class="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">Where to start</h2>
+    <div class="mt-8 grid gap-10 md:grid-cols-3">
+      {% for track in tracks %}
+      <div class="border-t-2 border-zinc-900 pt-5 dark:border-zinc-100">
+        <h3 class="font-semibold text-zinc-950 dark:text-white">{{ track.title }}</h3>
+        <p class="mt-2 text-[0.95rem] leading-relaxed text-zinc-600 dark:text-zinc-400">{{ track.blurb }}</p>
+        <ul class="mt-4 space-y-2 text-[0.95rem]">
+          {% for link in track.links %}
+          <li><a href="{{ link.href }}" class="font-medium text-oxide-700 hover:underline hover:underline-offset-[3px] dark:text-oxide-400">{{ link.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-3xl px-4 pb-24 sm:px-6">
+    <article class="{{ prose }} max-w-none">
+      {{ body | safe }}
+    </article>
+  </section>
+</main>
+{% endblock %}

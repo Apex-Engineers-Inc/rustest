@@ -79,25 +79,25 @@ dev = [
     "ruff>=0.14.3,<0.15",
 ]
 
-# NOTE: the documentation toolchain is deliberately **not** an extra. See
+# NOTE: the documentation toolchain is a dependency group, not an extra. See
 # `[dependency-groups] docs` below.
 
 [dependency-groups]
-# great-docs (the Quarto-based generator that replaced zensical) is declared as a
-# dependency *group*, not an extra, and the distinction is load-bearing rather than
-# stylistic: `uv sync --all-extras` -- what CI and `CLAUDE.md` both tell you to run --
-# installs every extra into `.venv`, and great-docs pulls `jupyter`, which pulls `anyio`,
-# which **registers a pytest plugin**. The conformance gates compare rustest against real
-# pytest in the same environment, and this repository's own rule (see the `numpy` comment
-# above) is that nothing may enter that environment which changes what either leg loads.
-# A named group is excluded from `uv sync --all-extras`, so the gates keep their clean
-# pytest.
+# The documentation site's build (`scripts/build_site.py`). A group rather than an extra so
+# that `uv sync --all-extras`, which CI and the conformance gates use, never installs it:
+# nothing here registers a pytest plugin today, and keeping the docs toolchain out of that
+# environment means nothing added to it later can change what the gates' pytest loads.
 #
-# `scripts/docs.py` installs this group into a separate `.venv-docs`; `poe docs` and
-# `poe docs-build` go through it, as does the `docs.yml` workflow. Quarto's own CLI is a
-# further, non-Python prerequisite -- see `user_guide/development.md`.
+# `poe docs` / `poe docs-build` run it with `uv run --group docs`. pytailwindcss fetches
+# Tailwind's standalone binary, so the site needs no Node; the version it fetches is pinned
+# in `scripts/build_site.py`.
 docs = [
-    "great-docs>=0.16",
+    "griffe>=2.1",
+    "jinja2>=3.1",
+    "markdown-it-py>=3.0",
+    "mdit-py-plugins>=0.4",
+    "pygments>=2.19",
+    "pytailwindcss>=0.3",
 ]
 
 [project.urls]
@@ -126,14 +126,10 @@ pytests = "uv run pytest python/tests -v"
 tests = "uv run rustest tests/ examples/tests/"
 # Re-records the terminal sessions the documentation site plays. See `demos/README.md`.
 demos = "python scripts/record_demos.py"
-# Both go through `scripts/docs.py`, which bootstraps `.venv-docs` -- see the
-# `[dependency-groups] docs` comment for why the docs toolchain does not live in `.venv`.
-#
-# Python, not `bash script.sh`: on Windows `bash` is whichever one wins the PATH race, and
-# in PowerShell that is WSL's, which cannot see `uv`, a Windows Quarto install, or this
-# venv's `Scripts/python.exe`. The script's docstring has the long form.
-docs = "python scripts/docs.py preview"
-docs-build = "python scripts/docs.py build"
+# The documentation site: `docs` builds it, serves it on http://localhost:3000 and rebuilds
+# on every change; `docs-build` builds it once into `site/_site`.
+docs = "uv run --group docs python scripts/build_site.py serve"
+docs-build = "uv run --group docs python scripts/build_site.py build"
 
 [tool.ruff]
 line-length = 100

@@ -11,7 +11,9 @@
     "pytest",
     "pytests",
     "rankdir",
-    "quarto",
+    "griffe",
+    "asciinema",
+    "pytailwindcss",
     "rustest"
 ]
 }

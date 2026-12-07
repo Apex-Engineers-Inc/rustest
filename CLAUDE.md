@@ -77,8 +77,9 @@ python/tests/                 # Python unit tests
 tests/                        # Integration test suite
 examples/tests/               # Example test suite
 user_guide/                   # The documentation site's content (flat, .md)
-great-docs.yml                # The documentation site's config
-docs/assets/                  # Logos and favicon for the site
+site/                         # The documentation site's templates, nav.toml, Tailwind entry, static assets
+scripts/build_site.py         # Builds user_guide/*.md into site/_site
+scripts/api_json.py           # API reference data, read statically from python/rustest
 ```
 
 ## Development Commands
@@ -167,8 +168,8 @@ poe lint      # Check Python style
 poe typecheck # Type check Python
 poe fmt       # Format Rust
 poe tests     # Run integration and example tests
-poe docs      # Preview the docs site locally (great-docs preview)
-poe docs-build # Build the docs site into great-docs/_site
+poe docs      # Build, serve http://localhost:3000, rebuild on change
+poe docs-build # Build the docs site once into site/_site
 ```
 
 ### Pre-commit repair (uv-managed CPython)
@@ -311,31 +312,42 @@ The CI workflow (`ci.yml`) runs all checks across Python 3.12-3.14. **ALL must p
 
 ## Documentation
 
-The site is built by **great-docs** (Quarto-based), configured in `great-docs.yml`. It
-replaced zensical/MkDocs; there is no `zensical.toml` and no `mkdocs.yml`.
+The site is a small in-repo static build, `scripts/build_site.py`. It renders
+`user_guide/*.md` with markdown-it-py into the Jinja2 templates in `site/templates/` and
+writes `site/_site/` (git-ignored). It replaced great-docs (Quarto), which replaced
+zensical/MkDocs; there is no `great-docs.yml`, `zensical.toml` or `mkdocs.yml`, and no Quarto
+CLI is needed.
 
-- Admonitions are **Quarto callouts**, `::: {.callout-note title="..."}` … `:::`, not
-  MkDocs' `!!! note "..."`. great-docs renders through Quarto, which does not understand the
-  `!!!` form: the marker line falls through as a paragraph and the four-space body becomes
-  an indented code block, so the admonition renders as its own markdown source. All 62 of
-  them were converted; do not write a new one in the old spelling.
-- Content: `user_guide/` — a **flat** directory of `.md` files. Flat is great-docs' design
-  (it globs one level and copies by basename), which is why the six beginner pages carry
-  an `intro-` prefix instead of living in a subdirectory.
-- Config + nav + API-reference discovery: `great-docs.yml`
-- Home page: `user_guide/index.md` (`homepage: user_guide` in `great-docs.yml`). `README.md`
-  is the GitHub and PyPI page only, so a `termshow` shortcode there renders as literal text
-- API reference: **auto-generated** from `python/rustest` docstrings by the `reference:`
-  key. The five hand-written `docs/api/*.md` pages are gone — do not re-add them.
-- Build: `poe docs-build` · Preview: `poe docs` — both go through `scripts/docs.py`.
-  It is Python, not a shell script, because `bash` on Windows is whichever one wins the
-  PATH race: in PowerShell that is WSL's, which cannot see `uv`, a Windows Quarto install,
-  or `.venv-docs/Scripts/python.exe`. Do not port it back to `.sh`
-- Prerequisites: the **Quarto CLI** on PATH (`winget install --id Posit.Quarto -e` on
-  Windows), plus a `.venv-docs` the script bootstraps
-- `docs/` holds only `assets/` (logos, favicon). The SDD plans and specs that used to live
-  in `docs/superpowers/` were removed from the tree before the 1.0.0 release; they remain in
-  git history, and the path is now git-ignored so it cannot come back
+- Build: `poe docs-build` once, or `poe docs` to build, serve http://localhost:3000 and
+  rebuild on change. Both run `uv run --group docs python scripts/build_site.py ...`; a full
+  build takes a few seconds. The only prerequisite is uv.
+- Content: `user_guide/` is a flat directory of `.md` files; the six beginner pages carry an
+  `intro-` prefix. `README.md` is the GitHub and PyPI page only, so a `termshow` shortcode
+  there renders as literal text.
+- Nav: `site/nav.toml` sets the sidebar order and labels, and the home page's three "Where to
+  start" tracks.
+- Home page: `site/templates/home.html` (hero, the 13/3/0 conformance band, tracks) followed
+  by the rendered body of `user_guide/index.md`, which is plain markdown and still runs as a
+  test.
+- API reference: **generated on every build** by `scripts/api_json.py`. griffe reads
+  `python/rustest` statically (no import, so the Rust extension need not be built), walks
+  `rustest.__all__`, and parses Google-style docstrings; the build writes one page per
+  exported name at `reference/<name>.html` plus `reference/index.html`. A name added to
+  `__all__` gets a page on the next build. There are no hand-written API pages; do not
+  re-add them.
+- Styling: **Tailwind v4** through its standalone binary, installed by the `pytailwindcss`
+  package, so there is no Node. `site/styles.css` is only Tailwind's entry file (theme
+  tokens and `@source` globs); all styling is utility classes in the templates. The version
+  is pinned by `TAILWIND_VERSION` in `scripts/build_site.py`.
+- Static assets (logos, favicon, `site.js`, the vendored asciinema-player) live in
+  `site/static/`.
+- Syntax the build understands in a page: `::: {.callout-note title="..."}` (also `tip`,
+  `warning`, `important`, `caution`) becomes a styled aside; `::: {.panel-tabset}` with
+  `####` headings inside becomes tabs; skip comments stay invisible; and the `termshow`
+  embed below. These spellings are kept for the pages' sake, not because Quarto is involved.
+  Do not write an admonition as MkDocs' `!!! note`: the build does not understand it.
+- great-docs' generated `skill.md`, package-info page and license page are not produced.
+  `llms.txt` and `llms-full.txt` are, in a simple form, by the same script.
 
 ### Terminal recordings
 
@@ -347,11 +359,13 @@ Pages that show what a run looks like play a **recording**, not a transcript:
 
 `demos/scenes.toml` declares each scene and `poe demos` re-records them into
 `demos/*.termshow` by running the commands for real and capturing the output with its
-arrival times. great-docs pre-renders those into SVG keyframes at build time.
+arrival times. The build converts each one to an asciicast v2 file (`casts/<name>.cast`,
+colour theme in its header) and plays it with asciinema-player, vendored in
+`site/static/vendor/`.
 
 Pass `autoplay="false" loop="false"` on every embed. That is not "do not play": an
-IntersectionObserver in `great-docs.yml`'s `include_in_header` starts each player when the
-reader reaches it, which the shortcode's own `autoplay` cannot do (it fires at page init, so
+IntersectionObserver in `site/static/site.js` starts each player when the reader reaches
+it, which the player's own `autoplay` cannot do (it fires at page init, so
 a five-second recording below the fold is over before anyone sees it). Looping is off
 because a terminal cycling in the corner of the eye is hostile to reading.
 `demos/README.md` has the rest.
@@ -359,18 +373,17 @@ because a terminal cycling in the corner of the eye is hostile to reading.
 Do not hand-write a block of rustest output on a page. It goes stale silently, and the
 recorder exists so it cannot.
 
-**The docs toolchain is deliberately not in `.venv`.** great-docs pulls jupyter, which
-pulls anyio, which registers a **pytest plugin** — and the conformance gates run real
-pytest out of `.venv` and must keep loading exactly what an unpolluted pytest loads. That
-is why it is a `[dependency-groups] docs` group rather than an extra, and why
-`scripts/docs.py` uses a separate environment.
+**The docs toolchain is a dependency *group*, not an extra.** The `[dependency-groups] docs`
+group (griffe, jinja2, markdown-it-py, mdit-py-plugins, pygments, pytailwindcss) is
+installed only by `uv run --group docs`, so `uv sync --all-extras` (CI, the conformance
+gates) never pulls it. None of it registers a pytest plugin today, but the conformance gates
+run real pytest out of `.venv` and must keep loading exactly what an unpolluted pytest
+loads, so keep it that way. There is no separate `.venv-docs`.
 
-**Why the pages are `.md` and not `.qmd`.** great-docs and Quarto render both. rustest's
-own doc-code-block collector keys on `.md` (`src/engine/collect.rs::is_markdown`), so
-authoring in `.md` is what keeps every example on the site executing as a test in CI —
-verified directly: a `.qmd` passed to rustest reports "found no collectors". The two
-systems do not collide, because Quarto's *executable* fences are spelled ```` ```{python} ````
-and this collector matches only ```` ```python ````.
+**Why the pages are `.md` and not `.qmd`.** rustest's own doc-code-block collector keys on
+`.md` (`src/engine/collect.rs::is_markdown`), and so does the build, so authoring
+in `.md` is what keeps every example on the site executing as a test in CI. A `.qmd` passed
+to rustest reports "found no collectors".
 
 ### Documentation Code Blocks
 

@@ -429,7 +429,7 @@ def collect_only(
     strict_markers: bool = False,
     conftest_args: Sequence[str] = (),
 ) -> int:
-    """Collect with the **v2** engine, print node ids, and return pytest's exit code.
+    """Collect with the engine, print node ids, and return pytest's exit code.
 
     This is the whole of ``rustest --collect-only``. It runs the engine end to end:
     config resolution -> file walk -> worker pool -> manifest.
@@ -969,7 +969,7 @@ def run(
     hand_files: Callable[[list[str], str, tuple[str, int, str, bool] | None], str | None]
     | None = None,
 ) -> int:
-    """Run tests with the **v2** engine and return pytest's exit code.
+    """Run tests with the engine and return pytest's exit code.
 
     This is the whole of a default ``rustest <paths>``.  It runs the engine end to end:
     config resolution, the file walk, a worker pool that collects and then stays alive to

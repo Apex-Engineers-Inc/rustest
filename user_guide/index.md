@@ -1,41 +1,6 @@
----
-title: "Home"
-body-classes: "gd-homepage"
----
+# rustest
 
-::::: {.rt-hero}
-
-::: {.rt-hero-title}
-Your pytest suite, run by rustest, unchanged.
-:::
-
-:::: {.rt-hero-copy}
-
-::: {.rt-hero-deck}
-Install it and run it where you would run pytest. Your `conftest.py` files, fixtures, marks
-and parametrize ids work as they are, and the node ids, outcomes and exit code match what
-pytest reports.
-:::
-
-::: {.rt-install}
-[$]{.rt-prompt} `pip install "rustest==1.0.0rc1"`
-:::
-
-::: {.rt-hero-links}
-[Quick start](user-guide/quickstart.md) [Coming from pytest](user-guide/pytest-compat.md) [GitHub](https://github.com/Apex-Engineers-Inc/rustest)
-:::
-
-::::
-
-:::: {.rt-hero-run}
-{{< termshow file="quickstart" autoplay="false" loop="false" >}}
-::::
-
-:::::
-
-That recording is a real run of `rustest examples/tests/ -v` in the rustest repository. Each
-file gets a line with its time, `-v` lists every test under its file with the parametrize ids
-pytest would generate, and the summary comes last.
+## What it does not do
 
 rustest does not run pytest's plugin and hook system. When a session needs it, rustest prints
 one line saying why and hands the whole session to pytest, so the results are still right and
@@ -52,65 +17,6 @@ conformance corpus and sixteen real open-source suites. rustest is also faster t
 but speed is the next body of work, and [Performance](user-guide/performance.md) reports the
 current numbers without dressing them up.
 :::
-
-## Checked against real suites
-
-Sixteen open-source pytest suites, each run under pytest and under rustest, then compared node
-id by node id and outcome by outcome:
-
-::: {.rt-verdict}
-[16 suites graded]{.rt-v-total} [13 match]{.rt-v-match} [3 explained]{.rt-v-explained} [0 diverge]{.rt-v-diverge}
-:::
-
-A suite *matches* when every node id and every outcome count is identical to pytest's. It is
-*explained* when each remaining difference has a known, documented cause, and in none of the
-three is rustest getting a test result wrong. [Performance](user-guide/performance.md#the-sixteen-suite-sweep)
-has the per-suite table.
-
-## Where to start
-
-:::: {.rt-tracks}
-
-::: {.rt-track}
-### New to testing
-
-The beginner track assumes nothing. It goes from why tests are worth writing, through your
-first test, fixtures and parametrization, to organising a suite as it grows.
-
-1. [Why test at all?](user-guide/intro-why-test.md)
-2. [Testing basics](user-guide/intro-testing-basics.md)
-3. [Your first test](user-guide/intro-first-test.md)
-4. [Reusable setup with fixtures](user-guide/intro-fixtures.md)
-5. [Organizing a suite](user-guide/intro-organizing.md)
-6. [Many cases, one test](user-guide/intro-parametrization.md)
-:::
-
-::: {.rt-track}
-### Coming from pytest
-
-Run `rustest tests/` and compare. For most suites that is the whole migration. Then read:
-
-- [pytest compatibility](user-guide/pytest-compat.md): what rustest does not do, and why
-- [Side-by-side comparison](user-guide/comparison.md): feature by feature
-- [pytest plugins](user-guide/pytest-plugins.md): what covers the popular ones
-- [Upgrading rustest](user-guide/migration-guide.md): the breaking changes, if you used an
-  older rustest
-:::
-
-::: {.rt-track}
-### Already running rustest
-
-Go to the reference.
-
-- [Command line](user-guide/cli.md): every flag
-- [Output for LLM agents](user-guide/llm-output.md): JSONL for agents and tooling, and the
-  `--llm --lf` loop
-- [Performance](user-guide/performance.md): the sixteen-suite measurement, and what your own
-  suite will gain
-- [API reference](reference/index.html): generated from the source
-:::
-
-::::
 
 ## What a test looks like
 

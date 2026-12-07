@@ -502,53 +502,47 @@ adding or removing a flag means editing both.
 
 ### Building documentation locally
 
-The site is built by [great-docs](https://posit-dev.github.io/great-docs/), which shells
-out to Quarto. Two prerequisites:
-
-**1. The Quarto CLI**, which is not a Python package, so uv cannot install it:
+The site is a small in-repo static build. The only prerequisite is uv: there is no Quarto,
+no Node, and no separate environment.
 
 <!--rustest.mark.skip-->
 ```bash
-winget install --id Posit.Quarto -e     # Windows
-brew install --cask quarto              # macOS
-# Linux: https://quarto.org/docs/get-started/
+uv run poe docs         # builds, serves http://localhost:3000, rebuilds on change
+uv run poe docs-build   # builds once into site/_site
 ```
 
-**2. Nothing else.** `scripts/docs.py` bootstraps a `.venv-docs` on first run:
+Both run `uv run --group docs python scripts/build_site.py ...`, and a full build takes a few
+seconds. Styling is Tailwind v4 through its standalone binary, installed by the
+`pytailwindcss` package; the pinned version is `TAILWIND_VERSION` in `scripts/build_site.py`.
 
-<!--rustest.mark.skip-->
-```bash
-uv run poe docs         # starts a local preview server
-uv run poe docs-build   # writes great-docs/_site
-```
-
-Both forward to `great-docs` inside `.venv-docs`, which `scripts/docs.py` creates and
-installs into on first run.
-
-The docs toolchain lives in `.venv-docs` rather than `.venv` on purpose. great-docs depends
-on jupyter, which depends on anyio, which registers a pytest plugin, and the conformance
-gates run real pytest out of `.venv` and must keep loading exactly what an unpolluted
-pytest loads. That is also why it is declared as a `[dependency-groups] docs` group rather
-than an extra, so `uv sync --all-extras` leaves it out.
+The docs toolchain is a `[dependency-groups] docs` group rather than an extra, so
+`uv sync --all-extras` (CI, the conformance gates) leaves it out. The conformance gates run
+real pytest out of `.venv` and must keep loading exactly what an unpolluted pytest loads, and
+a docs dependency that registered a pytest plugin would break that.
 
 ### Where documentation lives
 
 | Path | What |
 |---|---|
-| `user_guide/*.md` | Every page on the site. Flat, because great-docs globs one level and copies by basename, which is why the beginner pages are `intro-*.md` |
-| `great-docs.yml` | Config, nav ordering, and the auto-discovered API reference |
-| `README.md` | The site's landing page |
-| `docs/assets/` | Logos and favicon. Not page content |
+| `user_guide/*.md` | Every page on the site. Flat; the beginner pages are `intro-*.md` |
+| `site/nav.toml` | Sidebar order and labels, and the home page's "Where to start" tracks |
+| `site/templates/` | The Jinja2 templates, including the home page's hero and conformance band |
+| `site/styles.css` | Tailwind's entry file only (theme tokens and `@source` globs); styling is utility classes in the templates |
+| `site/static/` | Logos, favicon, `site.js` and the vendored asciinema-player |
+| `scripts/build_site.py` | Renders the pages and templates into `site/_site` |
+| `scripts/api_json.py` | Reads `python/rustest` for the API reference |
+| `demos/` | The terminal recordings pages embed with `termshow` |
+| `README.md` | The GitHub and PyPI page; not part of the site |
 
-The API reference is generated from `python/rustest` docstrings, so there are no
-hand-written API pages to update. Improve a docstring and the page follows.
+The API reference is generated on every build. griffe reads `python/rustest` statically
+(it does not import it, so the Rust extension need not be built), walks `rustest.__all__` and
+parses the Google-style docstrings, and the build writes one page per exported name. Improve
+a docstring, or add a name to `__all__`, and the page follows.
 
-Pages are authored in `.md`, not `.qmd`, and that is load-bearing. great-docs and Quarto
-render both, but rustest's own code-block collector only claims `.md`
-(`src/engine/collect.rs::is_markdown`), so keeping the extension is what keeps every example on
-the site reaching the CI gate at all (with the limits on that gate described under
-[Python tests](#python-tests)). Quarto's executable fences are spelled ```` ```{python} ````,
-which the collector deliberately does not match.
+Pages are authored in `.md`, not `.qmd`, and that is load-bearing. rustest's own code-block
+collector only claims `.md` (`src/engine/collect.rs::is_markdown`), so keeping the extension
+is what keeps every example on the site reaching the CI gate at all (with the limits on that
+gate described under [Python tests](#python-tests)).
 
 ## Quick reference
 

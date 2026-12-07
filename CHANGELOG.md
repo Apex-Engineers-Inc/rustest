@@ -879,9 +879,11 @@ for a later release. Full method, per-suite table and caveats in
 
 ### Documentation
 
-- The site moved from zensical/MkDocs to **great-docs** (Quarto-based). Content lives in a
-  flat `user_guide/` directory; the API reference is **generated** from `python/rustest`'s
-  docstrings, replacing five hand-maintained pages that had drifted from the signatures.
+- The site moved from zensical/MkDocs to a small in-repo build (`scripts/build_site.py`):
+  markdown-it for the pages, Tailwind's standalone binary for styling, and no Node or Quarto.
+  Content lives in a flat `user_guide/` directory; the API reference is **generated** on every
+  build from `python/rustest`'s docstrings by griffe, replacing five hand-maintained pages that
+  had drifted from the signatures. Pages that show a run play a real terminal recording.
 - Every restatement of the old **"8.5x average, up to 19x"** figure is gone. It was a
   measurement of the *v1* engine, which no longer exists, and it had propagated across six
   pages and the README hero.

@@ -36,7 +36,7 @@ gh release create v1.0.0rc1 --prerelease
 
 The optional steps below are earlier, still-valid suggestions.
 
-1. **Review the docs.** `poe docs-build` → `great-docs/_site/index.html`. Builds
+1. **Review the docs.** `poe docs-build` → `site/_site/index.html`. Builds
    with zero warnings. The seven beginner/CLI pages changed most: every console sample was
    re-captured from a real run.
 2. **Try it on other projects** — install from the branch:
@@ -103,7 +103,7 @@ file. Each of these was deleted on purpose.
 | `python/rustest/renderers/__init__.py` | The v1 renderer package, deleted in `eed8df4`. `main`'s `--llm` lived here as a regex-based traceback re-parser; the port lives in `python/rustest/_llm.py` and reads the structured report instead. |
 | `python/tests/test_core.py` | Tested the v1 `run()` and its `RunReport` return type, neither of which exists. |
 | `docs/index.md`, `docs/migration-guide.md`, `docs/advanced/pytest-compat.md`, `docs/from-pytest/comparison.md`, `docs/from-pytest/limitations.md` | The docs tree moved to `user_guide/` (`beba06d`) and these five are either migrated under a new name or dropped as duplicates. `main`'s edits to them are `#126`'s doc-accuracy pass, whose portable half is already applied (§4). |
-| `zensical.toml` | The old site generator's config; the site is great-docs now (`a144868`). |
+| `zensical.toml` | The old site generator's config; the site moved to great-docs (`a144868`) and is now built by `scripts/build_site.py`. |
 
 ```bash
 # After starting the merge, the whole of group A is:
@@ -120,7 +120,7 @@ git rm -r --ignore-unmatch \
 | Path | Resolution |
 |---|---|
 | `user_guide/llm-output.md` + the "added inside a directory that was renamed" note on `docs/guide/llm-output.md` | Both sides wrote an `--llm` page. **Keep ours.** `main`'s documents schema 1; ours documents schema 2, which is what ships. Delete any `docs/guide/llm-output.md` git leaves behind. |
-| `.vscode/settings.json` | Hand-merge: union the `cSpell.words` lists, then drop `zensical` and keep `quarto`. |
+| `.vscode/settings.json` | Hand-merge: union the `cSpell.words` lists, then drop `zensical`. |
 
 **C. `content` conflicts — 19 paths.** Take ours, with three exceptions that need eyes:
 
@@ -208,7 +208,7 @@ Run in order. Nothing here has side effects beyond the working tree.
 - [ ] `uv run python -m rustest README.md user_guide/*.md`
 - [ ] `uv run ruff format --check python conformance` · `uv run ruff check python conformance`
       · `uv run basedpyright python conformance`
-- [ ] `poe docs-build` — needs the Quarto CLI on PATH
+- [ ] `poe docs-build` — needs only uv
 - [ ] Confirm `git merge-tree --write-tree origin/main HEAD` still reports the §1.2 set and
       nothing new.
 
@@ -349,7 +349,7 @@ be separate, deliberate acts.
        whole point of the #132 fix and the only way to confirm `maturin-action@v1`'s
        toolchain actually had 3.14 available.
 7. [ ] Verify the docs site redeployed and that the new URL shape resolves. **The URLs
-       changed** with the great-docs cutover: `/getting-started/quickstart/` is now
+       changed** with the move to great-docs (the current build keeps them): `/getting-started/quickstart/` is now
        `/user-guide/quickstart.html`, and the API reference moved from `/api/overview/` to
        `/reference/`. The README and `pyproject.toml`'s `[project.urls]` already point at
        the new shape; anything else linking in (the PyPI project page from an older release,
@@ -379,7 +379,7 @@ exercised enough:
 `deploy-docs` runs as `needs: publish` inside `publish.yml`, so **a docs-only fix cannot
 redeploy without a PyPI release.** `docs.yml` does carry `workflow_dispatch`, so
 `gh workflow run docs.yml` is the manual escape hatch today. Whether to decouple properly —
-trigger on `user_guide/**` and `great-docs.yml` changes — is a maintainer call.
+trigger on `site/**`, `scripts/build_site.py`, `scripts/api_json.py` and `user_guide/**` changes — is a maintainer call.
 
 ---
 

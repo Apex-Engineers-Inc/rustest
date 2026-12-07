@@ -5,15 +5,15 @@
     python scripts/record_demos.py failure    # just one
 
 Each scene in ``demos/scenes.toml`` is materialized into a fresh temporary directory, run
-for real, and written to ``demos/<name>.termshow``. great-docs pre-renders those into SVG
-keyframes at build time; ``{{< termshow file="<name>" >}}`` on a page plays them.
+for real, and written to ``demos/<name>.termshow``. The site build converts each one to asciicast
+and plays it with asciinema-player; ``{{< termshow file="<name>" >}}`` on a page embeds it.
 
 **What is real and what is not.** Every byte of program output is real, captured from the
 live process with the arrival time of the chunk it came in. The two synthesized parts are
 the shell prompt and the keystrokes of the command itself: there is no shell involved, so
 the typing has to be drawn. Everything after the newline is the process talking.
 
-**Why this exists rather than ``great-docs termshow record``.** That recorder opens a PTY
+**Why this is its own recorder rather than an interactive one.** An interactive recorder opens a PTY
 through ``pty``, ``termios`` and ``fcntl``, none of which exist on Windows, and it records
 an interactive shell session rather than a named command -- so a recording made that way
 would differ every time it was made and could not be regenerated in CI. This records a
@@ -25,8 +25,7 @@ pytest's own progress lines. A recording should show what a user sees in a termi
 ``rustest`` command runs through ``scripts/_demo_terminal.py``, which is the real CLI told that
 stdout is a terminal, with ``rich`` writing 16-colour escape sequences into the pipe. The
 live region (cursor-up, erase-line, the bar redrawing in place) is part of the bytes, and
-great-docs' renderer replays it with a real terminal emulator, one SVG keyframe per output
-event. Writes that arrive within ``COALESCE`` seconds of each other are merged into one
+the player's terminal emulator replays it. Writes that arrive within ``COALESCE`` seconds of each other are merged into one
 event, which bounds the page weight without changing what a frame shows.
 """
 
