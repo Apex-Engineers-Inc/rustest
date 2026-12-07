@@ -289,6 +289,21 @@ def test_collection_error_exits_2_and_names_the_file(tmp_path: Path) -> None:
     assert "1 test collected, 1 error" in ours.stderr, _context("v2", ours)
 
 
+def test_an_import_error_names_the_users_frames_not_the_runners(tmp_path: Path) -> None:
+    """pytest's ``filter_traceback``: a module that fails to import is reported from its own
+    line, without rustest's import machinery or the frozen ``importlib._bootstrap`` frames."""
+    tree = tmp_path / "importerror"
+    _write(tree / "pytest.ini", "[pytest]\n")
+    _write(tree / "test_bad.py", "import nosuchmodule_xyz\n\n\ndef test_a():\n    pass\n")
+
+    ours = _run_v2(tree)
+
+    assert 'test_bad.py", line 1' in ours.stderr, _context("v2", ours)
+    assert "ModuleNotFoundError" in ours.stderr, _context("v2", ours)
+    for internal in ("_worker.py", "_assertion_rewrite.py", "<frozen importlib._bootstrap"):
+        assert internal not in ours.stderr, _context("v2", ours)
+
+
 def test_deselecting_everything_exits_5_and_says_how_many(tmp_path: Path) -> None:
     """The exit-5 branch counts what is left **after** selection, which is the whole reason
     the manifest carries a ``deselected`` field.

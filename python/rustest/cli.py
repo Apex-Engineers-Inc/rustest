@@ -324,7 +324,7 @@ def build_parser() -> _Parser:
         # pytest's parser does not abbreviate either, and an abbreviation would swallow a
         # conftest option that happens to be a prefix of a rustest flag (`--report`).
         allow_abbrev=False,
-        description="Run Python tests at blazing speed with a Rust powered core.",
+        description="Run your pytest suite with a Rust-powered engine.",
         # See :class:`_LazyHelpFormatter`: without it, describing the arguments below
         # imports `shutil` and `_colorize` on every rustest invocation.
         formatter_class=_LazyHelpFormatter,
@@ -439,10 +439,8 @@ def build_parser() -> _Parser:
         metavar="OPTION=VALUE",
         dest="override_ini",
         help=(
-            "Override an ini option, e.g. -o addopts=. Supported key: addopts."
-            " Registered here for --help and usage errors; the values are consumed by"
-            " _extract_ini_overrides before the config is resolved, because addopts has to"
-            " be known before argv is assembled."
+            "Override an ini option, e.g. -o addopts=. Supported keys: addopts, cache_dir;"
+            " any other key hands the session to pytest."
         ),
     )
     _ = parser.add_argument(

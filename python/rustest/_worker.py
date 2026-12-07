@@ -6128,7 +6128,13 @@ XFAILED_EXCEPTIONS: Final[tuple[type[BaseException], ...]] = (_XFailed,)
 #: The modules whose frames sit between the protocol loop and a test: this worker, and the
 #: hook machinery a hooked test runs inside (pluggy's frames are hidden under pytest too).
 _RUNNER_MODULES: Final = frozenset(
-    {__name__, "rustest._worker", "rustest._hookshim", "rustest._runtest"}
+    {
+        __name__,
+        "rustest._worker",
+        "rustest._hookshim",
+        "rustest._runtest",
+        "rustest._assertion_rewrite",
+    }
 )
 
 
@@ -6166,6 +6172,8 @@ def _visible_frames(exc: BaseException, cut: types.CodeType | None = None) -> li
         frame_globals = tb.tb_frame.f_globals
         hidden = (
             frame_globals.get("__name__") in _RUNNER_MODULES
+            # `_pytest/python.py::filter_traceback`: the frozen import machinery
+            or tb.tb_frame.f_code.co_filename.startswith("<frozen importlib._bootstrap")
             or bool(frame_globals.get("__unittest"))
             or bool(tb.tb_frame.f_locals.get("__tracebackhide__"))
         )
@@ -8839,7 +8847,7 @@ def _module_outcome_error_message(exc: BaseException) -> str:
     if _safe_getattr(exc, "pytrace", True) is False:
         message = _safe_getattr(exc, "msg", None)
         return message if isinstance(message, str) else str(exc)
-    return "".join(traceback.format_exception(exc)).rstrip()
+    return _format_exception(exc)
 
 
 def collect_file(path: str, assert_key: str | None = None) -> CollectedResponse:
@@ -8947,7 +8955,7 @@ def collect_file(path: str, assert_key: str | None = None) -> CollectedResponse:
         # them and the worker would die at exit 3 instead.
         return fail(_module_outcome_error_message(exc))
     except Exception as exc:
-        return fail("".join(traceback.format_exception(exc)).rstrip())
+        return fail(_format_exception(exc))
 
     if tests:
         if _loaded_plugin_uses:
