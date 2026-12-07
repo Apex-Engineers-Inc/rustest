@@ -261,7 +261,7 @@ def test_all_positive(chosen: list) -> None:
     assert all(x > 0 for x in chosen)
 ```
 
-::: {.callout-note title="`indirect="name"` is not a shorthand"}
+::: {.callout-note title="A string `indirect=` is not a shorthand"}
 A `str` is a `Sequence`, so pytest iterates it character by character and
 `indirect="config"` fails with `indirect fixture 'c' doesn't exist`. rustest reproduces
 that. Pass `["config"]` or `True`.
