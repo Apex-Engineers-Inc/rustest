@@ -180,7 +180,9 @@ jobs:
           python-version: '3.12'
 
       - name: Install dependencies
-        run: uv sync --all-extras
+        # `--group docs` so ty can resolve `scripts/`' imports (griffe, jinja2,
+        # markdown-it). Only this job installs it: no test runs here.
+        run: uv sync --all-extras --group docs
 
       - name: Type check with ty
         run: uv run --no-sync ty check
