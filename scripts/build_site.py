@@ -19,9 +19,11 @@ Markdown beyond CommonMark that the pages use, and what it becomes here:
 
 from __future__ import annotations
 
+import ast
 import html
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -328,6 +330,78 @@ def _cast(termshow: Path) -> str:
     return "\n".join(out) + "\n"
 
 
+# ─── Home page data ──────────────────────────────────────────────────────────────
+
+# The suites table in performance.md grades fastapi on its engine-only run. As a user runs
+# it, the session is handed to pytest and matches; the page's scoreboard says so, and the
+# home page shows the scoreboard.
+AS_A_USER_RUNS_IT = {"fastapi": ("MATCH", "3,289 ids; its plugin sends the run to pytest")}
+SUITE_ROW = re.compile(r"^\| \d+ \| ([\w-]+) \| (MATCH|EXPLAINED|DIVERGE) \|.*\| ([^|]+) \|$", re.M)
+
+
+def suites() -> list[dict[str, str]]:
+    """The sixteen-suite sweep, read from the table that documents it."""
+    text = (GUIDE / "performance.md").read_text(encoding="utf-8")
+    rows: list[dict[str, str]] = []
+    for name, verdict, note in SUITE_ROW.findall(text):
+        verdict, note = AS_A_USER_RUNS_IT.get(name, (verdict, note))
+        rows.append({"name": name, "verdict": verdict, "note": MD.renderInline(note.strip())})
+    return rows
+
+
+TIMINGS = ROOT / "conformance" / "real" / "timings.json"
+
+
+def timings() -> dict[str, Any]:
+    """The home page's speed tiles, from ``python -m conformance.bench.real_timings``.
+
+    Each tile scales its four bars to its own slowest run, and each bar's fill time is
+    proportional to its length, so on the page the faster runner finishes first.
+    """
+    if not TIMINGS.exists():
+        return {"suites": []}
+    data = json.loads(TIMINGS.read_text(encoding="utf-8"))
+    for row in data["suites"]:
+        slowest = max(row[r][k] for r in ("pytest", "rustest") for k in ("first", "second"))
+        row["runs"] = [
+            {
+                "label": label,
+                "ratio": row["pytest"][key] / row["rustest"][key],
+                "bars": [
+                    {
+                        "runner": runner,
+                        "seconds": row[runner][key],
+                        "width": round(100 * row[runner][key] / slowest, 1),
+                    }
+                    for runner in ("pytest", "rustest")
+                ],
+            }
+            for key, label in (("first", "First run"), ("second", "After one edit"))
+        ]
+    return data
+
+
+def node_ids(limit: int = 330) -> list[str]:
+    """Real node ids from this repository's own test suite, for the home page backdrop."""
+    ids: list[str] = []
+    for path in sorted((ROOT / "tests").rglob("test_*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith(
+                "test"
+            ):
+                ids.append(f"{rel}::{node.name}")
+            elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+                ids += [
+                    f"{rel}::{node.name}::{m.name}"
+                    for m in node.body
+                    if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
+                    and m.name.startswith("test")
+                ]
+    random.Random(7).shuffle(ids)
+    return ids[:limit]
+
+
 def _tailwind(dest: Path) -> None:
     exe = shutil.which("tailwindcss", path=str(Path(sys.executable).parent)) or shutil.which(
         "tailwindcss"
@@ -401,29 +475,15 @@ def build() -> None:
             return None
 
         if home:
-            body = re.sub(r"^<h1[^>]*>.*?</h1>\s*", "", body, count=1, flags=re.S)
-            tracks = [
-                {
-                    "title": t["title"],
-                    "blurb": t["blurb"],
-                    "links": [
-                        {
-                            "title": "API reference" if p == "reference" else labels[p],
-                            "href": page_href(Path(p).stem, root),
-                        }
-                        for p in t["pages"]
-                    ],
-                }
-                for t in nav["track"]
-            ]
             out_html = env.get_template("home.html").render(
                 root=root,
                 title="rustest",
                 description=None,
                 sidebar=False,
                 section="home",
-                body=body,
-                tracks=tracks,
+                timings=timings(),
+                suites=suites(),
+                node_ids=node_ids(),
             )
             (tmp / "index.html").write_text(out_html, encoding="utf-8")
         else:

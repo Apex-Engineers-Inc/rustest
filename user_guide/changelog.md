@@ -884,6 +884,11 @@ for a later release. Full method, per-suite table and caveats in
   Content lives in a flat `user_guide/` directory; the API reference is **generated** on every
   build from `python/rustest`'s docstrings by griffe, replacing five hand-maintained pages that
   had drifted from the signatures. Pages that show a run play a real terminal recording.
+- A new home page: a one-line way to try rustest on your own project
+  (`uv run --with "rustest==1.0.0rc1" rustest`, with pip as the alternative), measured
+  first-run and after-one-edit times for sixteen real suites with both runners on the same
+  worker count, and the plugins rustest makes unnecessary. The guide is roughly a third of
+  its former length, and every install command shows uv first.
 - Every restatement of the old **"8.5x average, up to 19x"** figure is gone. It was a
   measurement of the *v1* engine, which no longer exists, and it had propagated across six
   pages and the README hero.

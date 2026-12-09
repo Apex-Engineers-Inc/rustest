@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import prose, sidebar, toc %}
 {% block body %}
+{# Reading progress, driven by the scroll position in CSS alone; absent where unsupported. #}
+<div aria-hidden="true" class="fixed inset-x-0 top-0 z-50 hidden h-0.5 origin-left animate-progress bg-gradient-to-r from-oxide-600 to-patina-400 supports-[animation-timeline:scroll()]:block supports-[animation-timeline:scroll()]:[animation-timeline:scroll()]"></div>
 <div class="mx-auto flex max-w-[90rem] gap-10 px-4 sm:px-6 xl:gap-14">
   {{ sidebar(sidebar_groups, current) }}
   <main id="content" class="min-w-0 flex-1 pb-24 pt-10">

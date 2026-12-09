@@ -10,11 +10,16 @@ pytest's plugin and hook system; a session that needs it (a conftest hook that c
 runs, `-p PLUGIN`, an option rustest does not have) is **handed to pytest whole** and runs at
 pytest's speed, unless `--no-pytest-fallback` says otherwise.
 
-**The message, and it is deliberate.** The rewrite behind 1.0 was spent on **compatibility,
-stability and reliability** — not on speed. Lead with that everywhere. rustest is still
-faster than pytest, but the large multipliers earlier versions advertised described the
-previous engine, which is deleted. Performance is a *future* body of work; do not write
-copy that makes speed the pitch.
+**The message (the owner's, 2026-12-08).** One promise and two reasons to believe it:
+**your pytest suite, faster, with no code changes**. Speed is what the user gets; "no code
+changes" is why it costs nothing; the built-in stack (parallel workers, asyncio, `mocker`,
+`--cov` -- pytest-xdist, pytest-asyncio, pytest-mock and pytest-cov not needed) is what makes
+"no code changes" true for real suites. The audience is a Python developer with an existing
+pytest suite; the villain is the wait, never pytest. Keep pages short and skimmable: nobody
+reads the docs in depth. Show uv first and pip second for every install command. Speed claims
+are stated only with the measured figures below, never as a headline multiplier, and the
+safety net (a session rustest cannot run goes to pytest, with one line saying why) is
+reassurance, not a selling point of its own.
 
 **The measured figures**, for anything that needs to state one. Do not invent a headline
 multiplier; these are what the tree can defend, and they are reported rather than sold:
@@ -326,11 +331,15 @@ CLI is needed.
 - Content: `user_guide/` is a flat directory of `.md` files; the six beginner pages carry an
   `intro-` prefix. `README.md` is the GitHub and PyPI page only, so a `termshow` shortcode
   there renders as literal text.
-- Nav: `site/nav.toml` sets the sidebar order and labels, and the home page's three "Where to
-  start" tracks.
-- Home page: `site/templates/home.html` (hero, the 13/3/0 conformance band, tracks) followed
-  by the rendered body of `user_guide/index.md`, which is plain markdown and still runs as a
-  test.
+- Nav: `site/nav.toml` sets the sidebar order and labels.
+- Home page: `site/templates/home.html` only, with as little text as possible: the hero (with
+  the `uv run --with "rustest==1.0.0rc1" rustest` try-it command), the speed tiles, the
+  built-in plugins, and the three "no code changes" steps. `user_guide/index.md` is not
+  rendered there; it feeds search and `llms.txt`.
+- Speed tiles: read from `conformance/real/timings.json`, which
+  `python -m conformance.bench.real_timings [--wheel PATH]` writes (each suite timed from cold,
+  then after one test file is edited). Re-run it on an idle machine when the engine changes;
+  the 13/3/0 line under "Compare" is read from the table in `user_guide/performance.md`.
 - API reference: **generated on every build** by `scripts/api_json.py`. griffe reads
   `python/rustest` statically (no import, so the Rust extension need not be built), walks
   `rustest.__all__`, and parses Google-style docstrings; the build writes one page per

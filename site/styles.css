@@ -23,4 +23,23 @@
   --color-oxide-700: #a8380b;
   --color-patina-400: #4fd1bb;
   --color-patina-600: #0f7a6b;
+
+  --animate-rise: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-progress: progress linear both;
+  --animate-pulse-dot: pulse-dot 1s ease-in-out infinite;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(18px); }
+  }
+  @keyframes progress {
+    from { transform: scaleX(0); }
+  }
+  @keyframes pulse-dot {
+    50% { opacity: 0.25; }
+  }
+}
+
+/* Moving between pages cross-fades instead of flashing. Browsers without it navigate as usual. */
+@view-transition {
+  navigation: auto;
 }

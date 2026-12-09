@@ -60,20 +60,3 @@ pages = [
   { page = "development.md", title = "Contributing" },
   { page = "changelog.md", title = "Changelog" },
 ]
-
-# The three ways in, on the home page.
-
-[[track]]
-title = "New to testing"
-blurb = "The beginner track assumes nothing: why tests are worth writing, your first test, fixtures and parametrization, and organising a suite as it grows."
-pages = ["intro-why-test.md", "intro-first-test.md", "intro-fixtures.md", "intro-parametrization.md"]
-
-[[track]]
-title = "Coming from pytest"
-blurb = "Run rustest where you run pytest and compare. For most suites that is the whole migration. Then read what differs, and why."
-pages = ["pytest-compat.md", "comparison.md", "pytest-plugins.md", "migration-guide.md"]
-
-[[track]]
-title = "Already running rustest"
-blurb = "Every flag, the machine-readable output for agents and tooling, the measured performance, and the API reference."
-pages = ["cli.md", "llm-output.md", "performance.md", "reference"]

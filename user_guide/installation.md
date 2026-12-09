@@ -1,40 +1,42 @@
 # Installation
 
-rustest installs from PyPI like any Python package and needs Python 3.12, 3.13 or 3.14.
-Install it into the same environment as the project you are testing, so that your tests can
-import your code.
+rustest needs Python 3.12, 3.13 or 3.14. To try it on an existing project first:
 
-::: {.callout-warning title="Name the version: the current release is a pre-release"}
-`1.0.0rc1` is a release candidate. pip and uv skip pre-releases unless told otherwise, so a
-plain `pip install rustest` installs the previous stable version instead of this one. Every
-command below names the version for that reason.
+::: {.panel-tabset}
+#### uv
+```bash
+uv run --with "rustest==1.0.0rc1" rustest
+```
+#### pip
+```bash
+pip install "rustest==1.0.0rc1"
+rustest
+```
 :::
 
-## With pip
+The uv line runs your suite under rustest in your project's own environment without adding rustest to the project.
 
+## Install
+
+Install into the same environment as the project you are testing, so your tests can import your code:
+
+::: {.panel-tabset}
+#### uv
+```bash
+uv add --dev "rustest==1.0.0rc1"
+```
+#### pip
 ```bash
 pip install "rustest==1.0.0rc1"
 ```
+:::
 
-Or let pip consider pre-releases in general:
-
-```bash
-pip install --pre rustest
-```
-
-## With uv
-
-If you use [uv](https://github.com/astral-sh/uv), add rustest to your project:
-
-```bash
-uv add "rustest==1.0.0rc1"
-```
-
-Naming a pre-release version needs no extra flag. To let uv pick a pre-release on its own:
-
-```bash
-uv pip install --prerelease allow rustest
-```
+::: {.callout-warning title="Name the version: the current release is a pre-release"}
+`1.0.0rc1` is a release candidate. pip and uv skip pre-releases unless told otherwise, so a
+plain `pip install rustest` installs the previous stable version. To let them pick a
+pre-release on their own, use `pip install --pre rustest` or
+`uv pip install --prerelease allow rustest`.
+:::
 
 ## Supported platforms
 
@@ -44,26 +46,11 @@ toolchain ([rustup](https://rustup.rs)) and a C compiler.
 
 ## Check the installation
 
-`--version` prints the installed version and runs no tests:
-
 ```bash
 rustest --version
+python -m rustest --version   # when the rustest script is not on PATH
 ```
 
-The same works through Python, which is useful when the `rustest` script is not on your
-PATH:
-
-```bash
-python -m rustest --version
-```
-
-## Working on rustest itself
-
-To build rustest from source or contribute to it, see the
-[development guide](development.md).
-
-## Next steps
-
-The [quick start](quickstart.md) walks through writing and running your first tests. If you
-already have a pytest suite, run `rustest` where you would run `pytest`, and read
-[pytest compatibility](pytest-compat.md) for what it does not cover.
+To build rustest from source, see the [development guide](development.md). Next: the
+[quick start](quickstart.md), or [pytest compatibility](pytest-compat.md) if you already have a
+pytest suite.

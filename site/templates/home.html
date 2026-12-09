@@ -1,80 +1,204 @@
 {% extends "base.html" %}
-{% from "_macros.html" import prose %}
+{% set rise = "animate-rise motion-reduce:animate-none" %}
+{% set try_it = [("uv", 'uv run --with "rustest==1.0.0rc1" rustest'), ("pip", 'pip install "rustest==1.0.0rc1"\nrustest')] %}
+{% set keep_it = [("uv", 'uv add --dev "rustest==1.0.0rc1"'), ("pip", 'pip install "rustest==1.0.0rc1"')] %}
+
+{# A command box with a uv / pip switch. The choice is shared by every box on the page and
+   remembered (site.js); uv is the default. #}
+{% macro install(cmds, size="text-sm") %}
+<div data-install class="overflow-hidden rounded-lg bg-zinc-900 text-left ring-1 ring-white/10">
+  <div role="tablist" class="flex gap-1 border-b border-white/10 px-2 pt-1.5 font-sans text-xs font-medium">
+    {% for tool, _ in cmds %}
+    <button type="button" role="tab" data-pick="{{ tool }}" aria-selected="{{ 'true' if loop.first else 'false' }}"
+      class="-mb-px border-b-2 border-transparent px-2.5 pb-1.5 pt-1 text-zinc-500 hover:text-zinc-200 aria-selected:border-patina-400 aria-selected:text-white">{{ tool }}</button>
+    {% endfor %}
+  </div>
+  {% for tool, lines in cmds %}
+  <div data-for="{{ tool }}" {{ 'hidden' if not loop.first }} class="flex items-start justify-between gap-3 py-3 pl-4 pr-2">
+    <pre class="whitespace-pre-wrap break-words font-mono {{ size }} leading-relaxed text-zinc-100"><code data-copy-source>{{ lines }}</code></pre>
+    <button type="button" data-copy class="shrink-0 rounded px-2 py-1 font-sans text-xs text-zinc-400 hover:bg-white/10 hover:text-white">Copy</button>
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}
+
 {% block body %}
 <main id="content">
 
-  <section class="mx-auto grid max-w-6xl items-center gap-12 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:pt-20">
-    <div>
-      <h1 class="text-[2.6rem] font-semibold leading-[1.05] tracking-tight text-zinc-950 sm:text-6xl dark:text-white">
-        Your pytest suite, run by rustest, unchanged.
-      </h1>
-      <p class="mt-6 max-w-xl text-lg leading-relaxed text-zinc-600 dark:text-zinc-400">
-        Install it and run it where you would run pytest. Your <code class="font-mono text-[0.9em] text-zinc-900 dark:text-zinc-100">conftest.py</code>
-        files, fixtures, marks and parametrize ids work as they are, and the node ids, outcomes
-        and exit code match what pytest reports.
-      </p>
-      <div class="mt-8 flex max-w-md items-center justify-between gap-3 rounded-lg bg-zinc-900 py-2.5 pl-4 pr-2 font-mono text-sm text-zinc-100 ring-1 ring-zinc-800 dark:bg-zinc-900">
-        <span class="truncate"><span class="select-none text-patina-400">$ </span><span data-copy-source>pip install "rustest==1.0.0rc1"</span></span>
-        <button type="button" data-copy class="shrink-0 rounded px-2 py-1 font-sans text-xs text-zinc-400 hover:bg-zinc-800 hover:text-white">Copy</button>
-      </div>
-      <div class="mt-6 flex flex-wrap gap-3 text-sm font-semibold">
-        <a href="{{ root }}user-guide/quickstart.html" class="rounded-lg bg-oxide-600 px-4 py-2.5 text-white shadow-sm hover:bg-oxide-700">Quick start</a>
-        <a href="{{ root }}user-guide/pytest-compat.html" class="rounded-lg px-4 py-2.5 text-zinc-900 ring-1 ring-zinc-300 hover:bg-zinc-50 dark:text-zinc-100 dark:ring-zinc-700 dark:hover:bg-zinc-900">Coming from pytest</a>
+  {# Hero. The backdrop is this repository's own test ids, three depths deep: site.js runs
+     a "pass" across them on load, then lets the pointer turn them green. #}
+  <section data-hero class="relative isolate overflow-hidden bg-zinc-950 text-white">
+    <div data-field aria-hidden="true" class="pointer-events-none absolute inset-0 -z-20 select-none overflow-hidden font-mono [mask-image:linear-gradient(to_bottom,transparent,black_10%,black_75%,transparent)]">
+      <div data-layers class="absolute inset-0">
+        <p data-depth="0.15" class="absolute -inset-x-24 -top-40 text-[10px] leading-[2.6] text-zinc-500/25 [word-spacing:3rem]">{{ node_ids[:160] | join(" ") }}</p>
+        <p data-depth="0.3" class="absolute -inset-x-24 -top-32 text-xs leading-[4.2] text-zinc-400/20 [word-spacing:7rem]">{{ node_ids[160:260] | join(" ") }}</p>
+        <p data-depth="0.5" class="absolute -inset-x-24 -top-24 text-[15px] leading-[7] text-zinc-300/15 blur-[1px] [word-spacing:16rem]">{{ node_ids[260:] | join(" ") }}</p>
       </div>
     </div>
+    <div aria-hidden="true" class="absolute inset-0 -z-10 bg-[radial-gradient(50%_70%_at_24%_48%,rgb(9_9_11/0.97),rgb(9_9_11/0.75)_50%,transparent)] max-lg:bg-zinc-950/80"></div>
 
-    <figure class="min-w-0">
-      <div class="overflow-hidden rounded-xl bg-[#0d1117] shadow-2xl shadow-zinc-950/20 ring-1 ring-zinc-900/10 dark:ring-white/10">
-        <div class="border-b border-white/10 px-4 py-2.5 font-mono text-xs text-zinc-400">rustest examples/tests/ -v</div>
-        <div data-cast="quickstart" class="p-1"></div>
-      </div>
-      <figcaption class="mt-3 text-sm text-zinc-500">A real run in the rustest repository, recorded as it appeared in the terminal.</figcaption>
-    </figure>
-  </section>
-
-  {# The agreement result, set as the summary line of a test run, because that is what it is. #}
-  <section class="border-y border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/40">
-    <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-      <div class="flex items-center gap-4 font-mono text-base sm:text-xl">
-        <span class="hidden h-px flex-1 bg-zinc-300 sm:block dark:bg-zinc-700"></span>
-        <p class="text-center">
-          <span class="font-bold text-patina-600 dark:text-patina-400">13 matched</span><span class="text-zinc-400">,</span>
-          <span class="font-bold text-amber-600 dark:text-amber-400">3 explained</span><span class="text-zinc-400">,</span>
-          <span class="font-bold text-zinc-500">0 diverged</span>
-          <span class="text-zinc-500">across 16 real suites</span>
+    <div class="mx-auto grid max-w-6xl items-center gap-12 px-4 pb-24 pt-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:pb-28 lg:pt-24">
+      <div>
+        <h1 class="{{ rise }} text-[2.75rem] font-semibold leading-[1.02] tracking-tight sm:text-[4rem]">
+          Your pytest suite, faster. Change nothing.
+        </h1>
+        <p class="{{ rise }} mt-5 max-w-md text-lg leading-relaxed text-zinc-300 [animation-delay:120ms]">
+          Parallel workers, async, mocking and coverage built in. Same results as pytest.
         </p>
-        <span class="hidden h-px flex-1 bg-zinc-300 sm:block dark:bg-zinc-700"></span>
+        <div class="{{ rise }} mt-8 max-w-md [animation-delay:240ms]">
+          <p class="mb-2 text-sm font-medium text-zinc-400">Try it on your project</p>
+          {{ install(try_it) }}
+        </div>
+        <div class="{{ rise }} mt-6 flex flex-wrap gap-3 text-sm font-semibold [animation-delay:320ms]">
+          <a href="{{ root }}user-guide/quickstart.html" class="rounded-lg bg-oxide-600 px-4 py-2.5 text-white shadow-lg shadow-oxide-600/25 transition hover:-translate-y-0.5 hover:bg-oxide-700">Quick start</a>
+          <a href="{{ root }}user-guide/pytest-compat.html" class="rounded-lg px-4 py-2.5 text-white ring-1 ring-white/20 transition hover:-translate-y-0.5 hover:bg-white/5">Coming from pytest</a>
+        </div>
       </div>
-      <p class="mx-auto mt-5 max-w-2xl text-center text-[0.95rem] leading-relaxed text-zinc-600 dark:text-zinc-400">
-        Sixteen open-source pytest suites, each run under pytest and under rustest and compared
-        node id by node id. A suite is explained when every remaining difference has a
-        documented cause; in none of the three is rustest getting a test result wrong.
-        <a class="font-medium text-oxide-700 underline decoration-oxide-700/30 underline-offset-[3px] hover:decoration-oxide-700 dark:text-oxide-400" href="{{ root }}user-guide/performance.html#the-sixteen-suite-sweep">See every suite</a>
+
+      <figure class="{{ rise }} relative min-w-0 [animation-delay:450ms]">
+        <div aria-hidden="true" class="absolute -inset-10 -z-10 bg-[radial-gradient(closest-side,rgb(196_69_18/0.35),transparent)] blur-2xl"></div>
+        <div class="overflow-hidden rounded-xl bg-[#0d1117] shadow-2xl shadow-black/60 ring-1 ring-white/10">
+          <div class="flex items-center gap-2 border-b border-white/10 px-4 py-2.5">
+            <span class="size-2.5 rounded-full bg-zinc-700"></span><span class="size-2.5 rounded-full bg-zinc-700"></span><span class="size-2.5 rounded-full bg-zinc-700"></span>
+            <span class="ml-3 font-mono text-xs text-zinc-400">rustest examples/tests/ -v</span>
+          </div>
+          <div data-cast="quickstart" class="p-1"></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  {# Speed. Each tile is one real suite, timed by conformance/bench/real_timings.py. The bars
+     fill at one speed in every tile, so the faster runner visibly finishes first. #}
+  {% if timings.suites %}
+  <section data-race class="group/race border-b border-zinc-200 dark:border-zinc-800">
+    <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+      <h2 class="text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl dark:text-white">Faster on real suites.</h2>
+      <p class="mt-3 text-zinc-600 dark:text-zinc-400">Open-source projects, tests unchanged. Timed from cold, then again after editing one file.</p>
+      <div class="mt-6 flex gap-5 text-sm text-zinc-600 dark:text-zinc-400">
+        <span class="flex items-center gap-2"><span class="h-2 w-5 rounded-full bg-zinc-300 dark:bg-zinc-600"></span>pytest</span>
+        <span class="flex items-center gap-2"><span class="h-2 w-5 rounded-full bg-patina-600 dark:bg-patina-400"></span>rustest</span>
+      </div>
+      <ol class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {% for t in timings.suites %}
+        <li data-tilt class="group relative overflow-hidden rounded-xl border border-zinc-200 bg-white p-4 transition-transform duration-300 ease-out [transform:perspective(800px)_rotateX(var(--rx,0deg))_rotateY(var(--ry,0deg))] dark:border-zinc-800 dark:bg-zinc-900/50">
+          <span aria-hidden="true" class="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100 bg-[radial-gradient(260px_circle_at_var(--mx,50%)_var(--my,50%),rgb(79_209_187/0.12),transparent_70%)]"></span>
+          <div class="relative flex flex-wrap items-baseline justify-between gap-x-2">
+            <span class="whitespace-nowrap font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">{{ t.suite }}</span>
+            <span class="whitespace-nowrap text-xs tabular-nums text-zinc-500">{{ "{:,}".format(t.tests) }} tests, {{ t.workers }} worker{{ "s" if t.workers != 1 }}</span>
+          </div>
+          {% for run in t.runs %}
+          <div class="relative mt-4">
+            <div class="flex items-baseline justify-between text-xs">
+              <span class="text-zinc-500">{{ run.label }}</span>
+              {% if t.handed_to_pytest %}
+              <span class="font-semibold text-zinc-500">run by pytest</span>
+              {% elif run.ratio >= 1.05 %}
+              <span class="font-semibold tabular-nums text-patina-600 dark:text-patina-400">{{ "%.1f" | format(run.ratio) }}x faster</span>
+              {% elif run.ratio <= 0.95 %}
+              <span class="font-semibold tabular-nums text-zinc-500">{{ "%.1f" | format(1 / run.ratio) }}x slower</span>
+              {% else %}
+              <span class="font-semibold text-zinc-500">about even</span>
+              {% endif %}
+            </div>
+            {% for bar in run.bars %}
+            {% set rust = bar.runner == "rustest" %}
+            <div class="mt-1.5 flex items-center gap-2" style="--w: {{ bar.width }}%; --d: {{ '%.2f' | format(bar.width * 0.025) }}s">
+              <span class="sr-only">{{ bar.runner }}</span>
+              <div class="h-2 flex-1">
+                <div class="h-full w-[var(--w)] rounded-full [transition:width_var(--d)_linear] group-data-[state=armed]/race:w-0 {{ 'bg-patina-600 dark:bg-patina-400' if rust else 'bg-zinc-300 dark:bg-zinc-600' }}"></div>
+              </div>
+              <span class="w-12 text-right font-mono text-xs tabular-nums transition-opacity duration-200 [transition-delay:var(--d)] group-data-[state=armed]/race:opacity-0 group-data-[state=armed]/race:[transition-delay:0s] {{ 'font-semibold text-zinc-900 dark:text-zinc-100' if rust else 'text-zinc-500' }}">{{ "%.1f" | format(bar.seconds) }}s</span>
+            </div>
+            {% endfor %}
+          </div>
+          {% endfor %}
+          {% if t.handed_to_pytest %}<p class="relative mt-3 text-xs text-zinc-500">It uses a plugin rustest does not run, so rustest hands the session to pytest.</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      <p class="mt-6 text-xs text-zinc-500">
+        Measured {{ timings.measured }} on {{ timings.machine }}. Both runners get the same worker count (pytest through pytest-xdist).
+        <a class="underline underline-offset-2 hover:text-zinc-800 dark:hover:text-zinc-200" href="{{ root }}user-guide/performance.html#the-home-page-timings">Method</a>
       </p>
     </div>
   </section>
+  {% endif %}
 
-  <section class="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-    <h2 class="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">Where to start</h2>
-    <div class="mt-8 grid gap-10 md:grid-cols-3">
-      {% for track in tracks %}
-      <div class="border-t-2 border-zinc-900 pt-5 dark:border-zinc-100">
-        <h3 class="font-semibold text-zinc-950 dark:text-white">{{ track.title }}</h3>
-        <p class="mt-2 text-[0.95rem] leading-relaxed text-zinc-600 dark:text-zinc-400">{{ track.blurb }}</p>
-        <ul class="mt-4 space-y-2 text-[0.95rem]">
-          {% for link in track.links %}
-          <li><a href="{{ link.href }}" class="font-medium text-oxide-700 hover:underline hover:underline-offset-[3px] dark:text-oxide-400">{{ link.title }}</a></li>
-          {% endfor %}
-        </ul>
+  {# Built in. The left list is what a pytest suite typically installs; as the section comes
+     into view each plugin is struck through and its rustest equivalent checks in. #}
+  {% set stack = [
+    ("pytest-xdist", "Parallel workers", "-n 4"),
+    ("pytest-asyncio", "Async tests", "@mark.asyncio"),
+    ("pytest-mock", "Mocking", "mocker"),
+    ("pytest-cov", "Coverage", "--cov"),
+  ] %}
+  <section data-stack class="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/30">
+    <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+      <h2 class="text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl dark:text-white">The plugins are built in.</h2>
+      <div class="mt-10 grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr]">
+        <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+          <p class="flex items-baseline gap-3"><span class="text-5xl font-semibold tabular-nums text-zinc-950 dark:text-white">5</span><span class="text-zinc-500">packages with pytest</span></p>
+          <ul class="mt-6 space-y-2 font-mono text-sm">
+            <li class="rounded-md bg-zinc-100 px-3 py-2 text-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">pytest</li>
+            {% for plugin, _, _ in stack %}
+            <li data-step="{{ loop.index0 }}" class="rounded-md bg-zinc-100 px-3 py-2 text-zinc-800 decoration-oxide-600 decoration-2 transition-[color,text-decoration-color] duration-500 data-[on]:text-zinc-500 data-[on]:line-through dark:bg-zinc-900 dark:text-zinc-200 dark:data-[on]:text-zinc-500">{{ plugin }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        <div aria-hidden="true" class="flex items-center justify-center text-3xl text-zinc-300 max-md:rotate-90 dark:text-zinc-700">&rarr;</div>
+        <div class="rounded-xl border border-patina-600/30 bg-white p-6 dark:border-patina-400/30 dark:bg-zinc-950">
+          <p class="flex items-baseline gap-3"><span class="text-5xl font-semibold tabular-nums text-patina-600 dark:text-patina-400">1</span><span class="text-zinc-500">package with rustest</span></p>
+          <ul class="mt-6 space-y-2 text-sm">
+            <li class="rounded-md bg-patina-600/10 px-3 py-2 font-mono font-semibold text-patina-600 dark:bg-patina-400/10 dark:text-patina-400">rustest</li>
+            {% for _, feature, spelling in stack %}
+            <li class="flex items-center justify-between gap-3 px-3 py-2">
+              <span class="flex items-center gap-2.5 text-zinc-800 dark:text-zinc-200">
+                <span data-check="{{ loop.index0 }}" aria-hidden="true" class="font-mono font-bold text-patina-600 transition duration-500 data-[pending]:scale-50 data-[pending]:opacity-0 dark:text-patina-400">✓</span>
+                {{ feature }}
+              </span>
+              <code class="font-mono text-xs text-zinc-500">{{ spelling }}</code>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
       </div>
-      {% endfor %}
+      <p class="mt-6 text-sm text-zinc-500">Already have them installed? rustest runs their features itself. <a class="underline underline-offset-2 hover:text-zinc-800 dark:hover:text-zinc-200" href="{{ root }}user-guide/pytest-plugins.html">Other plugins</a></p>
     </div>
   </section>
 
-  <section class="mx-auto max-w-3xl px-4 pb-24 sm:px-6">
-    <article class="{{ prose }} max-w-none">
-      {{ body | safe }}
-    </article>
+  {# No code changes: the plan, in the order a reader does it. #}
+  <section class="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+    <h2 class="text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl dark:text-white">No code changes.</h2>
+    <ol class="mt-10 grid gap-8 md:grid-cols-3">
+      <li>
+        <p class="font-mono text-sm font-semibold text-oxide-700 dark:text-oxide-400">1</p>
+        <h3 class="mt-1 text-lg font-semibold text-zinc-950 dark:text-white">Run it</h3>
+        <p class="mt-1 text-zinc-600 dark:text-zinc-400">In your project, with nothing added to it.</p>
+        <div class="mt-4">{{ install(try_it, "text-xs") }}</div>
+      </li>
+      <li>
+        <p class="font-mono text-sm font-semibold text-oxide-700 dark:text-oxide-400">2</p>
+        <h3 class="mt-1 text-lg font-semibold text-zinc-950 dark:text-white">Compare</h3>
+        <p class="mt-1 text-zinc-600 dark:text-zinc-400">Same node ids, outcomes and exit code as pytest.</p>
+        <p class="mt-4 font-mono text-sm">
+          <span class="font-bold text-patina-600 dark:text-patina-400">{{ suites | selectattr("verdict", "eq", "MATCH") | list | length }} identical</span><span class="text-zinc-400">,</span>
+          <span class="font-bold text-amber-600 dark:text-amber-400">{{ suites | selectattr("verdict", "eq", "EXPLAINED") | list | length }} explained</span><span class="text-zinc-400">,</span>
+          <span class="font-bold text-zinc-500">{{ suites | selectattr("verdict", "eq", "DIVERGE") | list | length }} wrong</span>
+        </p>
+        <p class="mt-1 text-xs text-zinc-500">across {{ suites | length }} real suites. <a class="underline underline-offset-2 hover:text-zinc-800 dark:hover:text-zinc-200" href="{{ root }}user-guide/performance.html#the-sixteen-suite-sweep">Details</a></p>
+      </li>
+      <li>
+        <p class="font-mono text-sm font-semibold text-oxide-700 dark:text-oxide-400">3</p>
+        <h3 class="mt-1 text-lg font-semibold text-zinc-950 dark:text-white">Keep it</h3>
+        <p class="mt-1 text-zinc-600 dark:text-zinc-400">Add it as a dev dependency.</p>
+        <div class="mt-4">{{ install(keep_it, "text-xs") }}</div>
+      </li>
+    </ol>
+    <p class="mt-12 border-t border-zinc-200 pt-6 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
+      Using a plugin rustest doesn't run? It hands that run to pytest and tells you why, so the results are always pytest's.
+      <a class="font-medium text-oxide-700 hover:underline dark:text-oxide-400" href="{{ root }}user-guide/pytest-compat.html#when-rustest-hands-a-session-to-pytest">When that happens</a>
+    </p>
   </section>
 </main>
 {% endblock %}

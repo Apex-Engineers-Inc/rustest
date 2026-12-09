@@ -10,6 +10,132 @@
     });
   });
 
+  var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Home hero: the field of node ids. Layers drift at their own depth as the page scrolls and
+  // the pointer moves; a green copy sweeps across once ("the run"), then follows the pointer.
+  var hero = document.querySelector("[data-hero]");
+  var field = hero && hero.querySelector("[data-field]");
+  if (field && !still) {
+    var base = field.querySelector("[data-layers]");
+    var passed = function () {
+      var c = base.cloneNode(true);
+      c.removeAttribute("data-layers");
+      c.querySelectorAll("p").forEach(function (p) {
+        p.style.color = "#4fd1bb";
+        p.style.textShadow = "0 0 10px rgb(79 209 187 / 0.7)";
+      });
+      field.appendChild(c);
+      return c;
+    };
+    var setMask = function (el, mask) { el.style.maskImage = mask; el.style.webkitMaskImage = mask; };
+
+    var sweep = passed();
+    var t0 = performance.now();
+    (function frame(now) {
+      var t = Math.min(1, (now - t0) / 2800), s = -15 + 135 * t * t * (3 - 2 * t);
+      setMask(sweep, "linear-gradient(105deg, #000 " + s + "%, transparent " + (s + 12) + "%)");
+      if (t < 1) return requestAnimationFrame(frame);
+      sweep.style.transition = "opacity 1.6s ease";
+      sweep.style.opacity = "0";
+      setTimeout(function () { sweep.remove(); }, 1700);
+    })(t0);
+
+    var lens = passed();
+    lens.style.transition = "opacity .4s ease";
+    lens.style.opacity = "0";
+    setMask(lens, "radial-gradient(240px circle at var(--lx) var(--ly), #000 25%, transparent)");
+
+    var px = 0, py = 0, queued = false;
+    var place = function () {
+      queued = false;
+      field.querySelectorAll("[data-depth]").forEach(function (p) {
+        var d = +p.dataset.depth;
+        p.style.transform = "translate3d(" + px * d * -40 + "px," + (scrollY * (0.6 - d) + py * d * -30) + "px,0)";
+      });
+    };
+    var queue = function () { if (!queued) { queued = true; requestAnimationFrame(place); } };
+    addEventListener("scroll", queue, { passive: true });
+    hero.addEventListener("pointermove", function (e) {
+      var r = hero.getBoundingClientRect();
+      px = (e.clientX - r.left) / r.width - 0.5;
+      py = (e.clientY - r.top) / r.height - 0.5;
+      lens.style.setProperty("--lx", e.clientX - r.left + "px");
+      lens.style.setProperty("--ly", e.clientY - r.top + "px");
+      lens.style.opacity = "1";
+      queue();
+    });
+    hero.addEventListener("pointerleave", function () { lens.style.opacity = "0"; });
+    place();
+  }
+
+  // Cards that lean toward the pointer, with a glow under it.
+  document.querySelectorAll("[data-tilt]").forEach(function (el) {
+    el.addEventListener("pointermove", function (e) {
+      var r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      el.style.setProperty("--mx", x * 100 + "%");
+      el.style.setProperty("--my", y * 100 + "%");
+      if (!still) {
+        el.style.setProperty("--rx", (0.5 - y) * 8 + "deg");
+        el.style.setProperty("--ry", (x - 0.5) * 10 + "deg");
+      }
+    });
+    el.addEventListener("pointerleave", function () {
+      el.style.setProperty("--rx", "0deg");
+      el.style.setProperty("--ry", "0deg");
+    });
+  });
+
+  // Run something once, when an element first scrolls into view.
+  function onSight(el, fn) {
+    if (!el) return;
+    if (still || !("IntersectionObserver" in window)) return fn(true);
+    var io = new IntersectionObserver(function (entries) {
+      if (entries[0].isIntersecting) { io.disconnect(); fn(false); }
+    }, { threshold: 0.3 });
+    io.observe(el);
+  }
+
+  // Speed tiles: the bars start empty and fill when the grid is reached (home.html).
+  var race = document.querySelector("[data-race]");
+  if (race && !still) {
+    race.dataset.state = "armed";
+    onSight(race.querySelector("ol"), function () {
+      requestAnimationFrame(function () { race.dataset.state = "run"; });
+    });
+  }
+
+  // Built-in plugins: each pytest plugin is struck through as its rustest equivalent checks in.
+  var stack = document.querySelector("[data-stack]");
+  if (stack) {
+    var checks = stack.querySelectorAll("[data-check]");
+    if (!still) checks.forEach(function (c) { c.dataset.pending = ""; });
+    onSight(stack, function (now) {
+      checks.forEach(function (c, i) {
+        setTimeout(function () {
+          c.removeAttribute("data-pending");
+          stack.querySelector('[data-step="' + c.dataset.check + '"]').dataset.on = "";
+        }, now ? 0 : 400 + i * 450);
+      });
+    });
+  }
+
+  // uv / pip command boxes: one choice for the whole page, remembered. uv is the default.
+  var boxes = document.querySelectorAll("[data-install]");
+  function pick(tool) {
+    boxes.forEach(function (box) {
+      if (!box.querySelector('[data-for="' + tool + '"]')) return;
+      box.querySelectorAll("[data-pick]").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.pick === tool)); });
+      box.querySelectorAll("[data-for]").forEach(function (p) { p.hidden = p.dataset.for !== tool; });
+    });
+  }
+  boxes.forEach(function (box) {
+    box.querySelectorAll("[data-pick]").forEach(function (b) {
+      b.addEventListener("click", function () { localStorage.setItem("rustest-installer", b.dataset.pick); pick(b.dataset.pick); });
+    });
+  });
+  if (boxes.length && localStorage.getItem("rustest-installer")) pick(localStorage.getItem("rustest-installer"));
+
   // Mobile navigation.
   var sidebar = document.querySelector("[data-sidebar]");
   document.querySelectorAll("[data-nav-toggle]").forEach(function (btn) {
@@ -64,6 +190,7 @@
       b.textContent = p.label;
       b.className = "-mb-px border-b-2 px-3 py-2 text-sm font-medium " + (i ? off : on);
       b.addEventListener("click", function () {
+        if (p.label === "uv" || p.label === "pip") localStorage.setItem("rustest-installer", p.label);
         panels.forEach(function (q, j) {
           q.panel.hidden = j !== i;
           q.button.className = "-mb-px border-b-2 px-3 py-2 text-sm font-medium " + (j === i ? on : off);
@@ -75,6 +202,8 @@
       bar.appendChild(b);
     });
     set.insertBefore(bar, set.firstChild);
+    var saved = localStorage.getItem("rustest-installer");
+    panels.forEach(function (p) { if (p.label === saved) p.button.click(); });
   });
 
   // Copy buttons: on every code block, and on anything marked data-copy.

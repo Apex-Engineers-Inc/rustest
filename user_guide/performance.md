@@ -151,6 +151,21 @@ Full methodology (suite generation, command order, the ordering-bias caveat) and
 are in
 [`conformance/README.md`](https://github.com/Apex-Engineers-Inc/rustest/blob/main/conformance/README.md).
 
+## The home page timings
+
+The home page tiles come from `python -m conformance.bench.real_timings`, which writes
+`conformance/real/timings.json`. For each suite:
+
+- **Same workers.** Both runners get the same `-n`: the CPU count, which is what `-n auto`
+  gives, with pytest running through pytest-xdist. marshmallow and jsonschema get one worker
+  for both: xdist cannot run marshmallow (its test ids include the current time), and
+  jsonschema has a test that depends on order.
+- **First run.** Every `__pycache__` and both runners' caches are deleted first.
+- **After one edit.** A comment is appended to one test file and the same runner runs again
+  with its caches in place.
+- Each runner does both runs before the other starts. Each figure is a single wall-clock
+  reading on the machine named under the tiles.
+
 ## Measuring conditions
 
 Stated rather than implied, because they bound what the absolute seconds mean:

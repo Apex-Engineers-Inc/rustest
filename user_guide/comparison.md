@@ -1,23 +1,14 @@
 # Comparison with pytest
 
-rustest runs your existing pytest suite unchanged and agrees with pytest on node ids,
-outcomes and exit codes. Where it cannot do that, because a session needs pytest's plugin
-and hook system, it does not guess: it hands the whole session to pytest, which runs it at
-pytest's own speed. So the question this page answers is not "will my suite break" but
-"how much of it runs on rustest's own engine, and what changes when it does".
-
-The feature table is the part that matters. Compatibility is what this release was built
-for. Speed is reported at the end, and it is not the reason to switch.
+rustest runs your existing pytest suite unchanged and agrees with pytest on node ids, outcomes
+and exit codes. A session that needs pytest's plugin and hook system is handed to pytest whole
+and runs at pytest's speed. These tables show what runs on rustest's own engine.
 
 ## Feature comparison
 
-How to read the rustest column:
-
-- **Yes**: rustest runs it natively and the outcome matches pytest's.
-- **Partly**: it works, with the limit named in the notes.
-- **Handed to pytest**: rustest gives the whole session to pytest, so it still runs, at
-  pytest's speed. See [when this happens](pytest-compat.md#when-rustest-hands-a-session-to-pytest).
-- **No**: not available. The notes say what you get instead.
+**Yes**: runs natively, same outcome as pytest. **Partly**: works, with the limit in the notes.
+**Handed to pytest**: the whole session runs under pytest, at pytest's speed
+([when](pytest-compat.md#when-rustest-hands-a-session-to-pytest)). **No**: not available.
 
 ### Test discovery
 
@@ -41,11 +32,6 @@ How to read the rustest column:
 | Fixture methods in test classes | Yes | Yes | |
 | Fixture parametrization | Yes | Yes | `@fixture(params=[...])` with `request.param` |
 | `conftest.py` fixtures | Yes | Yes | |
-
-### Built-in fixtures
-
-| Fixture | pytest | rustest | Notes |
-|---|---|---|---|
 | `tmp_path` / `tmp_path_factory` | Yes | Yes | |
 | `tmpdir` / `tmpdir_factory` | Yes | Yes | The legacy `py.path` spelling |
 | `monkeypatch` | Yes | Yes | Attributes, environment variables, dict items, `sys.path` |
@@ -57,17 +43,12 @@ How to read the rustest column:
 | `record_property`, `doctest_namespace` | Yes | Yes | `doctest_namespace` is an empty dict; rustest runs no doctests |
 | `pytester` | Yes | Handed to pytest | Only the test files that use it go to pytest; rustest runs the rest and reports both as one run |
 | `capsysbinary`, `capfdbinary`, `capteesys`, `testdir`, `record_testsuite_property`, `record_xml_attribute` | Yes | No | Requesting one is an error that names the fixture |
-
-### The `request` object
-
-| Attribute | pytest | rustest | Notes |
-|---|---|---|---|
 | `request.param` | Yes | Yes | |
 | `request.node` | Yes | Partly | Answers `name`, `nodeid`, `path`, `cls`, `module`, `function`, `instance`, `keywords`, `own_markers`, `iter_markers`, `get_closest_marker`, `add_marker`, `config`. No `session`, `parent` or `listchain`: those raise `AttributeError` |
 | `request.config` | Yes | Partly | `rootpath`, `rootdir`, `invocation_params.dir`, `cache`; `getini` for six carried values and a conftest's own `addini` keys; `getoption` for a conftest's own options. Anything else returns the default you pass, or raises. `inipath` is always `None` |
 | `request.session` | Yes | No | Raises `AttributeError`; rustest has no collection tree for a session object to belong to |
 
-### Test helpers
+### Test helpers and async
 
 | Helper | pytest | rustest | Notes |
 |---|---|---|---|
@@ -75,16 +56,11 @@ How to read the rustest column:
 | `skip`, `xfail`, `fail`, `importorskip` | Yes | Yes | |
 | `approx` | Yes | Yes | |
 | `pytest.exit()` | Yes | Yes | Ends the session with exit 2, or with `returncode=N` |
-
-### Async
-
-| Feature | pytest | rustest | Notes |
-|---|---|---|---|
 | `@pytest.mark.asyncio` | With pytest-asyncio | Yes | Built in |
 | Async fixtures | With pytest-asyncio | Yes | |
 | Event loop scopes | With pytest-asyncio | Yes | `loop_scope` for function, module and session |
 
-### Parametrization
+### Parametrization and marks
 
 | Feature | pytest | rustest | Notes |
 |---|---|---|---|
@@ -93,11 +69,6 @@ How to read the rustest column:
 | `indirect=` | Yes | Yes | Routed through the fixture of the same name, as in pytest |
 | `pytest_generate_tests` | Yes | Yes | In a conftest, a module or a class. `metafunc.parametrize(scope=...)` wider than function is handed to pytest |
 | Node ids | Yes | Yes | Byte-identical to pytest's, so a `-k` expression or a CI failure list carries over |
-
-### Marks
-
-| Feature | pytest | rustest | Notes |
-|---|---|---|---|
 | `skip` / `skipif` | Yes | Yes | Called and bare |
 | `xfail` | Yes | Yes | `strict=`, `raises=`, `run=False`, and the `xfail_strict` / `strict_xfail` / `strict` inis |
 | `--runxfail` | Yes | Handed to pytest | |
@@ -105,18 +76,13 @@ How to read the rustest column:
 | `-m` selection | Yes | Yes | Full boolean expressions, parentheses, mark keyword arguments |
 | Unregistered-mark warning, `--strict-markers` | Yes | Yes | |
 
-### Configuration
+### Configuration, running and reporting
 
 | Feature | pytest | rustest | Notes |
 |---|---|---|---|
 | `pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg` | Yes | Yes | rootdir and ini resolution follow pytest's rules |
 | `addopts`, `PYTEST_ADDOPTS` | Yes | Yes | An option rustest does not understand hands the session to pytest |
 | `pythonpath` ini | Yes | Yes | Applied to the worker's `sys.path` before any import |
-
-### Running and reporting
-
-| Feature | pytest | rustest | Notes |
-|---|---|---|---|
 | Assertion introspection | Yes | Yes | Assertions are rewritten; a failure shows the values (`assert 41 == 42`) |
 | Parallel execution | With pytest-xdist | Yes | Built in: `-n` / `--workers` (default 4, capped by CPU count). Under `-n` a long file can be split across workers |
 | Output capture, `-s` | Yes | Yes | |
@@ -140,60 +106,32 @@ How to read the rustest column:
 
 ## When rustest cannot run a session
 
-A hook in one directory's `conftest.py` can affect tests anywhere, so running part of a
-session under rustest and part under pytest would give wrong answers. When rustest finds
-something only pytest can honour, it prints one line on stderr naming the reason, then runs
-`python -m pytest` with your arguments and returns pytest's exit code. Here a conftest
-collects tests from YAML files with `pytest_collect_file`, a custom collector rustest does
-not run:
+rustest prints one line on stderr naming the reason, then runs `python -m pytest` with your
+arguments and returns pytest's exit code. Here a conftest collects YAML tests with
+`pytest_collect_file`:
 
 {{< termshow file="fallback" autoplay="false" loop="false" >}}
 
-The output after the first line is pytest's own. `--no-pytest-fallback` turns the
-hand-off off, and rustest then runs what it can and names each hook it skipped. The full
-list of triggers is in [pytest compatibility](pytest-compat.md#when-rustest-hands-a-session-to-pytest).
+`--no-pytest-fallback` turns the hand-off off. The full list of triggers is in
+[pytest compatibility](pytest-compat.md#when-rustest-hands-a-session-to-pytest).
 
 ## Choosing between them
 
-### rustest fits when
+rustest fits when your suite uses the everyday pytest surface (fixtures, parametrization,
+marks, `conftest.py`, the common hooks), you want parallelism, coverage, mocking and asyncio
+without four plugins, or you want markdown examples tested ([Markdown testing](markdown-testing.md)).
 
-- Your suite uses the everyday pytest surface: fixtures, parametrization, marks,
-  `conftest.py`, the common hooks.
-- You want parallelism, coverage, mocking and asyncio without installing four plugins.
-- You want the Python examples in your markdown docs to execute as tests, `def test_*`
-  functions included. See [Markdown testing](markdown-testing.md).
-- Your suite spends a real share of its wall clock in the framework rather than in your own
-  test bodies. That share is the ceiling on any speedup; [Performance](performance.md)
-  shows how to estimate it.
+Stay on pytest when:
 
-### Stay on pytest when
-
-- You depend on plugins such as pytest-django or pytest-html. rustest would hand every
-  session to pytest, so it adds a step and saves nothing. The
-  [plugin guide](pytest-plugins.md) lists what is built in instead.
-- Your suite relies on hooks rustest does not run, or on custom collectors. Those sessions
-  go to pytest anyway.
-- Your test bodies dominate the wall clock. A runner cannot make your own code faster, and
-  one of the sixteen suites benchmarked is in exactly that position.
+- You depend on plugins such as pytest-django or pytest-html. Every session would be handed to
+  pytest, so rustest adds a step and saves nothing.
+- Your suite relies on hooks rustest does not run, or on custom collectors.
+- Your test bodies dominate the wall clock. A runner cannot make your own code faster.
 
 ## Running both side by side
 
-You do not have to choose all at once. Inside a rustest run, `import pytest` resolves to
-rustest's implementation; under pytest it is pytest. The same source runs under either:
-
-```bash
-pytest tests/
-rustest tests/
-```
-
-Both read the same configuration files, so a `[tool.pytest.ini_options]` table, `addopts`
-and `pythonpath` apply to both. Migrating `import pytest` to `from rustest import ...` is
-optional; it buys typed exports for your IDE. Markdown is the one argument shape that
-differs: rustest collects code blocks from a `.md` file you name, once `--codeblocks` or
-`[tool.rustest] codeblocks = true` turns the tier on. The step-by-step version is in
-[pytest compatibility](pytest-compat.md#migration).
-
-This example runs unchanged under both runners:
+Inside a rustest run, `import pytest` resolves to rustest's implementation; under pytest it is
+pytest. Both read the same configuration files. This runs unchanged under both:
 
 ```python
 import pytest
@@ -215,56 +153,22 @@ def test_total():
         raise ValueError("invalid input")
 ```
 
-### Differences you can observe
-
-- **Session fixtures are per worker.** A `session`-scoped fixture is built once per worker
-  process, and each worker gets a subset of the files. At `-n 1` that is pytest's
-  behaviour; across a pool it is pytest-xdist's. Shared state crosses files within a worker,
-  not across the pool.
-- **No reordering.** pytest groups tests that share a higher-scoped parametrized fixture;
-  rustest keeps source order. A module-scoped `params=["a", "b"]` fixture is set up twice
-  under pytest and four times under rustest.
-- **Fewer pytest internals.** `request.session`, `node.parent` and most of `_pytest` are not
-  there. Code that reaches for them gets an `AttributeError` or an import error, never a
-  plausible wrong answer.
-
-The complete list, each with its cost, is in
-[pytest compatibility](pytest-compat.md#known-gaps-with-their-cost).
+The differences you can observe (session fixtures per worker, no reordering, fewer pytest
+internals) are listed with their cost in
+[pytest compatibility](pytest-compat.md#known-gaps-with-their-cost). Steps to switch are in
+[migration](pytest-compat.md#migration).
 
 ## Performance
 
-Speed is reported here, not advertised. The rewrite behind this release went into
-compatibility; performance work comes later.
-
-Sixteen real open-source pytest suites were run under both runners, with node ids and
-outcome counts diffed to confirm both did the same work: 13 matched exactly, 3 differed
-only in ways the ledger explains, none diverged. rustest was **1.2x to 5.7x** faster per
-suite. Over all sixteen together it is **1.3x**, because one suite is almost entirely its
-own test code; over the other fifteen, **2.74x**.
-
-On a generated 500-file, 5,000-test suite, warm collection takes 227.6ms against pytest's
-8.39s (about 37x), and marginal per-test overhead is 117.9µs against 933.6µs (about 8x).
-That overhead figure is noisy on a loaded machine, so a single reading of it is not a
-result.
-
-Your number depends on your suite's framework share: the fraction of wall clock that is not
-your own test bodies. [Performance](performance.md) has the per-suite table and every
-caveat.
+Across sixteen real open-source pytest suites, rustest was **1.2x to 5.7x** faster per suite
+(13 matched pytest exactly, 3 differed in explained ways, none diverged). On a generated
+500-file, 5,000-test suite, warm collection is about 37x faster and per-test overhead about 8x
+lower. Your number depends on how much of the wall clock is framework rather than your own test
+bodies; [Performance](performance.md) has the per-suite table and caveats.
 
 ## Ecosystem
 
-pytest has hundreds of plugins and direct support in most Python IDEs. rustest is younger,
-has no plugin system by design, and has a much smaller surface. Tools that shell out to a
-test command and read node ids work with either, because rustest's ids are byte-identical
-to pytest's. Tools that load pytest as a library and hook its internals have nothing to hook
-in rustest, and such a session goes to pytest.
-
-Not planned, by design: a plugin system and custom collectors. Not implemented: JUnit XML
-and HTML reports written by rustest itself.
-
-## See also
-
-- [pytest compatibility](pytest-compat.md): the full compatibility ledger
-- [pytest plugins](pytest-plugins.md): what to use instead of popular plugins
-- [Performance](performance.md): the per-suite measurements
-- [Quick start](quickstart.md): try rustest on your suite
+Tools that shell out to a test command and read node ids work with either runner, because
+rustest's ids are byte-identical to pytest's. Tools that load pytest as a library and hook its
+internals have nothing to hook in rustest. A plugin system and custom collectors are not planned;
+JUnit XML and HTML reports written by rustest itself are not implemented.

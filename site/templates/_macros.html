@@ -18,7 +18,7 @@
 {%- endmacro %}
 
 {% macro sidebar(groups, current) -%}
-<nav data-sidebar class="fixed inset-y-0 left-0 z-30 hidden w-72 overflow-y-auto border-r border-zinc-200 bg-white px-6 pb-10 pt-20 text-[0.9rem] lg:sticky lg:top-14 lg:block lg:h-[calc(100vh-3.5rem)] lg:w-64 lg:shrink-0 lg:border-none lg:bg-transparent lg:px-0 lg:pt-8 dark:border-zinc-800 dark:bg-zinc-950 lg:dark:bg-transparent">
+<nav data-sidebar class="fixed inset-y-0 left-0 z-30 hidden w-72 overflow-y-auto [scrollbar-width:thin] border-r border-zinc-200 bg-white px-6 pb-10 pt-20 text-[0.9rem] lg:sticky lg:top-14 lg:block lg:h-[calc(100vh-3.5rem)] lg:w-64 lg:shrink-0 lg:border-none lg:bg-transparent lg:px-0 lg:pt-8 dark:border-zinc-800 dark:bg-zinc-950 lg:dark:bg-transparent">
   {% for group in groups %}
   <div class="mb-7">
     <p class="mb-2 font-semibold text-zinc-950 dark:text-white">{{ group.title }}</p>
