@@ -1,15 +1,13 @@
 # Performance
 
-This page is the evidence behind rustest's speed numbers: what was measured, on what, under
-what conditions, and what those numbers do and do not license you to expect.
+Your pytest suite, faster, with no code changes: this page is the evidence for "faster". It
+says what was measured, on what, and what the numbers do and do not license you to expect.
 
-::: {.callout-note title="Speed is not this release's headline"}
-The rewrite behind this version was spent on compatibility, stability and reliability: on
-agreeing with pytest well enough to run your pytest suite unchanged. Performance work is the
-*next* body of work. The figures below are real and measured, but they are a report on
-where things stand, not a pitch. Earlier versions of rustest advertised much larger
-multipliers; those described an engine that has since been deleted, and they have been
-removed from every page rather than quietly carried forward.
+::: {.callout-note title="Speed is reported here, not sold"}
+This release was spent on agreeing with pytest well enough to run your suite unchanged.
+Performance work is the *next* body of work. The figures are real, and they are a report on
+where things stand. Earlier versions advertised much larger multipliers; those described an
+engine that has since been deleted, and they are gone from every page.
 :::
 
 **The short version.** On sixteen real open-source pytest suites, rustest ran between
@@ -17,8 +15,8 @@ removed from every page rather than quietly carried forward.
 because one of those suites is almost entirely its own code and a test runner cannot make
 your code faster. Across the other fifteen it is **2.74x**.
 
-There is no single "rustest is Nx faster" number, and this page will not give you one. What
-determines your speedup is measurable in advance.
+There is no single "rustest is Nx faster" number. What determines your speedup is measurable
+in advance.
 
 ## What a faster runner can actually win
 

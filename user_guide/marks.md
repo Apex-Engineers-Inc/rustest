@@ -2,7 +2,9 @@
 
 Marks label a test without changing its body: skip it, expect it to fail, run it on an event
 loop, or tag it `slow` so `-m "not slow"` leaves it out. The built-in marks behave as they do in
-pytest, and custom marks need no registration.
+pytest, and custom marks need no registration. The pytest spelling (`@pytest.mark.skip`,
+`@pytest.mark.xfail`, ...) runs unchanged; these examples use `rustest.mark`, which is what you
+switch to once you [drop pytest](pytest-compat.md#dropping-pytest).
 
 ```python
 from rustest import mark
@@ -127,9 +129,8 @@ async def test_with_module_loop() -> None:
 You need it to set `loop_scope` or `timeout`, or when the project sets
 `asyncio_mode = "strict"`. On a class, it applies to every coroutine method.
 
-A test's loop scope does not widen to match the async fixtures it requests. See
-[async event loops](async-event-loops.md) for what decides it, and
-[async testing](async-testing.md) for writing async tests.
+No pytest-asyncio is needed. See [async testing](async-testing.md) and
+[async event loops](async-event-loops.md) for loop scopes.
 
 ### @mark.usefixtures
 
@@ -170,8 +171,8 @@ def test_full_workflow() -> None:
     pass
 ```
 
-Because nothing is registered, a typo in a `rustest.mark` name is a mark nobody selects, and
-rustest will not warn you. Pick one spelling convention and stick to it.
+Nothing is registered, so a typo in a `rustest.mark` name is a mark nobody selects and
+rustest will not warn you.
 
 ## Marks with arguments
 
@@ -212,7 +213,7 @@ class TestAPI:
 ## Marks with parametrization
 
 A mark on the function covers every case. `param(..., marks=...)` marks one case, so it can be
-xfailed while its siblings run normally.
+xfailed while its siblings run normally (see [Parametrization](parametrization.md)).
 
 ```python
 from rustest import mark, parametrize

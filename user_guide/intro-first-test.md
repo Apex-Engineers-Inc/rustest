@@ -17,7 +17,7 @@ pip install "rustest==1.0.0rc1"
 :::
 
 The version is named because 1.0.0rc1 is a pre-release, which pip and uv skip unless you
-name one.
+name one. (To try it without installing: `uv run --with "rustest==1.0.0rc1" rustest`.)
 
 ## Step 2: write a test
 

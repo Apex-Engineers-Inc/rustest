@@ -1,9 +1,8 @@
 # Coverage (`--cov`)
 
-`--cov` measures which lines your tests ran, with pytest-cov's options: `--cov`,
-`--cov-report`, `--cov-fail-under` and `--no-cov`. The result is an ordinary coverage.py
-`.coverage` data file, so `coverage report`, `coverage html`, Codecov and diff-cover work on it
-unchanged.
+`--cov` is built in, so **pytest-cov is not needed**. It takes pytest-cov's options (`--cov`,
+`--cov-report`, `--cov-fail-under`, `--no-cov`) and writes an ordinary coverage.py `.coverage`
+data file, so `coverage report`, `coverage html`, Codecov and diff-cover work on it unchanged.
 
 ```bash
 rustest --cov=src tests/
@@ -14,8 +13,9 @@ rustest measures lines only; a session that asks for branch coverage is
 
 ## Install
 
-coverage.py is an optional extra, so a run that never asks for coverage never loads it.
-Without it, `--cov` exits 4 with a message naming the extra.
+The one thing `--cov` needs is coverage.py, as the optional `cov` extra (replacing pytest-cov).
+A run that never asks for coverage never loads it. Without it, `--cov` exits 4 with a message
+naming the extra.
 
 ::: {.panel-tabset}
 #### uv

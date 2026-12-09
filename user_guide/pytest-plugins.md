@@ -1,8 +1,13 @@
 # Pytest plugins and rustest
 
-rustest does not load pytest plugins. The four most-installed ones are built in, so a suite
-that uses only those needs no changes. Any other installed plugin hands the whole session to
-pytest, with one line on stderr saying why, so the result is still the one pytest gives.
+**pytest-xdist, pytest-asyncio, pytest-mock and pytest-cov are not needed.** Parallel workers
+(`-n`), async tests (`@mark.asyncio`), the `mocker` fixture and `--cov` are built in, so a suite
+that uses only those runs with no changes and with those four packages uninstalled.
+
+rustest does not load other pytest plugins. An installed plugin it cannot run hands the whole
+session to pytest, with one line on stderr saying why, so the result is still the one pytest
+gives. Once your suite runs on rustest alone, [dropping pytest](pytest-compat.md#dropping-pytest)
+turns such a hand-off into an exit 4 with a message.
 
 ## What is built in
 
@@ -117,11 +122,11 @@ async def test_no_marker_needed():
 - `asyncio_debug` is not read; loops run with debug mode off.
 - Tests sharing a loop scope run one at a time, as under pytest-asyncio.
 - A session-scoped loop lives once per worker process.
-- rustest adds `@mark.asyncio(timeout=...)`. See [Async testing](async-testing.md).
+- rustest adds `@mark.asyncio(timeout=...)` (`from rustest import mark`). See [Async testing](async-testing.md).
 
 ### pytest-mock
 
-Existing `mocker` tests run unchanged, and patches are undone in reverse order after each test:
+Existing `mocker` tests run unchanged. Patches are undone in reverse order after each test:
 
 ```python
 class Service:

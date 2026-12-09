@@ -74,7 +74,9 @@ VERDICT_MARK = {
     "Handed to pytest": '<span aria-hidden="true" class="mr-1.5 font-mono font-bold text-oxide-600 dark:text-oxide-400">↪</span>',
 }
 TERMSHOW = re.compile(r"\{\{<\s*termshow\s+file=\"([^\"]+)\"[^>]*>\}\}")
-MD_LINK = re.compile(r'href="(?:[^"#]*/)?([\w.-]+)\.md(#[^"]*)?"')
+# A link to another page's .md, made relative to the built site. An absolute URL (a file on
+# GitHub) is left as it is.
+MD_LINK = re.compile(r'href="(?![a-z]+:)(?:[^"#]*/)?([\w.-]+)\.md(#[^"]*)?"')
 
 
 # ─── Markdown ────────────────────────────────────────────────────────────────────

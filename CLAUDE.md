@@ -21,6 +21,14 @@ are stated only with the measured figures below, never as a headline multiplier,
 safety net (a session rustest cannot run goes to pytest, with one line saying why) is
 reassurance, not a selling point of its own.
 
+**The path (the owner's, 2026-12-09).** Try it with no code changes, compare, keep it as a dev
+dependency, then, optionally, go native: once rustest runs the whole suite itself (nothing
+handed to pytest; `--no-pytest-fallback` confirms it), switch the imports to rustest's and drop
+pytest and its plugins. The how-to is `user_guide/pytest-compat.md#dropping-pytest`; the home
+page shows it after the three steps. The docs teach the rustest API (`from rustest import ...`)
+throughout and use the pytest spelling only with a reason (showing that existing code runs
+unchanged, hook names, `[tool.pytest.ini_options]`, plugin names).
+
 **The measured figures**, for anything that needs to state one. Do not invent a headline
 multiplier; these are what the tree can defend, and they are reported rather than sold:
 

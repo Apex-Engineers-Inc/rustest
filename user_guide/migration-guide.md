@@ -1,12 +1,13 @@
 # Upgrade guide
 
-What to change when upgrading from an earlier rustest. Coming from pytest instead? Start at
-[pytest compatibility](pytest-compat.md); you probably need no code changes. Every change is
-in the [Changelog](changelog.md).
+What to change when upgrading from an **earlier rustest release**. Coming from pytest? This is
+not your page: you need no code changes. Run `uv run --with "rustest==1.0.0rc1" rustest` in
+your project and read [pytest compatibility](pytest-compat.md). Every change below is in the
+[Changelog](changelog.md).
 
-This release replaces rustest's engine so that it runs your pytest suite unchanged. The
-previous engine is deleted and no flag runs it. The conftest hooks most suites define run
-natively; a session that needs anything else is handed to pytest whole
+This release replaces rustest's engine so that it runs your pytest suite with no code changes.
+The previous engine is deleted and no flag runs it. A session rustest cannot run is handed to
+pytest whole, with one line saying why
 ([when](pytest-compat.md#when-rustest-hands-a-session-to-pytest), [plugins](pytest-plugins.md)).
 
 ## Upgrading from an earlier rustest

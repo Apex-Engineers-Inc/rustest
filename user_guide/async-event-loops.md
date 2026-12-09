@@ -2,7 +2,7 @@
 
 Which event loop a test and its async fixtures run on decides whether a shared async resource
 (a database connection, an HTTP client) works. The model is pytest-asyncio's, so a suite
-configured for it behaves the same here.
+configured for it behaves the same here. Async tests are built in; pytest-asyncio is not needed.
 
 **If any async fixture is above function scope, set both loop-scope options:**
 

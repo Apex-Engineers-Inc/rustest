@@ -1,7 +1,7 @@
 # Test classes
 
 A test class groups related tests so they can share fixtures, setup and class attributes.
-rustest collects classes the same way pytest does.
+rustest collects classes the same way pytest does, so existing test classes run unchanged.
 
 ```python
 class TestMathOperations:
@@ -143,7 +143,7 @@ class TestStrings:
 ## Marks on test classes
 
 A mark on the class applies to every method; methods can add their own. See
-[Marks & skipping](marks.md).
+[Marks & skipping](marks.md#marks-on-test-classes).
 
 ```python
 from rustest import mark

@@ -96,11 +96,12 @@ passes. The test stays, so that bug cannot come back unnoticed.
 
 ## Why rustest
 
-rustest runs test suites written for pytest, the most widely used Python test runner,
-without changes, and agrees with pytest on which tests pass and fail. The ideas in this
-guide (test functions, `assert`, fixtures, parametrization, marks) are pytest's, so they
-carry over to most Python projects. The examples import from `rustest`; `import pytest`
-works too.
+rustest is a test runner for Python. It runs pytest suites unchanged and agrees with pytest on
+node ids, outcomes and exit codes, only faster. Parallel workers (`-n`), async tests,
+`mocker` and `--cov` are built in. The ideas in this guide (test functions, `assert`,
+fixtures, parametrization, marks) are pytest's, so they carry over to most Python projects,
+and tests written with `from rustest import ...` also run under pytest. Already have a pytest
+suite? See [moving from pytest](pytest-compat.md).
 
 Next: [write your first test](intro-first-test.md), or read
 [testing basics](intro-testing-basics.md) first.

@@ -14,7 +14,7 @@ rustest
 ```
 :::
 
-The uv line runs your suite under rustest in your project's own environment without adding rustest to the project.
+The uv line runs your suite under rustest in your project's own environment without adding rustest to the project. If the results match pytest's, keep it.
 
 ## Install
 
@@ -37,6 +37,9 @@ plain `pip install rustest` installs the previous stable version. To let them pi
 pre-release on their own, use `pip install --pre rustest` or
 `uv pip install --prerelease allow rustest`.
 :::
+
+rustest does not depend on pytest. To stop using pytest and its plugins altogether, see
+[Dropping pytest](pytest-compat.md#dropping-pytest).
 
 ## Supported platforms
 

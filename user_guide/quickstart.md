@@ -1,6 +1,6 @@
 # Quick start
 
-Run rustest on a suite you already have, then write a first test of your own. If you know pytest, every step will look familiar.
+Run rustest on a suite you already have, then write a first test of your own. The rules are pytest's, so every step looks familiar.
 
 ## Try it on an existing project
 
@@ -16,9 +16,9 @@ rustest
 ```
 :::
 
-The uv line runs your suite under rustest in your project's own environment without adding rustest to the project.
+The uv line runs your suite under rustest in your project's own environment without adding rustest to the project. If the results match pytest's, keep it (next).
 
-## Install
+## Keep it
 
 `1.0.0rc1` is a pre-release, which pip and uv skip by default, so name the version:
 
@@ -33,7 +33,7 @@ pip install "rustest==1.0.0rc1"
 ```
 :::
 
-See [installation](installation.md) for supported platforms.
+See [installation](installation.md) for supported platforms. Once rustest runs your whole suite itself, you can also [drop pytest](pytest-compat.md#dropping-pytest).
 
 ## Write and run a test
 

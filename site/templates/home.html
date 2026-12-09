@@ -188,6 +188,27 @@
       </li>
       {% endfor %}
     </ol>
+
+    {# The optional last step: a suite rustest runs whole can drop pytest. The diff is
+       illustrative, so it is markup, not a ```python block. #}
+    {% set native = [
+      ("-", "import pytest"), ("+", "from rustest import fixture, raises"), (" ", ""),
+      ("-", "@pytest.fixture"), ("+", "@fixture"), (" ", "def account():"),
+    ] %}
+    <div class="mt-20 grid items-center gap-10 rounded-2xl border border-dashed border-zinc-300 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] dark:border-zinc-700">
+      <div>
+        <h3 class="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">Then, if you like, drop pytest.</h3>
+        <p class="mt-3 max-w-md text-zinc-600 dark:text-zinc-400">Once rustest runs your whole suite itself, with nothing handed to pytest, switch the imports to rustest's and remove pytest and its plugins from your dev dependencies.</p>
+        <a class="mt-4 inline-block text-sm font-medium text-oxide-700 hover:underline dark:text-oxide-400" href="{{ root }}user-guide/pytest-compat.html#dropping-pytest">Dropping pytest</a>
+      </div>
+      <figure class="overflow-hidden rounded-xl bg-zinc-950 ring-1 ring-zinc-950/5 dark:ring-white/10">
+        <figcaption class="border-b border-white/10 px-5 py-2.5 font-mono text-xs text-zinc-400">tests/test_accounts.py</figcaption>
+        <pre class="overflow-x-auto py-3 font-mono text-[13px] text-zinc-300 sm:text-sm"><code class="leading-7">
+{%- for sign, text in native %}<span class="block px-5 {{ 'bg-oxide-600/15' if sign == '-' else 'bg-patina-400/10' if sign == '+' }}"><span class="select-none {{ 'text-oxide-400' if sign == '-' else 'text-patina-400' if sign == '+' else 'text-zinc-600' }}">{{ sign }} </span><span class="{{ 'text-zinc-500 line-through decoration-oxide-400/70' if sign == '-' }}">{{ text }}</span>{% if not text %}&nbsp;{% endif %}</span>{% endfor -%}
+</code></pre>
+      </figure>
+    </div>
+
     <p class="mt-16 border-t border-zinc-200 pt-6 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
       Using a plugin rustest doesn't run? It hands that run to pytest and tells you why, so the results are always pytest's.
       <a class="font-medium text-oxide-700 hover:underline dark:text-oxide-400" href="{{ root }}user-guide/pytest-compat.html#when-rustest-hands-a-session-to-pytest">When that happens</a>

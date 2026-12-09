@@ -2,7 +2,9 @@
 
 rustest exports `approx()` for numeric comparisons, `raises()` for exceptions and `fail()` for
 explicit failures. `warns()` and `deprecated_call()` come through `import pytest`. For
-everything else, use a plain `assert`.
+everything else, use a plain `assert`. The pytest spellings (`pytest.approx`, `pytest.raises`,
+`pytest.fail`) run unchanged; these examples import from `rustest`, which is what you switch to
+once you [drop pytest](pytest-compat.md#dropping-pytest).
 
 ```python
 from rustest import approx, raises

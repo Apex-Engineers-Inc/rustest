@@ -889,6 +889,9 @@ for a later release. Full method, per-suite table and caveats in
   first-run and after-one-edit times for sixteen real suites with both runners on the same
   worker count, and the plugins rustest makes unnecessary. The guide is roughly a third of
   its former length, and every install command shows uv first.
+- A documented way off pytest: once rustest runs a whole suite itself, switch the imports to
+  rustest's and drop pytest and its plugins (pytest compatibility, "Dropping pytest"). The
+  guide's examples use rustest's API throughout.
 - Every restatement of the old **"8.5x average, up to 19x"** figure is gone. It was a
   measurement of the *v1* engine, which no longer exists, and it had propagated across six
   pages and the README hero.

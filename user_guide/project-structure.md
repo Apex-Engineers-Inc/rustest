@@ -1,7 +1,8 @@
 # Project structure and import paths
 
 Which directories rustest puts on `sys.path`, and what to do when an import fails. rustest reads
-the same configuration pytest does, so a suite that imports under pytest imports here too.
+the same configuration pytest does, so a suite that imports under pytest imports here too, with
+no changes.
 
 ## The short answer
 
@@ -153,7 +154,7 @@ def test_debug_path():
 ### Imports work in pytest but not rustest
 
 Both read the same `pythonpath`, so the usual cause is an installed plugin doing it under pytest
-(a session with one installed goes to pytest). `conftest.py` is imported normally, and its own
+(a session that needs one is handed to pytest). `conftest.py` is imported normally, and its own
 `pytest_configure` runs, so `sys.path` edits there take effect. `--import-mode` is accepted and
 ignored with a note on stderr; rustest implements `prepend` only.
 

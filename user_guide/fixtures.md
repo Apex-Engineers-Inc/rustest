@@ -1,6 +1,6 @@
 # Fixtures
 
-A fixture supplies a test with something it needs: sample data, a temporary directory, an open connection. A test asks for one by naming it as a parameter.
+A fixture supplies a test with something it needs: sample data, a temporary directory, an open connection. A test asks for one by naming it as a parameter. `@pytest.fixture` runs unchanged; the examples use `from rustest import fixture`.
 
 ## Basic fixtures
 
@@ -15,26 +15,13 @@ def test_user_email(sample_user: dict) -> None:
     assert "@" in sample_user["email"]
 ```
 
-Each parameter of a test is matched against the registered fixture names, and the fixture's value is passed in.
-
 ## Renaming fixtures
 
-`name=` registers a fixture under a name other than its function's:
-
-```python
-from rustest import fixture
-
-@fixture(name="user")
-def user_fixture() -> dict:
-    return {"id": 1, "name": "Alice"}
-
-def test_user_id(user: dict) -> None:
-    assert user["id"] == 1
-```
+`@fixture(name="user")` registers a fixture under a name other than its function's; tests request `user`.
 
 ## Fixture scopes
 
-A fixture's scope decides how often it is built and when it is torn down. Any value other than these five raises `ValueError` at decoration.
+A fixture's scope decides how often it is built and when it is torn down. Any other value raises `ValueError` at decoration.
 
 | Scope | Built once per |
 |---|---|
@@ -61,21 +48,20 @@ class TestDatabase:
         assert len(database["data"]) == 1
 ```
 
-Pick the narrowest scope that pays for itself: a shared mutable value carries one test's changes into the next.
+A shared mutable value carries one test's changes into the next, so pick the narrowest scope that pays for itself.
 
 ::: {.callout-warning title="Session scope is per worker, not per run"}
-rustest hands each worker process a subset of the run's files, so a suite spread over
-several workers gets one session-fixture instance per worker. That is pytest-xdist's
-contract; `-n 1` gives pytest's exactly. Do not rely on a session fixture running
-exactly once for side effects outside the process, such as creating a shared database.
+With `-n`, each worker process gets a subset of the files and its own session-fixture
+instance, as under pytest-xdist; `-n 1` gives pytest's exactly. Do not rely on a session
+fixture running once for side effects outside the process, such as creating a shared
+database.
 :::
 
 ### Package scope
 
-`scope="package"` is accepted and behaves like session scope inside a worker: the fixture is
-built once and kept for that worker's lifetime. It is **not** torn down when the package's
-last test finishes, because a worker holds an arbitrary subset of the files and cannot know
-where the package's other tests ran.
+`scope="package"` behaves like session scope inside a worker: built once, kept for the
+worker's lifetime, and **not** torn down when the package's last test finishes (a worker
+cannot know where the package's other tests ran).
 
 ## Fixture dependencies
 
@@ -98,7 +84,7 @@ def test_connection(database_connection: dict) -> None:
 
 ## Yield fixtures (setup and teardown)
 
-Code after `yield` is teardown:
+Code after `yield` is teardown. It runs after each test by default, after the class's last test for `scope="class"`, and after a failure too:
 
 ```python
 import os
@@ -116,8 +102,6 @@ def temp_file():
 def test_file_exists(temp_file: str) -> None:
     assert os.path.exists(temp_file)
 ```
-
-Teardown timing follows the scope: after each test by default, after the class's last test for `scope="class"`.
 
 ## Autouse fixtures
 
@@ -142,7 +126,7 @@ def test_starts_empty():
     assert USERS == set()
 ```
 
-Autouse fixtures take a `scope=`, can depend on other fixtures, and can be methods on a test class, like any other fixture. Use them for work no test should have to remember: resetting global state, clearing a cache, logging the test boundary with [`request.node.name`](#request).
+Autouse fixtures take a `scope=`, can depend on other fixtures, and can be methods on a test class. Use them for work no test should have to remember, such as resetting global state.
 
 ## Fixture methods in test classes
 
@@ -209,24 +193,22 @@ pytest_plugins = ["fixtures.database", "fixtures.users"]
 pytest_plugins = "fixtures.database"
 ```
 
-Every `@fixture` in the named modules becomes available. A module named this way is registered with no nodeid, which is what pytest does with a plugin, so its fixtures are visible to the whole run rather than only below the conftest that named it. A module rustest cannot import is a collection error for the file, as a broken `import` in the conftest itself would be.
+Every `@fixture` in the named modules becomes available to the whole run, as with a pytest plugin, not only below the conftest that named it. A module rustest cannot import is a collection error.
 
 ::: {.callout-note title="What this loads, and what it does not"}
 Of the hooks these modules define, rustest runs the ones its hook runtime models, as it does
 for a conftest: `pytest_addoption`, `pytest_configure`, `pytest_sessionstart`,
 `pytest_collection_modifyitems`, `pytest_generate_tests`, the per-test `pytest_runtest_*`
-hooks and `pytest_fixture_setup`, and the session-end hooks. There is no pluggy, no
-`pytest11` setuptools entry point, and no support for plugins such as pytest-django. A module
-that implements any other hook, `pytest_collect_file` say, hands the session to pytest (with
-`--no-pytest-fallback` it is not run, and a `NOTE:` line on stderr says so).
+hooks, `pytest_fixture_setup` and the session-end hooks. There is no pluggy, no `pytest11`
+entry point, and no support for plugins such as pytest-django. A module that implements any
+other hook hands the session to pytest, with a line saying why (`--no-pytest-fallback`
+skips it instead, with a `NOTE:` on stderr).
 :::
 
 ::: {.callout-warning title="pytest requires this declaration at the rootdir. rustest does not."}
-pytest refuses `pytest_plugins` in a conftest below the rootdir ("Defining 'pytest_plugins'
-in a non-top-level conftest is no longer supported"), but only when it collects from the
-project root: `pytest tests/` works, `pytest` is a collection error. A suite can therefore
-pass locally and fail in CI on the same tree. If it must run under both, put the declaration
-in the **rootdir** `conftest.py`; the fixtures are registered run-wide either way.
+pytest refuses `pytest_plugins` in a conftest below the rootdir, but only when it collects
+from the project root: `pytest tests/` works, bare `pytest` is a collection error. If the
+suite must run under both, put the declaration in the **rootdir** `conftest.py`.
 :::
 
 ## Built-in fixtures
@@ -248,7 +230,7 @@ def test_write_file(tmp_path: Path) -> None:
     assert file.read_text() == "Hello, World!"
 ```
 
-Each directory is named after its test (sanitised and cut to 30 characters). Directories are not removed after each test, so a failing one is still there while you debug; like pytest, rustest keeps the newest three sessions' trees and removes older ones at exit.
+Directories are named after their test and kept after it ends, so a failing one is still there to inspect; like pytest, rustest keeps the newest three sessions' trees.
 
 ### tmp_path_factory
 
@@ -262,18 +244,11 @@ def test_multiple_temp_dirs(tmp_path_factory) -> None:
     assert exact.name == "config"
 ```
 
-The numeric suffix comes from one counter shared by the whole factory and `tmp_path`, so numbers are unique but not consecutive per name. `numbered=False` gives an exact name and raises if the directory already exists.
+`numbered=False` gives an exact name and raises if the directory already exists.
 
 ### tmpdir and tmpdir_factory
 
-`tmpdir` is a `py.path.local` pointing at **the same directory** `tmp_path` returns, and `tmpdir_factory` is `tmp_path_factory` handing back `py.path.local` objects. They exist for older suites; write new tests against `tmp_path`.
-
-```python
-def test_with_legacy_tmpdir(tmpdir) -> None:
-    file = tmpdir.join("test.txt")
-    file.write("Content")
-    assert file.read() == "Content"
-```
+`tmpdir` is a `py.path.local` for **the same directory** `tmp_path` returns, and `tmpdir_factory` is `tmp_path_factory` returning `py.path.local`. They exist for older suites; write new tests against `tmp_path`.
 
 ### monkeypatch
 
@@ -319,7 +294,7 @@ def test_with_context_manager() -> None:
 
 ### capsys
 
-Captures what a test writes to `sys.stdout` and `sys.stderr`. `readouterr()` returns an `(out, err)` pair and resets the buffers, so a test can read one phase's output and then the next:
+Captures `sys.stdout` and `sys.stderr`. `readouterr()` returns `(out, err)` and resets the buffers:
 
 ```python
 import sys
@@ -334,7 +309,7 @@ def test_print_output(capsys) -> None:
 
 ### capfd
 
-Same interface as `capsys`, but redirects file descriptors 1 and 2, so it also catches output that never passes through `sys.stdout`: a subprocess that inherits the descriptor, a C extension, a bare `os.write(1, ...)`.
+Same interface as `capsys`, but redirects file descriptors 1 and 2, so it also catches subprocesses, C extensions and bare `os.write(1, ...)`.
 
 ```python
 import os
@@ -347,13 +322,12 @@ def test_fd_capture(capfd) -> None:
 ```
 
 ::: {.callout-warning title="One capture fixture per test"}
-Requesting both `capsys` and `capfd` in one test is a setup error, `cannot use capfd and
-capsys at the same time`, as in pytest.
+Requesting both `capsys` and `capfd` in one test is a setup error, as in pytest.
 :::
 
 ### caplog
 
-Captures records logged through `logging`. Its handler goes on the **root logger** and, as under pytest, it changes no level: the root logger keeps its default of `WARNING`, so an `INFO` record is never created until you call `caplog.set_level`.
+Captures records logged through `logging`. As under pytest it changes no level: the root logger stays at `WARNING`, so call `caplog.set_level` to capture `INFO`.
 
 ```python
 import logging
@@ -382,12 +356,12 @@ def test_logging_output(caplog) -> None:
 | `get_records(when)` | one phase: `"setup"`, `"call"` or `"teardown"` |
 
 ::: {.callout-warning title="Loggers that do not propagate"}
-A logger with `propagate = False` never reaches a handler on the root logger, so its records are **not** captured, under pytest either. A suite that needs them adds `caplog.handler` to that logger itself.
+A logger with `propagate = False` never reaches the root logger's handler, so its records are **not** captured, under pytest either. Add `caplog.handler` to that logger yourself.
 :::
 
 ### cache
 
-A small JSON store under `.rustest_cache/` that survives between runs. It is the same store `--lf` writes to, in pytest's layout, so `cache.get("cache/lastfailed", {})` reads the last run's failures.
+A small JSON store under `.rustest_cache/` that survives between runs: the store `--lf` writes to, in pytest's layout.
 
 ```python
 def test_expensive_computation(cache) -> None:
@@ -401,16 +375,16 @@ def test_expensive_computation(cache) -> None:
     assert data_dir.exists()
 ```
 
-- `get(key, default)`: `default` is required. A missing key returns it, and so does an unreadable or corrupt entry.
-- `set(key, value)`: values are JSON, one file per key under `.rustest_cache/v/<key>`. Slashes in a key become nested paths, so a `myapp/` prefix keeps one project's entries apart.
-- `mkdir(name)`: returns a `Path` under `.rustest_cache/d/<name>`, creating it if needed. A name containing a path separator raises `ValueError`.
-- There is no dict-style access: `cache[key]`, `cache[key] = value` and `key in cache` raise `TypeError`.
+- `get(key, default)`: `default` is required; a missing or corrupt entry returns it.
+- `set(key, value)`: values are JSON, stored under `.rustest_cache/v/<key>`; slashes in a key nest.
+- `mkdir(name)`: a `Path` under `.rustest_cache/d/<name>`, created if needed. A name with a path separator raises `ValueError`.
+- No dict-style access: `cache[key]` and `key in cache` raise `TypeError`.
 
-The cache persists by design; delete `.rustest_cache/` to clear it.
+Delete `.rustest_cache/` to clear it.
 
 ### mocker
 
-A port of pytest-mock's fixture. It wraps `unittest.mock` and stops every patch it started when the test ends, newest first, so nested patches of one attribute unwind in the right order.
+Built in, so pytest-mock is not needed. It wraps `unittest.mock` and stops every patch it started when the test ends, newest first.
 
 ```python
 import os
@@ -440,15 +414,13 @@ def test_mocking(mocker):
 | Management | `resetall()`, `stopall()`, `stop(mock)` |
 | Mock classes | `Mock`, `MagicMock`, `AsyncMock`, `PropertyMock`, `NonCallableMock`, `NonCallableMagicMock`, `ANY`, `call`, `sentinel`, `DEFAULT`, `mock_open`, `seal` |
 
-`resetall()` does not touch a bare `mocker.Mock()`; call that mock's own `reset_mock()`. `stop()` and `stopall()` are only for undoing a patch early, mid-test.
+`resetall()` does not touch a bare `mocker.Mock()`; call its own `reset_mock()`. `stop()` and `stopall()` undo a patch early, mid-test.
 
 ::: {.callout-tip title="pytest-mock compatibility"}
-A suite written against [pytest-mock](https://pytest-mock.readthedocs.io/) should run
-unchanged. Four pieces of it are missing: `mocker.patch.context_manager`, the
-`mock_use_standalone_module` ini, the wider-scoped `class_mocker`, `module_mocker`,
-`package_mocker` and `session_mocker` fixtures, and pytest-mock's process-wide rewriting
-of `unittest.mock`'s `assert_called_with` family, which changes the failure message but
-not the outcome.
+A suite written against [pytest-mock](https://pytest-mock.readthedocs.io/) runs unchanged.
+Missing: `mocker.patch.context_manager`, the `mock_use_standalone_module` ini, the
+`class_mocker`, `module_mocker`, `package_mocker` and `session_mocker` fixtures, and
+pytest-mock's rewriting of `assert_called_with` failure messages (the outcome is the same).
 :::
 
 ### recwarn
@@ -464,11 +436,11 @@ def test_records_a_warning(recwarn) -> None:
     assert recwarn.list[0].category is DeprecationWarning
 ```
 
-The recorder is open for the whole test and installs the `"default"` filter (once per location), so a warning raised twice from the same line is recorded once.
+It installs the `"default"` filter, so a warning raised twice from the same line is recorded once.
 
 ### pytestconfig
 
-The session-scoped form of `request.config`, with the same limits (see [the warning below](#request)):
+The session-scoped `request.config`, with the same limits (see [the warning below](#request)):
 
 ```python
 def test_rootdir_is_known(pytestconfig) -> None:
@@ -510,14 +482,11 @@ def test_mock(database: dict) -> None:
 | `request.config` | a subset of pytest's `Config`: `rootpath`, `inipath`, `invocation_params.dir`, `cache`, `getini(name)`, `getoption(name, default)` |
 
 ::: {.callout-warning title="getoption knows only a conftest's own options"}
-`getoption` answers for the options a conftest's `pytest_addoption` declares, with the value
-the command line gave, so `rustest --db-url ... tests/` reaches the fixture above once a
-conftest declares `--db-url`. rustest's and pytest's own flags (`verbose` among them) are not
-passed to the worker, so for those, and for any undeclared name, `getoption(name, default)`
-returns `default` and `getoption(name)` raises `ValueError: no option named ...`.
+`getoption` answers for the options a conftest's `pytest_addoption` declares, with the
+command-line value, so `rustest --db-url ... tests/` reaches the fixture above once a
+conftest declares `--db-url`. For rustest's and pytest's own flags and any undeclared name,
+`getoption(name, default)` returns `default` and `getoption(name)` raises `ValueError`.
 
-`getini` answers for a conftest's own `parser.addini` keys and for six values the worker
-carries (the three `python_*` naming patterns and the three `asyncio_*` options), and raises
-for anything else. An ini name pytest knows but rustest does not carry, `markers` or
-`testpaths` for instance, gets its own message saying so.
+`getini` answers for a conftest's `parser.addini` keys and six worker values (the three
+`python_*` patterns and three `asyncio_*` options), and raises for anything else.
 :::

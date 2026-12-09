@@ -172,6 +172,11 @@ fixture of the same name for the tests under it, so integration tests can get a 
 | `rustest -x` | Stops at the first failure |
 | `rustest -k "user or auth"` | Tests matching either word |
 | `rustest tests/unit/ -m "not slow"` | Options combine |
+| `rustest -n 8` | Run on 8 worker processes (parallelism is built in) |
+
+Already have a pytest suite with this layout? It runs as it is: try
+`uv run --with "rustest==1.0.0rc1" rustest` with no changes (see
+[pytest compatibility](pytest-compat.md)).
 
 ## Where to go next
 

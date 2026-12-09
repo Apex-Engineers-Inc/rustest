@@ -1,7 +1,8 @@
 # Parametrization
 
 `@parametrize` runs one test body against many inputs. Each input becomes its own test with
-its own node id, so a failure names the case that failed.
+its own node id, so a failure names the case that failed. `@pytest.mark.parametrize` behaves
+the same and runs unchanged.
 
 ```python
 from rustest import parametrize
@@ -20,11 +21,11 @@ This collects three tests, each listed under `-v` with its generated id in brack
 {{< termshow file="parametrization-basic" autoplay="false" loop="false" >}}
 
 `argnames` can also be a list, `["input", "expected"]`; for two or more names the two forms
-are equivalent.
+are equivalent. Ids match pytest's byte for byte, so `--lf` and CI failure lists keep working.
 
 ## How IDs are generated
 
-Ids are byte-identical to pytest's: one component per argument, joined with `-`.
+One component per argument, joined with `-`.
 
 | Value | Id component |
 |---|---|

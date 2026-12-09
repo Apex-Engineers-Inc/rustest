@@ -1,7 +1,7 @@
 # Async testing
 
-`async def` tests written for pytest-asyncio run under rustest unchanged, with no plugin to
-install. The engine ports pytest-asyncio's model: loop scopes, the `asyncio_mode`,
+Async tests are built in: **pytest-asyncio is not needed**. `async def` tests written for it
+run unchanged, because rustest ports its model: loop scopes, the `asyncio_mode`,
 `asyncio_default_test_loop_scope` and `asyncio_default_fixture_loop_scope` ini options, and
 the `@mark.asyncio` marker. It adds one keyword pytest-asyncio lacks, `timeout`.
 
@@ -17,7 +17,10 @@ async def test_async_function():
 ```
 
 Under rustest's default `asyncio_mode` of `auto`, no marker is needed. `@mark.asyncio` is
-still accepted, and is required in strict mode or to pass `loop_scope` or `timeout`.
+still accepted, and is required in strict mode or to pass `loop_scope` or `timeout`. The pytest
+spelling (`@pytest.mark.asyncio`, `@pytest_asyncio.fixture`) runs unchanged; the examples here
+use rustest's, which is what you switch to once you
+[drop pytest](pytest-compat.md#dropping-pytest).
 
 rustest's own async support is asyncio's. With anyio installed, a test marked `anyio` runs on
 anyio's own test runner for each `anyio_backend` (asyncio and trio), as under anyio's pytest
@@ -224,14 +227,14 @@ Consecutive marked tests in one file overlap, up to N at a time, each on its own
 function-scoped loop in its own thread. Results are reported in collection order. Module,
 class and session fixtures are set up once, before the tests that share them start.
 
-A marked test runs alone when it cannot safely share the process: it is not `async def`, runs
-on a wider loop, uses an async fixture on a wider loop, is `xfail`-marked, is a `@given` or
-`unittest` test, has a `mock.patch` decorator, requests a fixture that patches process-wide
-state (`monkeypatch`, `capsys`, `capfd`, `caplog`, `recwarn`, `mocker`, `pytester`,
-`event_loop_policy`), runs under a per-test conftest hook, or its body calls `pytest.warns`,
-`catch_warnings`, `patch`, `redirect_stdout`, `getfixturevalue`, `get_event_loop` or
-`all_tasks`, or assigns `sys.stdout`. The run ends with one stderr line saying how many tests
-overlapped and why each marked test that ran alone did.
+A marked test runs alone when it cannot safely share the process: it is not `async def`, uses
+a wider loop or async fixture, is `xfail`-marked, is a `@given` or `unittest` test, has a
+`mock.patch` decorator, requests a fixture that patches process-wide state (`monkeypatch`,
+`capsys`, `capfd`, `caplog`, `recwarn`, `mocker`, `pytester`, `event_loop_policy`), runs under a
+per-test conftest hook, or its body calls `warns`, `catch_warnings`, `patch`,
+`redirect_stdout`, `getfixturevalue`, `get_event_loop` or `all_tasks`, or assigns
+`sys.stdout`. The run ends with one stderr line saying how many tests overlapped and why each
+marked test that ran alone did.
 
 rustest checks the test's body, not what it calls, so that list is a guard, not a proof:
 
@@ -254,8 +257,8 @@ rustest checks the test's body, not what it calls, so that list is a guard, not 
 
 ## Differences from pytest-asyncio
 
-Most suites need no changes: `import pytest`, `import pytest_asyncio`, `@pytest.mark.asyncio`
-and `@pytest_asyncio.fixture` resolve through rustest's compatibility layer.
+Most suites need no changes: `import pytest_asyncio`, `@pytest.mark.asyncio` and
+`@pytest_asyncio.fixture` resolve through rustest's compatibility layer.
 
 | Behaviour | pytest-asyncio | rustest |
 |-----------|----------------|---------|

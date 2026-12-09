@@ -1,8 +1,9 @@
 # CLI usage
 
 `rustest` takes the arguments you already pass to pytest (paths, node ids, `-k`, `-m`, `--lf`,
-`-x`), and reads your `addopts`. A session that needs something only pytest can do is handed to
-pytest whole; see
+`-x`) and reads your `addopts`, so your existing command line works unchanged. Parallel workers
+(`-n`), async tests, `mocker` and `--cov` are built in. A session rustest cannot run is handed to
+pytest whole, with one line saying why; see
 [When rustest hands a session to pytest](pytest-compat.md#when-rustest-hands-a-session-to-pytest).
 
 ## Running tests
@@ -212,9 +213,10 @@ while the feature is off exits 4 with `found no collectors for <path>`. See
 rustest --cov=src --cov-report=xml --cov-fail-under=90 tests/
 ```
 
-Needs the `cov` extra. Writes an ordinary `.coverage` file, with pytest-cov's report types. Branch coverage
-(`--cov-branch`, or `branch = True` in the coverage config) is not measured by rustest; the
-session goes to pytest. See [Coverage](coverage.md).
+pytest-cov is not needed; `--cov` needs only coverage.py (the `cov` extra). Writes an ordinary
+`.coverage` file, with pytest-cov's report types. Branch coverage (`--cov-branch`, or
+`branch = True` in the coverage config) is not measured by rustest; the session goes to pytest.
+See [Coverage](coverage.md).
 
 ## Command-line reference
 
@@ -228,7 +230,7 @@ session goes to pytest. See [Coverage](coverage.md).
 | `--deselect NODEID_PREFIX` | Drop tests whose node id starts with this prefix. Repeatable |
 | `--ignore PATH` | Leave this file or directory out of collection. Repeatable |
 | `--ignore-glob PATTERN` | Leave paths matching this glob out of collection. Repeatable |
-| `-n N`, `--workers N` | Number of worker processes. Default 4, capped by CPU count |
+| `-n N`, `--workers N` | Number of worker processes. Default 4, capped by CPU count. `auto` or `logical` means one per CPU |
 | `-s`, `--no-capture` | Do not capture stdout/stderr. The output goes to stderr |
 | `-v`, `--verbose` | List every test with its outcome. `-v` and `-q` cancel out, as under pytest |
 | `-q`, `--quiet` | Show only the overall progress bar (bare letters when piped). Failures are still reported |
@@ -236,7 +238,7 @@ session goes to pytest. See [Coverage](coverage.md).
 | `--color {auto,always,never,yes,no}` | Colour the output. See [Colour and characters](#colour-and-characters) |
 | `--watch` | Run, then rerun on every save. Needs a terminal. See [Watch mode](#watch-mode---watch) |
 | `--strict-markers`, `--strict` | An unregistered mark is an error instead of a `PytestUnknownMarkWarning` |
-| `--no-pytest-fallback` | Run with rustest even when the session needs pytest |
+| `--no-pytest-fallback` | Never hand the session to pytest: run it with rustest, or exit 4 with the reason. See [Going native](#going-native-without-pytest) |
 | `-o OPTION=VALUE`, `--override-ini OPTION=VALUE` | Override an ini option, e.g. `-o addopts=`. rustest applies `addopts` and `cache_dir`; any other key hands the session to pytest (exit 4 under `--no-pytest-fallback`) |
 | `--maxfail N` | Stop after `N` failures or errors. `0` means no limit |
 | `--asyncio-concurrency N` | Overlap up to `N` consecutive `concurrent`-marked async tests. Overrides `[tool.rustest] asyncio_concurrency`; `0` is off |
@@ -279,6 +281,14 @@ The notes print only once the run has stayed with rustest. Any other unknown opt
 `--doctest-modules` or `--timeout=5`) changes what runs, so the session goes to pytest; under
 `--no-pytest-fallback`, or without pytest installed, it exits 4. To run a project whose
 `addopts` carries such a flag, override it with `-o addopts=`. `-p NAME` also goes to pytest.
+
+### Going native without pytest
+
+Once rustest runs your whole suite itself, you can drop pytest and its plugins; see
+[Dropping pytest](pytest-compat.md#dropping-pytest). A session that would have been handed to
+pytest then has nowhere to go and exits 4 with a message naming what needs it. Pass
+`--no-pytest-fallback` to get the same behaviour while pytest is still installed, which is how to
+check that the suite is ready.
 
 ## Exit codes
 

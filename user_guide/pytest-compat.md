@@ -364,15 +364,100 @@ it outside the rootdir conftest with a collection error. The refusal depends on 
 and fail in CI. If both runners must pass, keep the declaration in the rootdir conftest. Not yet
 a corpus case.
 
-## Migration
+## Dropping pytest
 
-1. Run `rustest tests/`. An unsupported fixture is named, and failures appear in pytest's
-   `FAILURES` and short summary sections.
-2. Optionally switch `import pytest` to `from rustest import approx, fixture, mark,
-   parametrize, raises` for typed exports in your IDE.
-3. The suite still runs under real pytest; rustest's shim exists only inside a rustest run.
+This is optional. Everything above works with pytest installed, and `rustest tests/` already
+runs your suite unchanged. Go native when you want pytest out of the dev dependencies.
 
-Speed is covered in [Performance](performance.md).
+**It applies when rustest runs the whole session itself.** Run once with
+`--no-pytest-fallback`: if the run completes, no part of the suite needs pytest. If it exits 4,
+the message names what does (the same reason the one-line handoff notice gives otherwise).
+
+**1. Import from rustest.** Under a rustest run `import pytest` still resolves to rustest's
+shim, but it is not a real pytest module outside one, so move to the real exports:
+
+```python
+from rustest import approx, fixture, mark, parametrize, raises
+
+
+@fixture
+def numbers():
+    return [1, 2, 3]
+
+
+@parametrize("x", [1, 2, 3])
+def test_in(x, numbers):
+    assert x in numbers
+
+
+@mark.skip(reason="example")
+def test_skipped():
+    raise AssertionError
+
+
+def test_approx_and_raises():
+    assert 0.1 + 0.2 == approx(0.3)
+    with raises(ZeroDivisionError):
+        1 / 0
+```
+
+Also exported: `skip`, `fail`, `xfail`, `ExceptionInfo`, `FixtureRequest`, `MonkeyPatch` and the
+other fixture types (see `rustest.__all__`). Not exported: `pytest.param`, `pytest.warns`,
+`pytest.deprecated_call` and `pytest.importorskip`. Take them from `rustest.compat.pytest`, which
+is where `import pytest` gets them under rustest, or write `ParameterSet`:
+
+```python
+from rustest import ParameterSet, parametrize
+from rustest.compat.pytest import importorskip, warns
+
+
+@parametrize("a, b", [ParameterSet((1, 2), id="one-two"), ParameterSet((3, 4))])
+def test_pairs(a, b):
+    assert b == a + 1
+
+
+def test_warns_and_importorskip():
+    import warnings
+
+    importorskip("json")
+    with warns(UserWarning):
+        warnings.warn("careful", UserWarning)
+```
+
+**2. Remove the plugins from your dev dependencies.** rustest has parallel workers, asyncio,
+`mocker` and `--cov` built in. Its only runtime dependency is `rich`; `--cov` needs
+coverage.py, which the `cov` extra installs.
+
+::: {.panel-tabset}
+#### uv
+```bash
+uv remove --dev pytest pytest-xdist pytest-asyncio pytest-mock pytest-cov
+uv add --dev "rustest[cov]==1.0.0rc1"
+```
+#### pip
+```bash
+pip uninstall pytest pytest-xdist pytest-asyncio pytest-mock pytest-cov
+pip install "rustest[cov]==1.0.0rc1"
+```
+:::
+
+```diff
+ [dependency-groups]
+ dev = [
+-    "pytest",
+-    "pytest-xdist",
+-    "pytest-asyncio",
+-    "pytest-mock",
+-    "pytest-cov",
++    "rustest[cov]==1.0.0rc1",
+ ]
+```
+
+Leave `[cov]` off if you never pass `--cov`.
+
+**The trade-off.** With pytest gone, a session that would have been
+[handed to pytest](#when-rustest-hands-a-session-to-pytest) exits 4 with a message naming why,
+and the suite no longer runs under pytest at all.
 
 ## Troubleshooting
 

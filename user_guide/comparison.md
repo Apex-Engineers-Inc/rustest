@@ -1,8 +1,8 @@
 # Comparison with pytest
 
-rustest runs your existing pytest suite unchanged and agrees with pytest on node ids, outcomes
-and exit codes. A session that needs pytest's plugin and hook system is handed to pytest whole
-and runs at pytest's speed. These tables show what runs on rustest's own engine.
+rustest runs your existing pytest suite with no code changes and agrees with pytest on node
+ids, outcomes and exit codes. A session that needs pytest's plugin and hook system is handed to
+pytest whole, with one line saying why. These tables show what runs on rustest's own engine.
 
 ## Feature comparison
 
@@ -117,21 +117,30 @@ arguments and returns pytest's exit code. Here a conftest collects YAML tests wi
 
 ## Choosing between them
 
+Try rustest first: it needs no changes, and the same node ids, outcomes and exit code tell you
+whether it fits.
+
+```bash
+uv run --with "rustest==1.0.0rc1" rustest
+```
+
 rustest fits when your suite uses the everyday pytest surface (fixtures, parametrization,
-marks, `conftest.py`, the common hooks), you want parallelism, coverage, mocking and asyncio
-without four plugins, or you want markdown examples tested ([Markdown testing](markdown-testing.md)).
+marks, `conftest.py`, the common hooks), or you want parallelism, coverage, mocking and asyncio
+without extra plugins.
 
-Stay on pytest when:
+pytest is the better fit when:
 
-- You depend on plugins such as pytest-django or pytest-html. Every session would be handed to
-  pytest, so rustest adds a step and saves nothing.
+- You depend on plugins such as pytest-django or pytest-html. Every session is handed to
+  pytest, so rustest saves nothing there.
 - Your suite relies on hooks rustest does not run, or on custom collectors.
-- Your test bodies dominate the wall clock. A runner cannot make your own code faster.
+- Your test bodies dominate the wall clock. No runner makes your own code faster.
 
 ## Running both side by side
 
-Inside a rustest run, `import pytest` resolves to rustest's implementation; under pytest it is
-pytest. Both read the same configuration files. This runs unchanged under both:
+Keeping both installed is the default path: `uv add --dev "rustest==1.0.0rc1"`. Inside a
+rustest run, `import pytest` resolves to rustest's implementation; under pytest it is pytest.
+Both read the same configuration files, so this file, written in pytest's spelling, runs
+unchanged under both:
 
 ```python
 import pytest
@@ -155,16 +164,19 @@ def test_total():
 
 The differences you can observe (session fixtures per worker, no reordering, fewer pytest
 internals) are listed with their cost in
-[pytest compatibility](pytest-compat.md#known-gaps-with-their-cost). Steps to switch are in
-[migration](pytest-compat.md#migration).
+[pytest compatibility](pytest-compat.md#known-gaps-with-their-cost).
+
+Optionally, go native: once rustest runs the whole suite itself, switch `import pytest` to
+`from rustest import ...` and drop pytest and its plugins. See
+[dropping pytest](pytest-compat.md#dropping-pytest).
 
 ## Performance
 
-Across sixteen real open-source pytest suites, rustest was **1.2x to 5.7x** faster per suite
-(13 matched pytest exactly, 3 differed in explained ways, none diverged). On a generated
-500-file, 5,000-test suite, warm collection is about 37x faster and per-test overhead about 8x
-lower. Your number depends on how much of the wall clock is framework rather than your own test
-bodies; [Performance](performance.md) has the per-suite table and caveats.
+Across sixteen real open-source pytest suites, wall-clock was **1.2x to 5.7x** faster, and
+13 matched pytest exactly, 3 differed in explained ways, none diverged. On a generated 500-file,
+5,000-test suite, warm collection is about 37x faster and per-test overhead about 8x lower.
+How much you gain depends on how much of your wall clock is not your own test bodies;
+[Performance](performance.md) has the per-suite table and every caveat.
 
 ## Ecosystem
 

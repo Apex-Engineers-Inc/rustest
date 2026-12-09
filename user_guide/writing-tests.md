@@ -1,7 +1,10 @@
 # Writing tests
 
 rustest follows pytest's conventions: write a function named `test_*` in a file named
-`test_*.py`, and use a plain `assert`.
+`test_*.py`, and use a plain `assert`. The examples here use the rustest spelling
+(`from rustest import fixture, parametrize`); the pytest spelling (`@pytest.fixture`,
+`@pytest.mark.parametrize`) runs unchanged, so an existing suite needs no edits. Switching
+spellings is optional: see [Dropping pytest](pytest-compat.md#dropping-pytest).
 
 ```python
 def test_string_operations() -> None:

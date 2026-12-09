@@ -140,7 +140,8 @@ def test_print_message(capsys):
 | `capsys` | `readouterr()` returns what the test printed, in `.out` and `.err`. |
 
 There are more, including `tmp_path_factory`, `tmpdir`, `capfd`, `caplog`, `cache`,
-`mocker`, `pytestconfig` and `recwarn`. The [fixtures guide](fixtures.md) covers them.
+`mocker` (built in, no pytest-mock needed), `pytestconfig` and `recwarn`. The
+[fixtures guide](fixtures.md) covers them.
 
 ## A fake in place of a real service
 

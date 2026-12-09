@@ -4,38 +4,47 @@
 
 </div>
 
-**rustest runs your existing pytest suite, unchanged, on a test engine written in Rust.**
+**rustest runs your pytest suite faster, with no code changes.**
 
-Install it and point it at the tests you already have. `import pytest`, your fixtures,
-`conftest.py` files, marks and parametrize ids keep working, and rustest reports the same node
-ids, the same outcomes and the same exit code pytest would. There is no compatibility flag to
-turn on and nothing in your tests to rewrite.
+Point it at the tests you already have. `import pytest`, your fixtures, `conftest.py` files,
+marks and parametrize ids keep working, and rustest reports the same node ids, the same
+outcomes and the same exit code pytest would. Parallel workers, async tests, `mocker` and
+coverage are built in: pytest-xdist, pytest-asyncio, pytest-mock and pytest-cov are not needed.
 
-What you get for switching: asyncio, mocking, coverage and a parallel worker pool with no
-plugins to install, machine-readable output for CI and coding agents, and a runner that is
-faster than pytest on most suites. Speed is not the main point of this release, though. The
-work behind 1.0 went into agreeing with pytest, so that switching is safe.
-
-When a suite needs something only pytest can do, such as an installed plugin, a `-p PLUGIN`
-argument, or a conftest hook rustest does not run, rustest prints one line on stderr naming
-the reason and hands the whole session to pytest. Your results stay correct; that run goes at
-pytest's speed. ([When that happens](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html#when-rustest-hands-a-session-to-pytest).)
+If a session needs something only pytest can do (a plugin or conftest hook rustest does not
+run, `-p PLUGIN`), rustest prints one line on stderr saying why and hands the whole session to
+pytest, so results are always pytest's.
+([When that happens](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html#when-rustest-hands-a-session-to-pytest).)
 
 **[Documentation](https://apex-engineers-inc.github.io/rustest)** · [Quick start](https://apex-engineers-inc.github.io/rustest/user-guide/quickstart.html) · [Coming from pytest](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html)
 
-## Try it on your suite
+## Try it, compare, keep it
 
-<!--pytest.mark.skip-->
-```bash
-pip install "rustest==1.0.0rc1"    # or: uv add "rustest==1.0.0rc1"
-rustest tests/
-```
+1. **Try it** in your project, changing nothing. With uv:
 
-For most suites that is the whole migration. rustest needs Python 3.12, 3.13 or 3.14, and
-ships prebuilt wheels for Linux, macOS and Windows
-([installation](https://apex-engineers-inc.github.io/rustest/user-guide/installation.html)).
-The [documentation home page](https://apex-engineers-inc.github.io/rustest) plays recordings
-of a real passing run and a real failing one, if you want to see the output first.
+   <!--pytest.mark.skip-->
+   ```bash
+   uv run --with "rustest==1.0.0rc1" rustest
+   ```
+
+   With pip:
+
+   <!--pytest.mark.skip-->
+   ```bash
+   pip install "rustest==1.0.0rc1"
+   rustest
+   ```
+
+2. **Compare.** Same node ids, outcomes and exit code as pytest (measured below).
+3. **Keep it.** `uv add --dev "rustest==1.0.0rc1"`, or `pip install "rustest==1.0.0rc1"`.
+4. **Go native (optional).** Once rustest runs the whole suite itself, switch `import pytest`
+   to `from rustest import ...` and drop pytest and its plugins from your dev dependencies;
+   rustest does not depend on pytest. A session that would have been handed to pytest then
+   exits 4 with a message instead.
+   [How](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html#dropping-pytest).
+
+rustest needs Python 3.12, 3.13 or 3.14, and ships prebuilt wheels for Linux, macOS and
+Windows ([installation](https://apex-engineers-inc.github.io/rustest/user-guide/installation.html)).
 
 > **1.0.0rc1 is a release candidate.** pip and uv skip pre-releases by default, so a plain
 > `pip install rustest` still installs the previous stable release. Name the version, as
@@ -109,11 +118,11 @@ the next body of work.
 
 ## Writing tests
 
-Existing pytest tests need no changes. For new tests you can import from `rustest` or keep
-using `pytest`; both spellings run the same way. Put this in `test_example.py`:
+Existing pytest tests need no changes. New tests can import from `rustest`. Put this in
+`test_example.py`:
 
 ```python
-from rustest import fixture, parametrize, mark, raises
+from rustest import fixture, mark, parametrize, raises
 
 @fixture
 def numbers():
@@ -136,7 +145,7 @@ def test_exception():
         1 / 0
 ```
 
-The same tests in pytest's spelling:
+Existing pytest spelling runs unchanged:
 
 ```python
 import pytest
