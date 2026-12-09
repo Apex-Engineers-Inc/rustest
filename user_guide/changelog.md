@@ -217,6 +217,9 @@ compatibility shim installed unconditionally. Every run is now a compat run.
 
 ### Added
 
+- **`param`, `warns`, `deprecated_call`, `importorskip` and `NeedsPytest` are exported
+  from `rustest`**, so a suite that drops pytest imports every helper it used from one place.
+
 - **The 0.17/0.18 regression suites, carried across.** `test_async_teardown_lifecycle.py`
   (18 tests, asserting that a *previous* test's async fixture teardown completed, an angle
   none of the six existing async suites covered), plus `test_asyncio_config.py`,

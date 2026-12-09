@@ -49,8 +49,8 @@ All keyword-only.
 | `strict_markers` | `bool` | `False` | `--strict-markers` |
 
 - `pytest_fallback=True` stops at the collection barrier, before anything runs, when a conftest
-  or plugin defines a hook only pytest can honour, and raises `rustest.core.NeedsPytest` (its
-  `reasons` name each hook; it is not exported from `rustest`). The default `False` runs the
+  or plugin defines a hook only pytest can honour, and raises `rustest.NeedsPytest` (its
+  `reasons` name each hook). The default `False` runs the
   session and prints a `NOTE` on stderr naming the hooks it did not run.
 - `cov=None` means no coverage, and is the only value that registers no `sys.monitoring` tool in
   the workers. `cov=[""]`, what a bare `--cov` produces, measures the rootdir. Coverage needs the

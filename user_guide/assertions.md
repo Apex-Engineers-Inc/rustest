@@ -1,9 +1,9 @@
 # Assertion helpers
 
-rustest exports `approx()` for numeric comparisons, `raises()` for exceptions and `fail()` for
-explicit failures. `warns()` and `deprecated_call()` come through `import pytest`. For
-everything else, use a plain `assert`. The pytest spellings (`pytest.approx`, `pytest.raises`,
-`pytest.fail`) run unchanged; these examples import from `rustest`, which is what you switch to
+rustest exports `approx()` for numeric comparisons, `raises()` for exceptions, `warns()` and
+`deprecated_call()` for warnings, and `fail()` for explicit failures. For everything else, use a
+plain `assert`. The pytest spellings (`pytest.approx`, `pytest.raises`, `pytest.warns`, ...)
+run unchanged; these examples import from `rustest`, which is what you switch to
 once you [drop pytest](pytest-compat.md#dropping-pytest).
 
 ```python
@@ -121,15 +121,15 @@ collection; a failing test body still renders its traceback either way.
 
 ## The warns() context manager
 
-`warns()` asserts that a block emits a warning. It is on the pytest compatibility surface, so
-reach it through `import pytest`.
+`warns()` asserts that a block emits a warning.
 
 ```python
 import warnings
-import pytest
+
+from rustest import warns
 
 def test_warning_message() -> None:
-    with pytest.warns(UserWarning, match="must be positive") as record:
+    with warns(UserWarning, match="must be positive") as record:
         warnings.warn("Value must be positive", UserWarning)
         warnings.warn("Limit must be positive", UserWarning)
 
@@ -137,7 +137,7 @@ def test_warning_message() -> None:
     assert "positive" in str(record[0].message)
 ```
 
-- The category defaults to `Warning`, so a bare `pytest.warns()` asserts that something was
+- The category defaults to `Warning`, so a bare `warns()` asserts that something was
   warned. A tuple of categories works too.
 - A non-`Warning` class is a `TypeError` where you write it.
 - A failure says which went wrong: no warning of that category, or the right category with a
@@ -151,10 +151,11 @@ def test_warning_message() -> None:
 
 ```python
 import warnings
-import pytest
+
+from rustest import deprecated_call
 
 def test_deprecated_function() -> None:
-    with pytest.deprecated_call(match="use new_api"):
+    with deprecated_call(match="use new_api"):
         warnings.warn("use new_api instead", DeprecationWarning)
 ```
 

@@ -401,24 +401,21 @@ def test_approx_and_raises():
         1 / 0
 ```
 
-Also exported: `skip`, `fail`, `xfail`, `ExceptionInfo`, `FixtureRequest`, `MonkeyPatch` and the
-other fixture types (see `rustest.__all__`). Not exported: `pytest.param`, `pytest.warns`,
-`pytest.deprecated_call` and `pytest.importorskip`. Take them from `rustest.compat.pytest`, which
-is where `import pytest` gets them under rustest, or write `ParameterSet`:
+pytest's other helpers keep their names: `param`, `warns`, `deprecated_call`, `importorskip`,
+`skip`, `fail` and `xfail`, plus the fixture types (`FixtureRequest`, `MonkeyPatch`, ...).
 
 ```python
-from rustest import ParameterSet, parametrize
-from rustest.compat.pytest import importorskip, warns
+import warnings
+
+from rustest import importorskip, param, parametrize, warns
 
 
-@parametrize("a, b", [ParameterSet((1, 2), id="one-two"), ParameterSet((3, 4))])
+@parametrize("a, b", [param(1, 2, id="one-two"), param(3, 4)])
 def test_pairs(a, b):
     assert b == a + 1
 
 
 def test_warns_and_importorskip():
-    import warnings
-
     importorskip("json")
     with warns(UserWarning):
         warnings.warn("careful", UserWarning)

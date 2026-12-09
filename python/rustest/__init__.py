@@ -57,6 +57,11 @@ if TYPE_CHECKING:
     from rustest._worker import SubRequest as FixtureRequest
     from .builtin_fixtures import MonkeyPatch as MonkeyPatch
     from .cli import main as main
+    from .compat.pytest import deprecated_call as deprecated_call
+    from .compat.pytest import importorskip as importorskip
+    from .compat.pytest import param as param
+    from .compat.pytest import warns as warns
+    from .core import NeedsPytest as NeedsPytest
     from .core import run as run
     from .decorators import ExceptionInfo as ExceptionInfo
     from .decorators import Failed as Failed
@@ -89,6 +94,11 @@ _LAZY: Final[dict[str, tuple[str, str]]] = {
     "skip_decorator": ("decorators", "skip_decorator"),
     "fail": ("decorators", "fail"),
     "xfail": ("decorators", "xfail"),
+    # pytest's helpers that live with the rest of rustest's pytest surface
+    "param": ("compat.pytest", "param"),
+    "warns": ("compat.pytest", "warns"),
+    "deprecated_call": ("compat.pytest", "deprecated_call"),
+    "importorskip": ("compat.pytest", "importorskip"),
     # Exception types
     "Failed": ("decorators", "Failed"),
     "Skipped": ("decorators", "Skipped"),
@@ -114,6 +124,7 @@ _LAZY: Final[dict[str, tuple[str, str]]] = {
     # Entry points
     "main": ("cli", "main"),
     "run": ("core", "run"),
+    "NeedsPytest": ("core", "NeedsPytest"),
 }
 
 __all__ = [
@@ -139,15 +150,20 @@ __all__ = [
     # Utility classes/functions
     "approx",
     # Decorators/functions
+    "deprecated_call",
     "fail",
     "fixture",
+    "importorskip",
     "mark",
+    "param",
     "parametrize",
     "raises",
     "skip",
     "skip_decorator",
+    "warns",
     "xfail",
     # Entry points
+    "NeedsPytest",
     "main",
     "run",
 ]
