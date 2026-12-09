@@ -93,7 +93,7 @@ def _signature(obj: griffe.Object) -> str | None:
         if p.default is not None:
             text += f" = {p.default}" if p.annotation else f"={p.default}"
         parts.append(text)
-    ret = f" -> {func.returns}" if isinstance(obj, griffe.Function) and func.returns else ""
+    ret = f" -> {func.returns}" if isinstance(obj, griffe.Function) and bool(func.returns) else ""
     one_line = f"{obj.name}({', '.join(parts)}){ret}"
     if len(one_line) <= 80:
         return one_line
@@ -106,11 +106,11 @@ def _entry(obj: griffe.Object, *, name: str | None = None) -> dict[str, Any]:
     doc = obj.docstring
     sections = [_section(s) for s in doc.parse(griffe.Parser.google)] if doc else []
     source = None
-    if obj.relative_filepath and obj.lineno:
+    if obj.relative_filepath and bool(obj.lineno):
         rel = (Path("python") / obj.relative_filepath).as_posix()
         source = f"{REPO}/{rel}#L{obj.lineno}-L{obj.endlineno or obj.lineno}"
     signature = _signature(obj)
-    if signature and name and name != obj.name:
+    if bool(signature) and bool(name) and name != obj.name:
         # An exported alias (`FixtureRequest = SubRequest`): show the name users import.
         signature = name + signature[len(obj.name) :]
     entry: dict[str, Any] = {
@@ -126,10 +126,10 @@ def _entry(obj: griffe.Object, *, name: str | None = None) -> dict[str, Any]:
         entry["members"] = [
             _entry(m)
             for m in obj.members.values()
-            if not m.is_alias
+            if isinstance(m, griffe.Object)
             and not m.name.startswith("_")
             and m.kind.value in ("function", "attribute")
-            and (m.docstring or m.kind.value == "function")
+            and (bool(m.docstring) or m.kind.value == "function")
         ]
     return entry
 
@@ -149,17 +149,21 @@ def collect() -> list[dict[str, Any]]:
         if name in SKIP:
             continue
         member = package.members[name]
-        target = member.final_target if member.is_alias else member
+        target = member.final_target if isinstance(member, griffe.Alias) else member
         # `approx` is both an exported function and the submodule defining it; griffe
         # hands back the module, and the page belongs to the function.
         if isinstance(target, griffe.Module) and name in target.members:
             inner = target.members[name]
-            target = inner.final_target if inner.is_alias else inner
+            target = inner.final_target if isinstance(inner, griffe.Alias) else inner
         entry = _entry(target, name=name)
         # `mark = MarkGenerator()`: an instance documents nothing itself, its class does.
-        if isinstance(target, griffe.Attribute) and not target.docstring:
+        if isinstance(target, griffe.Attribute) and not bool(target.docstring):
             call = re.fullmatch(r"(\w+)\(\)", str(target.value or ""))
-            cls = target.parent.members.get(call.group(1)) if call and target.parent else None
+            cls = (
+                target.parent.members.get(call.group(1))
+                if call and target.parent is not None
+                else None
+            )
             if isinstance(cls, griffe.Class):
                 from_class = _entry(cls)
                 entry["sections"] = from_class["sections"]

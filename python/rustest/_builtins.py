@@ -36,6 +36,7 @@ and every use of ``caplog.records`` becomes an ``Unknown``.
 
 from __future__ import annotations
 
+import builtins
 import contextlib
 import io
 import json
@@ -47,7 +48,7 @@ import warnings
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import GenericAlias
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
+from typing import Any, Final, NamedTuple, Never, Protocol, TYPE_CHECKING, cast, override
 
 from ._warnings import WarningsRecorder
 from .builtin_fixtures import MonkeyPatch
@@ -218,11 +219,13 @@ class EncodedFile(io.TextIOWrapper):
     __slots__ = ()
 
     @property
+    @override
     def name(self) -> str:
         # Ensure that file.name is a string. Workaround for a Python bug.
         return repr(self.buffer)
 
     @property
+    @override
     def mode(self) -> str:
         # TextIOWrapper doesn't expose a mode, but at least some of our tests check it.
         mode = cast(str, getattr(self.buffer, "mode", "rb+"))
@@ -615,7 +618,7 @@ def capsys() -> Generator[CaptureFixture, None, None]:
     """
     capture = CaptureFixture(SysCapture)
     with _capture_fixture_slot("capsys", capture):
-        capture._start()  # pyright: ignore[reportPrivateUsage]
+        capture._start()
         try:
             yield capture
         finally:
@@ -638,7 +641,7 @@ def capfd() -> Generator[CaptureFixture, None, None]:
     """
     capture = CaptureFixture(FdCapture)
     with _capture_fixture_slot("capfd", capture):
-        capture._start()  # pyright: ignore[reportPrivateUsage]
+        capture._start()
         try:
             yield capture
         finally:
@@ -684,6 +687,7 @@ class LogCaptureHandler(_StreamHandler):
         self.records: list[logging.LogRecord] = []
         self.setFormatter(logging.Formatter(DEFAULT_LOG_FORMAT, DEFAULT_LOG_DATE_FORMAT))
 
+    @override
     def emit(self, record: logging.LogRecord) -> None:
         self.records.append(record)
         super().emit(record)
@@ -696,6 +700,7 @@ class LogCaptureHandler(_StreamHandler):
         self.records.clear()
         self.stream = io.StringIO()
 
+    @override
     def handleError(self, record: logging.LogRecord) -> None:
         if logging.raiseExceptions:
             # "pytest wants to make such mistakes visible during testing" — a formatting
@@ -890,7 +895,7 @@ def caplog() -> Generator[LogCaptureFixture, None, None]:
     try:
         yield result
     finally:
-        result._finalize()  # pyright: ignore[reportPrivateUsage]
+        result._finalize()
 
 
 # ---------------------------------------------------------------------------
@@ -1004,7 +1009,7 @@ def testrun_uid() -> str:
 
 
 #: ``-p no:cacheprovider``: no ``cache`` fixture, no ``config.cache`` (set by the worker).
-cache_provider_off = False
+cache_provider_off: bool = False
 
 #: The resolved ``cache_dir`` ini (``ResolvedConfig::cache_dir``), set by the worker from
 #: ``init``; ``None`` means the default.
@@ -1375,12 +1380,12 @@ class MockerFixture:
         def __call__(
             self,
             target: str,
-            new: object = DEFAULT,
-            spec: object | None = None,
+            new: builtins.object = DEFAULT,
+            spec: builtins.object | None = None,
             create: bool = False,
-            spec_set: object | None = None,
-            autospec: object | None = None,
-            new_callable: object | None = None,
+            spec_set: builtins.object | None = None,
+            autospec: builtins.object | None = None,
+            new_callable: builtins.object | None = None,
             **kwargs: Any,
         ) -> Any:
             """``mock.patch`` (l. 434-460)."""
@@ -1400,14 +1405,14 @@ class MockerFixture:
 
         def object(
             self,
-            target: object,
+            target: builtins.object,
             attribute: str,
-            new: object = DEFAULT,
-            spec: object | None = None,
+            new: builtins.object = DEFAULT,
+            spec: builtins.object | None = None,
             create: bool = False,
-            spec_set: object | None = None,
-            autospec: object | None = None,
-            new_callable: object | None = None,
+            spec_set: builtins.object | None = None,
+            autospec: builtins.object | None = None,
+            new_callable: builtins.object | None = None,
             **kwargs: Any,
         ) -> Any:
             """``mock.patch.object`` (l. 282-309)."""
@@ -1428,14 +1433,14 @@ class MockerFixture:
 
         def multiple(
             self,
-            target: object,
-            spec: object | None = None,
+            target: builtins.object,
+            spec: builtins.object | None = None,
             create: bool = False,
-            spec_set: object | None = None,
-            autospec: object | None = None,
-            new_callable: object | None = None,
+            spec_set: builtins.object | None = None,
+            autospec: builtins.object | None = None,
+            new_callable: builtins.object | None = None,
             **kwargs: Any,
-        ) -> dict[str, Any]:
+        ) -> builtins.dict[str, Any]:
             """``mock.patch.multiple`` (l. 341-362)."""
             return self._start_patch(
                 self.mock_module.patch.multiple,
@@ -1477,6 +1482,7 @@ def mocker() -> Generator[MockerFixture, None, None]:
 
 
 class _Notset:
+    @override
     def __repr__(self) -> str:  # pragma: no cover - debug helper
         return "<NOTSET>"
 
@@ -1655,7 +1661,7 @@ class _PluginManager:
         logging_plugin_off[0] = False
         return name
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> Never:
         pytest_only.append(
             f"a test or fixture uses config.pluginmanager.{name}, which is pytest's plugin system"
         )

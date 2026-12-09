@@ -11,7 +11,7 @@ import sys
 # so we only check for actual pytest here
 if "pytest" in sys.argv[0]:
     import pytest
-    pytest.skip("Requires rustest runner (tests rustest-specific loop scope detection)", allow_module_level=True)
+    pytest.skip("Requires rustest runner (tests rustest-specific loop scope detection)", allow_module_level=True)  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
 
 from rustest import fixture, mark
 

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import io
+from typing import override
 
 import pytest
 
@@ -19,6 +20,7 @@ class _Stream(io.StringIO):
         super().__init__()
         self._tty = tty
 
+    @override
     def isatty(self) -> bool:
         return self._tty
 

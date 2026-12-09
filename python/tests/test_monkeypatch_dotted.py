@@ -225,7 +225,7 @@ def test_undo_restores_the_whole_of_sys_path_and_raising_is_positional(
     mp.delenv("RUSTEST_NO_SUCH_VARIABLE", False)
     mp.delitem({}, "missing", False)
     mp.setenv("RUSTEST_PROBE", "1")
-    assert (os.environ, "RUSTEST_PROBE", builtin_fixtures.notset) in mp._setitem  # pyright: ignore[reportPrivateUsage]
+    assert (os.environ, "RUSTEST_PROBE", builtin_fixtures.notset) in mp._setitem
     mp.syspath_prepend(tmp_path)
     sys.path.insert(0, str(tmp_path / "added by the code under test"))
     mp.undo()

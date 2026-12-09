@@ -15,7 +15,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, TYPE_CHECKING, cast, override
 
 from .core import NeedsPytest, terminal_columns, collect_only, run
 
@@ -104,11 +104,10 @@ class _LazyHelpFormatter(argparse.HelpFormatter):
         end on a real 3.12 install: ``--help``, ``--help --color always``, a usage error and
         a full run all behave.
 
-        **A plain ``import`` cannot be made to type-check in both places.** `ci.yml`'s Type
-        Check job runs on 3.12, where the module is missing and the import is an error; a
-        developer machine on 3.14 resolves it fine, which makes a
-        ``# pyright: ignore[reportMissingImports]`` *unnecessary* — and
-        ``reportUnnecessaryTypeIgnoreComment`` is an error too, so the suppression fails
+        **A plain ``import`` cannot be made to type-check in both places.** The type check
+        targets 3.12 (``[tool.ty.environment]``), where the module is missing and the import
+        is an error; on 3.14 it resolves, which makes a ``# ty: ignore[unresolved-import]``
+        *unused* — and an unused suppression is an error too, so the suppression fails
         wherever the bare import would have passed. A dynamic import is honest about what is
         actually happening and is stable in both environments.
 
@@ -310,12 +309,30 @@ class _Parser(argparse.ArgumentParser):
     #: The `-n` a handed-off session gives pytest when nothing asked for one (`_fallback.run`).
     default_workers: int | None = None
 
+    @override
     def error(self, message: str) -> "NoReturn":
         if self.fallback:
             raise _ArgError(message)
         self.print_usage(sys.stderr)
-        hint = f"\n{self.config_source_hint}" if self.config_source_hint else ""
+        hint = (
+            f"\n{self.config_source_hint}"
+            if self.config_source_hint is not None and self.config_source_hint
+            else ""
+        )
         self.exit(4, f"{self.prog}: error: {message}{hint}\n")
+
+
+def _worker_count(value: str) -> int:
+    """``-n``'s value: an integer, or pytest-xdist's ``auto`` / ``logical``, which both mean
+    one worker per CPU here (xdist's ``auto`` counts physical cores when psutil is installed;
+    rustest does not depend on psutil, so both read ``os.cpu_count()``)."""
+    if value in ("auto", "logical"):
+        return os.cpu_count() or 1
+    try:
+        return int(value)
+    except ValueError:
+        msg = f"invalid value {value!r}: expected an integer, 'auto' or 'logical'"
+        raise argparse.ArgumentTypeError(msg) from None
 
 
 def build_parser() -> _Parser:
@@ -367,8 +384,11 @@ def build_parser() -> _Parser:
     _ = parser.add_argument(
         "-n",
         "--workers",
-        type=int,
-        help="Number of worker processes to use (default: 4, capped by CPU count).",
+        type=_worker_count,
+        help=(
+            "Number of worker processes to use (default: 4, capped by CPU count); "
+            "'auto' or 'logical' (pytest-xdist's spellings) mean one per CPU."
+        ),
     )
     _ = parser.add_argument(
         "-s",
@@ -699,7 +719,7 @@ def _hand_files(
         not args.pytest_fallback
         or _last_failed_mode(args) != "none"
         or args.cov is not None
-        or os.environ.get("COVERAGE_PROCESS_START")
+        or bool(os.environ.get("COVERAGE_PROCESS_START"))
     ):
         return None
     from . import _fallback
@@ -733,7 +753,7 @@ def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, 
         collect_only=args.collect_only,
         interactive=sys.stdin.isatty() and sys.stdout.isatty(),
     )
-    if problem:
+    if problem is not None and problem:
         print(f"ERROR: {problem}", file=sys.stderr)
         return 4
     color = _progress.use_color(sys.stdout, args.color)  # switches ANSI on for a Windows console
@@ -799,12 +819,12 @@ def _toml_table(path: Path) -> tuple[dict[str, object], bool]:
     pytest9 = os.environ.get("RUSTEST_PYTEST9") == "1"
     if pytest9 and path.name in ("pytest.toml", ".pytest.toml"):
         return dict(data.get("pytest", {})), True
-    tool = dict(data.get("tool", {}).get("pytest", {}))
+    tool: dict[str, object] = dict(data.get("tool", {}).get("pytest", {}))
     native = {key: value for key, value in tool.items() if key != "ini_options"}
     if pytest9 and native:
         return native, True
     options = tool.get("ini_options", {})
-    return (dict(options) if isinstance(options, dict) else {}), False  # pyright: ignore[reportUnknownArgumentType]
+    return (dict(options) if isinstance(options, dict) else {}), False
 
 
 def _asyncio_concurrency(flag: int | None, rootdir: object) -> int | str:
@@ -852,7 +872,7 @@ def _raw_ini(config_file: object) -> dict[str, object]:
                 for key, value in options.items()
             }
         parser = configparser.RawConfigParser()
-        parser.optionxform = str  # pyright: ignore[reportAttributeAccessIssue]
+        parser.optionxform = str  # ty: ignore[invalid-assignment]  # typeshed types it as a method
         _ = parser.read(path, encoding="utf-8")
         section = "tool:pytest" if path.name == "setup.cfg" else "pytest"
         return dict(parser[section]) if parser.has_section(section) else {}
@@ -1170,7 +1190,7 @@ def _conftest_args(
     known = parser._option_string_actions
     # pytest's own options and the allowed plugins' cannot be a conftest's (argparse refuses
     # the declaration), so rustest's parser rejects them here and pytest gets them at once.
-    from ._hookshim import _PLUGIN_FLAGS, _PYTEST_CORE_FLAGS  # pyright: ignore[reportPrivateUsage]
+    from ._hookshim import _PLUGIN_FLAGS, _PYTEST_CORE_FLAGS
 
     owned = _PYTEST_CORE_FLAGS.union(*_PLUGIN_FLAGS.values())
     kept: list[str] = []
@@ -1226,7 +1246,7 @@ def _default_workers(argv: Sequence[str], blocked: Sequence[str]) -> int | None:
         for token in argv
     ):
         return None
-    from .core import _pool_size  # pyright: ignore[reportPrivateUsage]
+    from .core import _pool_size
 
     return _pool_size(None)
 
@@ -1329,7 +1349,9 @@ def _toml_reasons(config_file: object) -> list[str]:
         if value is None:
             continue
         wrong = not isinstance(value, expected) or (
-            expected is list and not all(isinstance(item, str) for item in value)  # pyright: ignore[reportUnknownVariableType, reportGeneralTypeIssues]
+            expected is list
+            and isinstance(value, list)
+            and not all(isinstance(item, str) for item in value)
         )
         if wrong:
             reasons.append(

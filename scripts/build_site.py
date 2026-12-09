@@ -32,7 +32,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from typing import Any
+from typing import Any, override
 
 import jinja2
 from markdown_it import MarkdownIt
@@ -40,7 +40,7 @@ from markdown_it.token import Token
 from mdit_py_plugins.anchors import anchors_plugin
 from mdit_py_plugins.container import container_plugin
 from pygments import highlight
-from pygments.formatters import HtmlFormatter
+from pygments.formatters.html import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
@@ -142,7 +142,7 @@ def render_markdown(source: str, root: str) -> tuple[str, str, list[dict[str, An
         plain = re.sub(r"`([^`]*)`", r"\1", text)
         if tok.tag == "h1" and not title:
             title = plain
-        elif tok.tag in ("h2", "h3") and tok.attrs.get("id"):
+        elif tok.tag in ("h2", "h3") and bool(tok.attrs.get("id")):
             toc.append({"id": tok.attrs["id"], "text": plain, "level": int(tok.tag[1])})
     body = MD.renderer.render(tokens, MD.options, {})
     body = MD_LINK.sub(lambda m: f'href="{page_href(m.group(1), root)}{m.group(2) or ""}"', body)
@@ -573,6 +573,7 @@ def serve(port: int = 3000) -> None:
     build()
 
     class Quiet(SimpleHTTPRequestHandler):
+        @override
         def log_message(self, format: str, *args: Any) -> None:
             pass
 

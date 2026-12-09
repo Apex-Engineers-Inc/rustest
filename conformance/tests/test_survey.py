@@ -8,7 +8,7 @@ from conformance.harness import survey
 def test_diff_counts_missing_extra_and_changed_ids() -> None:
     left = {"a": "passed", "b": "failed", "c": "passed"}
     right = {"a": "passed", "b": "passed", "d": "passed"}
-    assert survey._diff(left, right) == ["b", "c", "d"]  # pyright: ignore[reportPrivateUsage]
+    assert survey._diff(left, right) == ["b", "c", "d"]
 
 
 def test_render_reports_agreement_and_ratios() -> None:

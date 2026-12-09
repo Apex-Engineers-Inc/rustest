@@ -11,6 +11,7 @@ This module tests the pytest compatibility features including:
 from __future__ import annotations
 
 import sys
+from typing import Any, override
 import warnings
 from pathlib import Path
 
@@ -124,9 +125,9 @@ class TestWarns:
     def test_a_non_warning_category_is_a_type_error(self):
         """pytest's own validation and message (`recwarn.py` l. 267-277)."""
         with pytest.raises(TypeError, match="exceptions must be derived from Warning"):
-            warns(ValueError)  # pyright: ignore[reportArgumentType]
+            warns(ValueError)  # ty: ignore[invalid-argument-type]
         with pytest.raises(TypeError, match="exceptions must be derived from Warning"):
-            warns((UserWarning, ValueError))  # pyright: ignore[reportArgumentType]
+            warns((UserWarning, ValueError))  # ty: ignore[invalid-argument-type]
 
     def test_the_callable_form_runs_the_function_and_returns_its_value(self):
         """pytest's second signature: ``warns(cat, func, *args, **kwargs)`` (l. 245-252)."""
@@ -358,7 +359,7 @@ class TestPytestParam:
 
         # Check that the test was decorated with parametrize data
         assert hasattr(dummy_test, "__rustest_parametrization__")
-        cases = dummy_test.__rustest_parametrization__
+        cases: Any = dummy_test.__rustest_parametrization__
         assert len(cases) == 2
         assert cases[0]["id"] == "small"
         assert cases[1]["id"] == "large"
@@ -409,7 +410,7 @@ class TestListParametrize:
         def dummy_test(a, b, c):
             pass
 
-        cases = dummy_test.__rustest_parametrization__
+        cases = dummy_test.__rustest_parametrization__  # ty: ignore[missing-attribute]
         assert len(cases) == 3
         assert cases[0]["values"] == {"a": 1, "b": 2, "c": 3}
         assert cases[1]["values"] == {"a": 4, "b": 5, "c": 6}
@@ -443,7 +444,7 @@ class TestListParametrize:
         def dummy_test(x, y):
             pass
 
-        cases = dummy_test.__rustest_parametrization__
+        cases = dummy_test.__rustest_parametrization__  # ty: ignore[missing-attribute]
         assert cases[0]["values"] == {"x": [1, 2], "y": [3, 4]}
 
 
@@ -520,14 +521,17 @@ class TestImportorskip:
             A ``ModuleNotFoundError`` would NOT warn -- that one really is absent.
             """
 
+            @override
             def find_spec(self, fullname, path=None, target=None):
                 if fullname != modname:
                     return None
                 return importlib.machinery.ModuleSpec(fullname, self)
 
+            @override
             def create_module(self, spec):
                 return types.ModuleType(spec.name)
 
+            @override
             def exec_module(self, module):
                 raise ImportError("a real import error, not a missing module")
 
@@ -620,7 +624,7 @@ class TestPytestCompatIntegration:
         def dummy_test(items):
             pass
 
-        cases = dummy_test.__rustest_parametrization__
+        cases = dummy_test.__rustest_parametrization__  # ty: ignore[missing-attribute]
         assert cases[0]["values"] == {"items": [1, 2, 3]}
         assert cases[1]["values"] == {"items": [4, 5]}
 

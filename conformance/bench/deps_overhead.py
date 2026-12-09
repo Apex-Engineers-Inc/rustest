@@ -13,7 +13,6 @@ numbers are the point, and they depend on the machine (a Windows box with a viru
    one recorded test (the import, and the one-off ``end()`` that builds the static import closure).
 """
 
-# pyright: reportImplicitStringConcatenation=false
 from __future__ import annotations
 
 import importlib

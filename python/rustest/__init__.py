@@ -18,7 +18,7 @@ The lazy binding is behaviour-preserving for users:
 * ``dir(rustest)`` still lists everything, via :func:`__dir__`;
 * a genuinely missing name still raises ``AttributeError`` with the standard wording.
 
-Type checkers see the eager form through ``TYPE_CHECKING``, so ``basedpyright`` resolves
+Type checkers see the eager form through ``TYPE_CHECKING``, so ``ty`` resolves
 every export exactly as it did — which is also what keeps ``__all__`` honest, since a name
 listed here but absent from :data:`_LAZY` is a type error rather than a runtime surprise.
 ``test_public_api_is_importable_and_lazy`` asserts both halves: every ``__all__`` entry
@@ -45,9 +45,8 @@ from typing import TYPE_CHECKING, Any, Final
 from .approx import approx as approx
 
 if TYPE_CHECKING:
-    # The private modules are imported absolutely: a relative `from ._builtins import ...`
-    # makes basedpyright treat `_builtins` as this package's private name, and then report
-    # `_worker`'s own `from . import _builtins` as private usage.
+    # The private modules are imported absolutely, so `_builtins` and `_worker` are not
+    # bound as names of this package as a side effect of the import.
     from rustest._builtins import Cache as Cache
     from rustest._builtins import CaptureFixture as CaptureFixture
     from rustest._builtins import CaptureResult as CaptureResult

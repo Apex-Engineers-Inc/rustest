@@ -112,7 +112,7 @@ def test_a_string_indirect_is_iterated_as_a_sequence() -> None:
 def test_a_non_sequence_indirect_is_refused() -> None:
     with pytest.raises(ValueError) as excinfo:
 
-        @parametrize("x", [1], indirect=3)  # type: ignore[arg-type]
+        @parametrize("x", [1], indirect=3)  # ty: ignore[invalid-argument-type]
         def test_x(x: int) -> None:
             pass
 
@@ -184,7 +184,7 @@ def test_class_level_indirect_reaches_the_methods() -> None:
             pass
 
     assert _indirect_names(TestBox) == frozenset({"chosen"})
-    assert _indirect_names(TestBox.test_one) == frozenset()
+    assert _indirect_names(TestBox.test_one) == frozenset()  # ty: ignore[missing-attribute]
 
 
 # --------------------------------------------------- `_validate_if_using_arg_names` (I3)

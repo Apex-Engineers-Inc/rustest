@@ -23,7 +23,7 @@ disagrees is either a worker bug or a documented divergence — never a guess th
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -32,7 +32,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
-from typing import cast
+from typing import cast, override
 import unittest
 
 import pytest
@@ -76,7 +76,7 @@ def _stub_outcome(name: str, reason: str) -> BaseException:
         warnings.simplefilter("ignore", DeprecationWarning)
         from rustest._pytest_stub import outcomes
 
-    return getattr(outcomes, name)(reason)
+    return cast("BaseException", getattr(outcomes, name)(reason))
 
 
 def _stub_skipped(reason: str) -> BaseException:
@@ -97,7 +97,7 @@ CORPUS = REPO_ROOT / "conformance" / "corpus"
 
 
 @contextmanager
-def isolated_worker_state() -> Iterator[None]:
+def isolated_worker_state() -> Generator[None]:
     """The worker's import and execution state, installed then fully undone.
 
     Same contract as ``test_worker_fixtures.isolated_import_state`` (the compat shim must
@@ -114,18 +114,18 @@ def isolated_worker_state() -> Iterator[None]:
     """
     saved_path = list(sys.path)
     saved_modules = dict(sys.modules)
-    saved_conftests = dict(worker._conftest_modules)  # pyright: ignore[reportPrivateUsage]
-    saved_plans = dict(worker._execution_plans)  # pyright: ignore[reportPrivateUsage]
-    saved_runner = worker._runner  # pyright: ignore[reportPrivateUsage]
-    worker._runner = None  # pyright: ignore[reportPrivateUsage]
+    saved_conftests = dict(worker._conftest_modules)
+    saved_plans = dict(worker._execution_plans)
+    saved_runner = worker._runner
+    worker._runner = None
     worker.reset_capture()
     try:
         worker.install_pytest_shim()
         yield
     finally:
-        worker._runner = saved_runner  # pyright: ignore[reportPrivateUsage]
-        worker._execution_plans.clear()  # pyright: ignore[reportPrivateUsage]
-        worker._execution_plans.update(saved_plans)  # pyright: ignore[reportPrivateUsage]
+        worker._runner = saved_runner
+        worker._execution_plans.clear()
+        worker._execution_plans.update(saved_plans)
         sys.path[:] = saved_path
         for name in set(sys.modules) - set(saved_modules):
             del sys.modules[name]
@@ -135,7 +135,7 @@ def isolated_worker_state() -> Iterator[None]:
         # whose whole purpose is to share session values -- across two unrelated trees
         # that sharing is exactly what must not survive.
         worker.reset_registry_caches()
-        worker._conftest_modules.update(saved_conftests)  # pyright: ignore[reportPrivateUsage]
+        worker._conftest_modules.update(saved_conftests)
         worker.reset_capture()
 
 
@@ -149,7 +149,7 @@ def write(path: Path, source: str) -> Path:
 def register(plans: list[ExecutionPlan]) -> None:
     """Put *plans* in the worker's index, which is what :func:`execute_test` resolves against."""
     for plan in plans:
-        worker._execution_plans[plan.id] = plan  # pyright: ignore[reportPrivateUsage]
+        worker._execution_plans[plan.id] = plan
 
 
 def run_module(path: Path, rootdir: Path) -> list[ResultResponse]:
@@ -1097,9 +1097,10 @@ def test_the_recorder_keeps_unittest_callbacks_in_order(tmp_path: Path) -> None:
     would also be produced by a rule that simply preferred ``failures`` over ``errors`` — and
     that rule gives the wrong answer the moment ``setUp`` errors and ``tearDown`` asserts.
     """
-    recorder = worker._UnittestOutcomeRecorder()  # pyright: ignore[reportPrivateUsage]
+    recorder = worker._UnittestOutcomeRecorder()
 
     class Case(unittest.TestCase):
+        @override
         def tearDown(self) -> None:
             raise RuntimeError("tearDown boom")
 
@@ -1129,7 +1130,7 @@ def test_no_exception_is_a_pass() -> None:
 @pytest.mark.parametrize(
     "exc",
     [
-        worker._Skipped("reason"),  # pyright: ignore[reportPrivateUsage]
+        worker._Skipped("reason"),
         _stub_skipped("reason"),
         unittest.SkipTest("reason"),
     ],
@@ -1161,7 +1162,7 @@ def test_the_xfail_exception_is_classified_by_type_not_by_the_mark() -> None:
     """
     report = report_for_phase(
         "call",
-        worker._XFailed("from the body"),  # pyright: ignore[reportPrivateUsage]
+        worker._XFailed("from the body"),
         None,
     )
     assert (report.outcome, report.wasxfail, report.status) == (
@@ -1179,7 +1180,7 @@ def test_an_empty_xfail_reason_is_still_an_xfail() -> None:
     """
     report = report_for_phase(
         "call",
-        worker._XFailed(""),  # pyright: ignore[reportPrivateUsage]
+        worker._XFailed(""),
         None,
     )
     assert report.wasxfail == ""
@@ -1191,7 +1192,7 @@ def test_an_empty_xfail_reason_is_still_an_xfail() -> None:
     [
         AssertionError("assert 1 == 2"),
         ValueError("boom"),
-        worker._Failed("explicit"),  # pyright: ignore[reportPrivateUsage]
+        worker._Failed("explicit"),
         _stub_failed("explicit"),
     ],
 )
@@ -1229,7 +1230,7 @@ def test_a_skip_is_skipped_in_every_phase(phase: str) -> None:
     assert (
         report_for_phase(
             phase,
-            worker._Skipped("nope"),  # pyright: ignore[reportPrivateUsage]
+            worker._Skipped("nope"),
             None,
         ).status
         == "skipped"
@@ -1284,7 +1285,7 @@ def test_a_skip_is_never_promoted_by_an_xfail_mark() -> None:
     xfailed = Xfail(reason="xfail loses", run=True, strict=False, raises=None)
     report = report_for_phase(
         "call",
-        worker._Skipped("skip wins"),  # pyright: ignore[reportPrivateUsage]
+        worker._Skipped("skip wins"),
         xfailed,
     )
     assert (report.status, report.message) == ("skipped", "skip wins")
@@ -1305,8 +1306,8 @@ def test_every_status_the_switch_can_produce_is_on_the_wire_contract() -> None:
         for exc in (
             None,
             AssertionError("x"),
-            worker._Skipped("x"),  # pyright: ignore[reportPrivateUsage]
-            worker._XFailed("x"),  # pyright: ignore[reportPrivateUsage]
+            worker._Skipped("x"),
+            worker._XFailed("x"),
         )
         for mark in (None, xfailed, strict)
     }
@@ -1421,14 +1422,14 @@ def test_a_string_condition_with_no_reason_reports_the_condition() -> None:
 
 def test_a_boolean_condition_without_a_reason_is_an_error() -> None:
     """l. 150-156 — pytest ``fail()``s rather than skipping a test whose author never said why."""
-    with pytest.raises(worker._Failed) as excinfo:  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(worker._Failed) as excinfo:
         _ = evaluate_skip_marks([MarkSpec("skipif", args=(True,))], {})
     assert "you need to specify reason=STRING" in str(excinfo.value)
 
 
 def test_a_broken_string_condition_is_an_error_naming_the_mark() -> None:
     """l. 127-133 — the condition's own exception is reported, not propagated."""
-    with pytest.raises(worker._Failed) as excinfo:  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(worker._Failed) as excinfo:
         _ = evaluate_skip_marks(
             [MarkSpec("skipif", args=("undefined_name",), kwargs={"reason": "r"})], {}
         )
@@ -1439,7 +1440,7 @@ def test_a_broken_string_condition_is_an_error_naming_the_mark() -> None:
 
 def test_a_syntactically_invalid_string_condition_is_an_error() -> None:
     """l. 119-126 — its own branch, with pytest's caret line."""
-    with pytest.raises(worker._Failed) as excinfo:  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(worker._Failed) as excinfo:
         _ = evaluate_skip_marks([MarkSpec("skipif", args=("1 ==",), kwargs={"reason": "r"})], {})
     assert "SyntaxError: invalid syntax" in str(excinfo.value)
 
@@ -1473,7 +1474,7 @@ def test_raises_accepts_a_class_or_a_tuple_and_refuses_anything_else() -> None:
     pair = evaluate_xfail_marks([MarkSpec("xfail", kwargs={"raises": (ValueError, TypeError)})], {})
     assert pair is not None and pair.raises == (ValueError, TypeError)
 
-    with pytest.raises(worker._Failed) as excinfo:  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(worker._Failed) as excinfo:
         _ = evaluate_xfail_marks([MarkSpec("xfail", kwargs={"raises": "<class 'ValueError'>"})], {})
     assert "must be an exception class" in str(excinfo.value)
 
@@ -2553,15 +2554,15 @@ def test_a_stale_finalizer_does_not_evict_the_live_cache_entry() -> None:
         baseid="",
         argnames=(),
     )
-    stale = worker._Finalizer(fixturedef)  # pyright: ignore[reportPrivateUsage]
-    live = worker._Finalizer(fixturedef)  # pyright: ignore[reportPrivateUsage]
-    runner._cache[fixturedef] = worker._Cached("live value", None, live)  # pyright: ignore[reportPrivateUsage]
+    stale = worker._Finalizer(fixturedef)
+    live = worker._Finalizer(fixturedef)
+    runner._cache[fixturedef] = worker._Cached("live value", None, live)
 
-    runner._finish(stale)  # pyright: ignore[reportPrivateUsage]
-    assert runner._cache[fixturedef].value == "live value"  # pyright: ignore[reportPrivateUsage]
+    runner._finish(stale)
+    assert runner._cache[fixturedef].value == "live value"
 
-    runner._finish(live)  # pyright: ignore[reportPrivateUsage]
-    assert fixturedef not in runner._cache  # pyright: ignore[reportPrivateUsage]
+    runner._finish(live)
+    assert fixturedef not in runner._cache
 
 
 # ---------------------------------------------------------------------------

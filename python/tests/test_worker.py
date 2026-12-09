@@ -18,7 +18,7 @@ in `src/engine/protocol.rs` / `src/engine/manifest.rs`.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 import json
 import os
@@ -31,6 +31,7 @@ from typing import Any
 import pytest
 
 from rustest._worker import (
+    CollectedTestDict,
     DEFAULT_NAMING,
     PROTOCOL_VERSION,
     CollectionRefusal,
@@ -53,7 +54,7 @@ from rustest._worker import (
 
 
 @contextmanager
-def isolated_import_state() -> Iterator[None]:
+def isolated_import_state() -> Generator[None]:
     """Undo every `sys.path` / `sys.modules` mutation an import makes.
 
     The worker mutates both by design (that IS the module-identity fix), so a test
@@ -82,7 +83,7 @@ def collect_source(
     name: str,
     source: str,
     naming: Naming = DEFAULT_NAMING,
-) -> list[dict[str, Any]]:
+) -> list[CollectedTestDict]:
     """Write *source* to *name* under *tmp_path*, import it, enumerate it."""
     path = write(tmp_path / name, source)
     with isolated_import_state():
@@ -90,7 +91,7 @@ def collect_source(
         return enumerate_module(module, path, tmp_path, naming)
 
 
-def ids_of(entries: list[dict[str, Any]]) -> list[str]:
+def ids_of(entries: Sequence[Mapping[str, object]]) -> list[str]:
     return [str(entry["id"]) for entry in entries]
 
 
@@ -1844,13 +1845,13 @@ def test_collect_file_before_init_raises_not_initialized(tmp_path: Path) -> None
     also documents that `collect_file` never silently invents a rootdir)."""
     import rustest._worker as worker
 
-    saved = worker._state  # pyright: ignore[reportPrivateUsage]
-    worker._state = None  # pyright: ignore[reportPrivateUsage]
+    saved = worker._state
+    worker._state = None
     try:
         with pytest.raises(NotInitializedError):
             _ = collect_file((tmp_path / "t.py").as_posix())
     finally:
-        worker._state = saved  # pyright: ignore[reportPrivateUsage]
+        worker._state = saved
 
 
 def test_collect_file_without_a_path_is_protocol_fatal(tmp_path: Path) -> None:

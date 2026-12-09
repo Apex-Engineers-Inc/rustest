@@ -57,7 +57,7 @@ def test_every_exported_name_resolves_by_from_import(name: str) -> None:
 
 def test_a_missing_name_still_raises_attribute_error() -> None:
     with pytest.raises(AttributeError, match="no attribute 'not_a_real_export'"):
-        _ = rustest.not_a_real_export  # pyright: ignore[reportAttributeAccessIssue]
+        _ = rustest.not_a_real_export
 
 
 def test_dir_lists_the_whole_api_before_anything_is_touched() -> None:

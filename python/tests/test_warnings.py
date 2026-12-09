@@ -11,13 +11,17 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from rustest._worker import parse_warning_filter
-from rustest.core import _warning_groups  # pyright: ignore[reportPrivateUsage]
+from rustest.core import _warning_groups
 
 from .helpers import make_tree as _tree, run as _run
+
+if TYPE_CHECKING:
+    from rustest.core import _RunReport
 
 
 def test_the_filter_parser_is_pytests() -> None:
@@ -43,7 +47,7 @@ def test_warnings_are_grouped_by_message_and_collapsed_from_ten() -> None:
         "warnings": [{"location": "c.py:1", "message": "c\n"}],
         "tests": [{"warnings": few}, {}, {"warnings": many}],
     }
-    groups = _warning_groups(report)  # pyright: ignore[reportArgumentType]
+    groups = _warning_groups(cast("_RunReport", report))
     assert groups == [
         ("c.py:1", "c\n"),
         ("t.py::test_0\nt.py::test_1\nt.py::test_2", "m\n"),

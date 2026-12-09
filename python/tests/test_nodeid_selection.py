@@ -202,7 +202,7 @@ def _rustest(tree: Path, args: list[str]) -> tuple[subprocess.CompletedProcess[s
     proc = run(argv, tree, _env())
     if not report.exists():
         return proc, []
-    payload: dict[str, list[dict[str, str]]] = json.loads(report.read_text(encoding="utf-8"))
+    payload = json.loads(report.read_text(encoding="utf-8"))
     return proc, [test["id"] for test in payload["tests"]]
 
 

@@ -26,7 +26,7 @@ import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Final, TextIO, cast
+from typing import Final, TextIO, cast, override
 
 from rich.cells import cell_len
 from rich.console import Console, RenderableType
@@ -123,6 +123,7 @@ class _Bar(ProgressColumn):
         self._ascii: bool = ascii
         self._bar: BarColumn = BarColumn()
 
+    @override
     def render(self, task: Task) -> RenderableType:
         # The rest of the row: the (capped) file name plus about 30 cells of spinner,
         # percent, count, elapsed time and padding.
@@ -131,7 +132,7 @@ class _Bar(ProgressColumn):
         if not self._ascii:
             self._bar.bar_width = cells
             return self._bar.render(task)
-        filled = int(cells * task.percentage / 100) if task.total else 0
+        filled = int(cells * task.percentage / 100) if bool(task.total) else 0
         return Text("#" * filled + "-" * (cells - filled), style="bar.complete")
 
 
@@ -334,7 +335,7 @@ class RichProgress:
                 line = Text.assemble("    ", (mark, mark_style), " ", name)
                 if status not in ("passed", "failed"):
                     line.append(f" {status}", style=mark_style)
-                if reason:
+                if bool(reason):
                     line.append(f" ({reason.splitlines()[0]})", style="dim")
                 line.truncate(self.out.width, overflow="ellipsis")
                 lines.append(line)
@@ -567,7 +568,7 @@ def _source_line(path: str, line: int) -> tuple[str, int]:
     doc = _DOC_FRAME.match(path)
     if doc is None:
         return path, line
-    return doc.group(1), int(doc.group(2)) + line
+    return str(doc.group(1)), int(doc.group(2)) + line
 
 
 def _same_file(a: str, b: str) -> bool:

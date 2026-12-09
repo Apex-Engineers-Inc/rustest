@@ -23,8 +23,8 @@ import time
 if "pytest" in sys.argv[0]:
     import pytest
 
-    pytest.skip(
-        "This test file requires rustest runner (parallel async tests)", allow_module_level=True
+    pytest.skip(  # ty: ignore[invalid-argument-type]
+        "This test file requires rustest runner (parallel async tests)", allow_module_level=True  # ty: ignore[too-many-positional-arguments]
     )
 
 from rustest import fixture, mark, parametrize, raises
@@ -559,7 +559,7 @@ def reset_exception_tracking():
     return _exception_tracking
 
 
-async def _exception_isolation_body(tracking: dict, key: str) -> None:
+async def _exception_isolation_body(tracking: dict, key: str) -> None:  # ty: ignore[missing-type-argument]
     """Shared helper: mark tracking key and sleep to verify isolation."""
     tracking[key] = True
     await asyncio.sleep(0.02)
@@ -801,7 +801,7 @@ async def test_parallel_timing_verify(module_timing):
     # If parallel: t2_start should be very close to t1_start (< 50ms)
     # If sequential: t2_start would be after t1_end (100ms+ difference)
     time_diff = abs(t2_start - t1_start)
-    if os.environ.get("RUSTEST_RUNNING"):
+    if os.environ.get("RUSTEST_RUNNING"):  # ty: ignore[truthiness-test-of-none-union]
         # KNOWN GAP: rustest executes one test per `execute_test` message and awaits each
         # coroutine on its own, so same-loop-scope tests run *sequentially*. Closing it needs
         # a batched execute op on the worker wire. The assertion below is a concurrency claim

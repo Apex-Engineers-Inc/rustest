@@ -6,11 +6,11 @@ import os
 import subprocess
 import sys
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -87,7 +87,7 @@ def ensure_rust_stub() -> ModuleType:
 
 
 @contextmanager
-def stub_rust_module(**attrs: object) -> Iterator[ModuleType]:
+def stub_rust_module(**attrs: object) -> Generator[ModuleType]:
     module = ensure_rust_stub()
     previous = {name: getattr(module, name, _MISSING) for name in attrs}
     for name, value in attrs.items():
@@ -170,23 +170,26 @@ def run_tree(
     if invocation_dir is None:
         first = Path(resolved[0]) if resolved else Path.cwd()
         invocation_dir = first if first.is_dir() else first.parent
-    payload: str = rust.run(
-        os.fspath(invocation_dir),
-        resolved,
-        sys.executable,
-        workers,
-        keyword,
-        mark_expr,
-        False,
-        0,
-        "none",
-        not capture,
-        codeblocks,
+    payload = cast(
+        str,
+        rust.run(
+            os.fspath(invocation_dir),
+            resolved,
+            sys.executable,
+            workers,
+            keyword,
+            mark_expr,
+            False,
+            0,
+            "none",
+            not capture,
+            codeblocks,
+        ),
     )
-    report: dict[str, object] = json.loads(payload)
-    summary: dict[str, int] = report["summary"]  # pyright: ignore[reportAssignmentType]
-    tests: Sequence[dict[str, object]] = report["tests"]  # pyright: ignore[reportAssignmentType]
-    errors: Sequence[dict[str, str]] = report["collection_errors"]  # pyright: ignore[reportAssignmentType]
+    report = cast(dict[str, object], json.loads(payload))
+    summary = cast(dict[str, int], report["summary"])
+    tests = cast(Sequence[dict[str, object]], report["tests"])
+    errors = cast(Sequence[dict[str, str]], report["collection_errors"])
     return RunTally(
         total=summary["total"],
         passed=summary["passed"],
@@ -196,7 +199,7 @@ def run_tree(
         xpassed=summary["xpassed"],
         error=summary["error"],
         deselected=summary["deselected"],
-        exit_code=int(report["exit_code"]),  # pyright: ignore[reportArgumentType]
+        exit_code=int(cast(int, report["exit_code"])),
         ids=[str(test["id"]) for test in tests],
         collection_errors=[f"{error['path']}: {error['message']}" for error in errors],
     )

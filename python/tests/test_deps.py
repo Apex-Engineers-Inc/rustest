@@ -807,7 +807,7 @@ def test_an_event_that_cannot_be_an_input_makes_the_test_uncacheable(name: str) 
 def test_the_windows_registry_is_uncacheable() -> None:
     import winreg
 
-    rec = record(lambda: winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment")))
+    rec = record(lambda: winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment")))  # ty: ignore[missing-attribute]
     assert not rec.cacheable and any("registry" in r for r in rec.reasons)
 
 
@@ -882,12 +882,12 @@ def test_a_code_file_is_fingerprinted_when_it_is_imported_not_at_the_end(
     try:
         module = project.load("imported_mod")  # fingerprinted inside this import
         old = os.stat(path)
-        _deps._tls.busy = True  # pyright: ignore[reportPrivateUsage]  # an editor, not the code
+        _deps._tls.busy = True  # an editor, not the code
         try:
             path.write_text("def f():\n    return 2\n")
             os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))  # same mtime, same size
         finally:
-            _deps._tls.busy = False  # pyright: ignore[reportPrivateUsage]
+            _deps._tls.busy = False
         recorder.begin("t")
         assert module.f() == 1  # the code in memory is the old code
         rec = recorder.end("t")
@@ -953,11 +953,11 @@ def test_a_file_that_appears_while_the_test_runs_without_an_event_is_uncacheable
             _ = late.read_text()
         except FileNotFoundError:
             pass
-        _deps._tls.busy = True  # pyright: ignore[reportPrivateUsage]  # the recorder looks away
+        _deps._tls.busy = True  # the recorder looks away
         try:
             late.write_text("from elsewhere")
         finally:
-            _deps._tls.busy = False  # pyright: ignore[reportPrivateUsage]
+            _deps._tls.busy = False
 
     rec = record(body)
 
@@ -1037,14 +1037,14 @@ def test_one_threads_recorder_work_never_hides_another_threads_events(project: P
     dropped = project.load("busy_dropped")
 
     def body() -> None:
-        _deps._tls.busy = True  # pyright: ignore[reportPrivateUsage]  # this thread is "inside"
+        _deps._tls.busy = True  # this thread is "inside"
         try:
             worker = threading.Thread(target=lambda: (data.read_text(), other.other()))
             worker.start()
             worker.join()
             dropped.dropped()  # this thread's own event: dropped
         finally:
-            _deps._tls.busy = False  # pyright: ignore[reportPrivateUsage]
+            _deps._tls.busy = False
         dropped.dropped()  # and recorded now: it was not disabled
 
     rec = record(body)
@@ -1899,7 +1899,7 @@ _AUDIT_EVENTS_IGNORED = [
 def test_every_documented_audit_event_is_handled_or_ignored_on_purpose() -> None:
     """The table is CPython 3.14's (earlier versions raise a subset).  A new event fails this test
     until someone decides what it means for a cached pass."""
-    handled = set(_deps._EVENTS)  # pyright: ignore[reportPrivateUsage]
+    handled = set(_deps._EVENTS)
     table = set(_AUDIT_TABLE_3_14)
     assert len(_AUDIT_TABLE_3_14) == len(table) == 192
     assert table - handled == set(_AUDIT_EVENTS_IGNORED)
@@ -1909,7 +1909,7 @@ def test_every_documented_audit_event_is_handled_or_ignored_on_purpose() -> None
     }  # raised by shutil.copy2 on Windows; undocumented
 
 
-@pytest.mark.parametrize("event", sorted(_deps._UNCACHEABLE))  # pyright: ignore[reportPrivateUsage]
+@pytest.mark.parametrize("event", sorted(_deps._UNCACHEABLE))
 def test_every_event_that_cannot_be_an_input_makes_the_test_uncacheable(event: str) -> None:
     """Driven with ``sys.audit``, which raises the event without doing the thing."""
     if event == "socket.bind" or event == "socket.connect":
@@ -1934,7 +1934,7 @@ _EVENT_SINCE: dict[str, tuple[int, int]] = {
 
 
 def test_the_events_older_pythons_lack_are_the_ones_the_contract_names() -> None:
-    handled = set(_deps._EVENTS)  # pyright: ignore[reportPrivateUsage]
+    handled = set(_deps._EVENTS)
     assert set(_EVENT_SINCE) <= handled
     # the contract names the 3.12 holes, so a version table change cannot go unnoticed
     doc = _deps.__doc__ or ""
@@ -1971,7 +1971,7 @@ def test_machine_identity_routes() -> None:
 def test_a_hostname_file_read_is_a_file_dependency() -> None:
     hostname = Path("/etc/hostname")
     if not hostname.is_file():
-        pytest.skip("no /etc/hostname here")
+        pytest.skip("no /etc/hostname here")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
     rec = record(hostname.read_text)
     assert rec.cacheable and "/etc/hostname" in keys(rec, "file")
 
@@ -2009,7 +2009,7 @@ def test_hole_the_raw_environment_dict_is_invisible(monkeypatch: pytest.MonkeyPa
 @pytest.mark.skipif(sys.platform == "win32", reason="os.environb is POSIX only")
 def test_os_environb_reads_are_recorded_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RUSTEST_DEPS_BYTES", "a")
-    rec = record(lambda: os.environb.get(b"RUSTEST_DEPS_BYTES"))  # pyright: ignore[reportAttributeAccessIssue]
+    rec = record(lambda: os.environb.get(b"RUSTEST_DEPS_BYTES"))
     assert "RUSTEST_DEPS_BYTES" in keys(rec, "env")
 
 
@@ -2110,7 +2110,7 @@ def test_a_changed_symlinked_file_is_matched_by_its_real_path(project: Project) 
     try:
         link.symlink_to(real)
     except OSError:
-        pytest.skip("symlinks are not available")
+        pytest.skip("symlinks are not available")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
     rec = record(link.read_text)
     assert affected_by_paths({"t": rec}, [real]) == {"t": [project.p("link_data.txt")]}
     assert affected_by_paths({"t": rec}, [link]) == {"t": [project.p("link_data.txt")]}
@@ -2123,7 +2123,7 @@ def test_a_retargeted_symlink_marks_what_read_through_it_as_affected(project: Pr
     try:
         link.symlink_to(first)
     except OSError:
-        pytest.skip("symlinks are not available")
+        pytest.skip("symlinks are not available")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
     rec = record(link.read_text)
     link.unlink()
     link.symlink_to(second)
@@ -2327,12 +2327,12 @@ def test_a_stat_gate_cannot_hide_an_edit_in_the_same_timestamp_tick(project: Pro
     the memo only trusts a file that was already two seconds old when it was hashed."""
     recorder = Recorder()
     path = project.write("young.txt", "aaaa", age=False)
-    now = _deps._stat(str(path))  # pyright: ignore[reportPrivateUsage]
-    first = recorder._digest(str(path), now)  # pyright: ignore[reportPrivateUsage]
+    now = _deps._stat(str(path))
+    first = recorder._digest(str(path), now)
     stat = os.stat(path)
     path.write_text("bbbb")
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))  # same size, same mtime
-    second = recorder._digest(str(path), _deps._stat(str(path)))  # pyright: ignore[reportPrivateUsage]
+    second = recorder._digest(str(path), _deps._stat(str(path)))
     assert first != second
 
 

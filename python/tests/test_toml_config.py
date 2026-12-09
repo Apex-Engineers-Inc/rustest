@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,7 +36,7 @@ def _tree(tmp_path: Path, files: dict[str, str]) -> Path:
     return tree
 
 
-def _rustest(tree: Path, env: dict[str, str] | None) -> tuple[int, str, dict[str, object]]:
+def _rustest(tree: Path, env: dict[str, str] | None) -> tuple[int, str, dict[str, Any]]:
     report = tree.parent / "report.json"
     result = run([sys.executable, "-m", "rustest", "--report-json", str(report)], tree, env)
     data = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}

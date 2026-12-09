@@ -28,8 +28,10 @@ import struct
 import subprocess
 import sys
 import textwrap
+from collections.abc import Generator
 from importlib.util import MAGIC_NUMBER
 from pathlib import Path
+from types import CodeType
 from typing import Any
 
 import pytest
@@ -147,7 +149,7 @@ def _normalise(text: str) -> str:
     return re.sub(r"0x[0-9a-fA-F]+", "0xADDR", text)
 
 
-def _run(code: object) -> str:
+def _run(code: CodeType) -> str:
     namespace: dict[str, Any] = {}
     exec(code, namespace)  # noqa: S102 - the code under test is compiled from this file
     try:
@@ -203,7 +205,7 @@ def _pytest_message(name: str, body: str) -> str:
 
     def callbinrepr(op: str, left: object, right: object) -> str | None:
         lines = pytest_util.assertrepr_compare(config, op, left, right)
-        if not lines:
+        if lines is None or not lines:
             return None
         if not pytest_util.running_on_ci():
             lines = pytest_truncate._truncate_explanation(lines, 8, 640)
@@ -211,7 +213,7 @@ def _pytest_message(name: str, body: str) -> str:
 
     saved = pytest_util._reprcompare, pytest_util._config
     pytest_util._reprcompare = callbinrepr
-    pytest_util._config = config  # pyright: ignore[reportAttributeAccessIssue]
+    pytest_util._config = config  # ty: ignore[invalid-assignment]  # a stand-in config
     try:
         return _run(code)
     finally:
@@ -422,7 +424,7 @@ _FILE = "/repo/tests/test_cached.py"
 
 
 @pytest.fixture
-def cache_dir(tmp_path: Path) -> Path:
+def cache_dir(tmp_path: Path) -> Generator[Path]:
     """Point the module's cache at a temporary directory and restore it afterwards."""
     previous = _assertion_rewrite._cache_dir
     _assertion_rewrite._cache_dir = str(tmp_path / "assert")
@@ -554,11 +556,11 @@ def test_a_warm_write_free_run_does_not_list_the_cache_directory(cache_dir: Path
         raise AssertionError("a cache hit must not list the cache directory")
 
     original = os.listdir
-    os.listdir = explode  # pyright: ignore[reportAttributeAccessIssue]
+    os.listdir = explode  # ty: ignore[invalid-assignment]  # deliberate monkeypatch
     try:
         assert _assertion_rewrite._read_cached(_FILE, _KEY) is not None
     finally:
-        os.listdir = original  # pyright: ignore[reportAttributeAccessIssue]
+        os.listdir = original
 
 
 def test_the_cache_can_be_switched_off(tmp_path: Path) -> None:

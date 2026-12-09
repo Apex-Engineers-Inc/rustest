@@ -7,7 +7,7 @@ import io
 import json
 import os
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from . import rust
@@ -223,7 +223,7 @@ def _print_warnings_summary(groups: Sequence[tuple[str, str]]) -> None:
 
 
 @contextlib.contextmanager
-def _escaping_unencodable_output() -> Iterator[None]:
+def _escaping_unencodable_output() -> Generator[None, None, None]:
     """Print node ids that the console encoding cannot represent, exactly as pytest does.
 
     A test function may be named in any script Python accepts -- ``def test_測試():`` is
@@ -499,13 +499,13 @@ def collect_only(
             strict_markers=strict_markers,
             conftest_args=list(conftest_args),
         )
-        manifest: _Manifest = json.loads(payload)
+        manifest = cast("_Manifest", json.loads(payload))
         return manifest
 
     with _escaping_unencodable_output():
         try:
             manifest = fetch(keyword, mark_expr)
-            if labels := manifest.get("pytest_fallback"):
+            if (labels := manifest.get("pytest_fallback")) is not None and labels:
                 raise NeedsPytest(labels)
             ids = [test["id"] for test in manifest["tests"]]
             deselected = manifest.get("deselected", 0)
@@ -600,10 +600,13 @@ def terminal_columns(fallback: int = 80) -> int:
         columns = 0
     if columns > 0:
         return columns
+    stdout = sys.__stdout__
+    if stdout is None:
+        return fallback
     try:
         # `sys.__stdout__` rather than `sys.stdout`: the worker rebinds `sys.stdout` to
         # stderr, and a captured stream has no fileno at all. shutil asks the same object.
-        columns = os.get_terminal_size(sys.__stdout__.fileno()).columns  # pyright: ignore[reportOptionalMemberAccess]
+        columns = os.get_terminal_size(stdout.fileno()).columns
     except (AttributeError, ValueError, OSError):
         return fallback
     return columns or fallback
@@ -741,7 +744,7 @@ def _print_failure_sections(
         print(_sep("=", title))
         for prefix, test, message in group:
             print(_sep("_", f"{prefix}{_headline(test)}"))
-            if message:
+            if message is not None and message:
                 print(message.rstrip("\n"))
     _print_warnings_summary(warnings)
     # Where pytest's terminal reporter calls `pytest_terminal_summary`: after the failures
@@ -826,7 +829,7 @@ class _CoverageRun:
         if config_requests_branch():
             raise ValueError(branch_refusal("branch = True in the coverage configuration"))
         reports = [parse_report_spec(spec) for spec in (cov_report or ["term"])]
-        rootdir: str = json.loads(rust.resolve_config(os.getcwd(), paths))["rootdir"]
+        rootdir = cast("str", json.loads(rust.resolve_config(os.getcwd(), paths))["rootdir"])
         sources = resolve_sources(cov, rootdir)
 
         import tempfile
@@ -1159,8 +1162,8 @@ def run(
             print("Interrupted: KeyboardInterrupt", file=sys.stderr)
             return _EXIT_INTERRUPTED
 
-        report: _RunReport = json.loads(payload)
-        if labels := report.get("pytest_fallback"):
+        report = cast("_RunReport", json.loads(payload))
+        if (labels := report.get("pytest_fallback")) is not None and labels:
             raise NeedsPytest(labels, report.get("discarded", 0))
 
         # Written before anything is printed, so a report exists even if rendering the
@@ -1245,12 +1248,12 @@ def run(
                 print(f"ERROR {failure}", file=sys.stderr)
 
         session_exit = report.get("session_exit")
-        if session_exit:
+        if session_exit is not None and session_exit:
             # The worker already wrote pytest's `Exit: <reason>` banner into its stderr; this
             # forwards it verbatim rather than re-wording the user's own reason.
             print(session_exit, file=sys.stderr)
 
-        if report.get("stopped_early") and not session_exit and not llm:
+        if bool(report.get("stopped_early")) and not bool(session_exit) and not llm:
             # pytest's own wording, from the ``!!!! stopping after 1 failures !!!!`` banner
             # ``_pytest/main.py`` puts on the terminal when ``maxfail`` trips.  Without it a
             # ``-x`` run looks like a suite that simply has fewer tests than it does.  Under
@@ -1283,7 +1286,7 @@ def run(
             apply_coverage(sys.stdout)
         _flush_stdout()
 
-        if not llm and not report.get("session_end_error"):
+        if not llm and not bool(report.get("session_end_error")):
             # A session-end hook that raised ends pytest before its summary line (the traceback
             # is in `worker_stderr`, above).
             #

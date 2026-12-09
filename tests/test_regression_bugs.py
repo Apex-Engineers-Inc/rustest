@@ -14,8 +14,8 @@ import sys
 if "pytest" in sys.argv[0]:
     import pytest
 
-    pytest.skip(
-        "This test file requires rustest runner (rustest-specific features)",
+    pytest.skip(  # ty: ignore[invalid-argument-type]
+        "This test file requires rustest runner (rustest-specific features)",  # ty: ignore[too-many-positional-arguments]
         allow_module_level=True,
     )
 
@@ -43,7 +43,7 @@ _cross_product_combinations: set[tuple[int, int]] = set()
 @parametrize("y", ["a", "b"])
 def test_cross_product_all_combinations(x: int, y: str) -> None:
     """Verify that all cross-product combinations are actually executed."""
-    _cross_product_combinations.add((x, y))  # type: ignore[arg-type]
+    _cross_product_combinations.add((x, y))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 
 def test_cross_product_verify_count() -> None:
@@ -82,7 +82,7 @@ def test_autouse_fixture_runs(dependent_fixture: str) -> None:
 @fixture(params=[1, 2, 3])
 def bounded_param_fixture(request: object) -> int:
     """A parametrized fixture for testing bounds checking."""
-    return request.param  # type: ignore[attr-defined, no-any-return]
+    return request.param  # type: ignore[attr-defined, no-any-return]  # ty: ignore[missing-attribute, unsound-return]
 
 
 def test_bounded_param_fixture(bounded_param_fixture: int) -> None:
@@ -100,7 +100,7 @@ def test_monkeypatch_dotted_path_validation(monkeypatch: object) -> None:
     import pytest
 
     with pytest.raises(TypeError, match="must be absolute import path string"):
-        monkeypatch.setattr("nodots", "value")  # type: ignore[attr-defined]
+        monkeypatch.setattr("nodots", "value")  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
 
 # Regression test for approx with different sequence types

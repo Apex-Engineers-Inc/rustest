@@ -154,7 +154,7 @@ def test_exitfirst_stops_after_the_first_failure_exactly_as_pytest_does(tmp_path
     assert "1 failed, 1 passed" in oracle.stdout, oracle.stdout
     assert _summary_line(ours.stderr) == "1 failed, 1 passed", ours.stderr
 
-    payload: dict[str, object] = json.loads(report.read_text(encoding="utf-8"))
+    payload = json.loads(report.read_text(encoding="utf-8"))
     tests = payload["tests"]
     assert isinstance(tests, list)
     assert [entry["id"] for entry in tests] == ["test_x.py::test_a", "test_x.py::test_b"]
@@ -215,7 +215,7 @@ def test_failed_first_keeps_everything_and_reorders(tmp_path: Path) -> None:
     _ = _rustest(tree, [])
     second = _rustest(tree, ["--ff", "-n", "1", "--report-json", str(report)])
 
-    payload: dict[str, object] = json.loads(report.read_text(encoding="utf-8"))
+    payload = json.loads(report.read_text(encoding="utf-8"))
     tests = payload["tests"]
     assert isinstance(tests, list)
     assert [entry["id"] for entry in tests] == [
@@ -244,7 +244,7 @@ def test_the_v2_cache_is_not_v1s(tmp_path: Path) -> None:
     assert v2_cache.is_file()
     assert not (tree / ".rustest_cache" / "lastfailed").exists()
 
-    entries: dict[str, bool] = json.loads(v2_cache.read_text(encoding="utf-8"))
+    entries = json.loads(v2_cache.read_text(encoding="utf-8"))
     assert entries == {"test_x.py::test_b": True, "test_x.py::test_c": True}
 
 
@@ -581,9 +581,9 @@ def test_the_parser_carries_the_whole_default_surface() -> None:
 def test_last_failed_wins_over_failed_first() -> None:
     """pytest checks ``lf`` first and only then falls through to ``ff``."""
     parser = cli.build_parser()
-    assert cli._last_failed_mode(parser.parse_args(["--lf", "--ff"])) == "only"  # pyright: ignore[reportPrivateUsage]
-    assert cli._last_failed_mode(parser.parse_args(["--ff"])) == "first"  # pyright: ignore[reportPrivateUsage]
-    assert cli._last_failed_mode(parser.parse_args([])) == "none"  # pyright: ignore[reportPrivateUsage]
+    assert cli._last_failed_mode(parser.parse_args(["--lf", "--ff"])) == "only"
+    assert cli._last_failed_mode(parser.parse_args(["--ff"])) == "first"
+    assert cli._last_failed_mode(parser.parse_args([])) == "none"
 
 
 # --------------------------------------------------------------------------------------

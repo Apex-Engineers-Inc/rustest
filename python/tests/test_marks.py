@@ -1,6 +1,8 @@
 """Comprehensive tests for marks support."""
 
 import sys
+from typing import cast
+
 from rustest import mark
 
 
@@ -26,7 +28,7 @@ def test_mark_with_arguments():
     def test_function():
         pass
 
-    marks = test_function.__rustest_marks__
+    marks = test_function.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 1
     assert marks[0]["name"] == "timeout"
     assert marks[0]["kwargs"] == {"seconds": 30}
@@ -41,7 +43,7 @@ def test_multiple_marks():
     def test_function():
         pass
 
-    marks = test_function.__rustest_marks__
+    marks = test_function.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 3
     mark_names = [m["name"] for m in marks]
     assert "slow" in mark_names
@@ -56,7 +58,7 @@ def test_skipif_mark():
     def test_unix_only():
         pass
 
-    marks = test_unix_only.__rustest_marks__
+    marks = test_unix_only.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 1
     assert marks[0]["name"] == "skipif"
     assert len(marks[0]["args"]) == 1
@@ -70,7 +72,7 @@ def test_skipif_mark_false_condition():
     def test_always_run():
         pass
 
-    marks = test_always_run.__rustest_marks__
+    marks = test_always_run.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 1
     assert marks[0]["name"] == "skipif"
     assert marks[0]["args"][0] is False
@@ -83,7 +85,7 @@ def test_xfail_mark_no_condition():
     def test_expected_failure():
         assert False
 
-    marks = test_expected_failure.__rustest_marks__
+    marks = test_expected_failure.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 1
     assert marks[0]["name"] == "xfail"
     assert marks[0]["args"] == ()
@@ -98,7 +100,7 @@ def test_xfail_mark_with_condition():
     def test_new_feature():
         pass
 
-    marks = test_new_feature.__rustest_marks__
+    marks = test_new_feature.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 1
     assert marks[0]["name"] == "xfail"
     assert len(marks[0]["args"]) == 1
@@ -112,7 +114,7 @@ def test_xfail_mark_strict_mode():
     def test_strict_xfail():
         pass
 
-    marks = test_strict_xfail.__rustest_marks__
+    marks = test_strict_xfail.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"]["strict"] is True
 
 
@@ -123,7 +125,7 @@ def test_xfail_mark_with_raises():
     def test_expected_exception():
         raise ValueError("Expected")
 
-    marks = test_expected_exception.__rustest_marks__
+    marks = test_expected_exception.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"]["raises"] is ValueError
 
 
@@ -134,7 +136,7 @@ def test_usefixtures_mark():
     def test_with_fixtures():
         pass
 
-    marks = test_with_fixtures.__rustest_marks__
+    marks = test_with_fixtures.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 1
     assert marks[0]["name"] == "usefixtures"
     assert marks[0]["args"] == ("db_session", "temp_dir")
@@ -147,7 +149,7 @@ def test_usefixtures_single_fixture():
     def test_with_cleanup():
         pass
 
-    marks = test_with_cleanup.__rustest_marks__
+    marks = test_with_cleanup.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["args"] == ("cleanup",)
 
 
@@ -161,7 +163,7 @@ def test_combining_standard_and_custom_marks():
     def test_complex():
         pass
 
-    marks = test_complex.__rustest_marks__
+    marks = test_complex.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 4
     mark_names = [m["name"] for m in marks]
     assert "slow" in mark_names
@@ -204,8 +206,8 @@ def test_mark_inheritance_on_methods():
             pass
 
     # Each method should have its own marks
-    slow_marks = TestMethods.test_slow_method.__rustest_marks__
-    fast_marks = TestMethods.test_fast_method.__rustest_marks__
+    slow_marks = TestMethods.test_slow_method.__rustest_marks__  # ty: ignore[missing-attribute]
+    fast_marks = TestMethods.test_fast_method.__rustest_marks__  # ty: ignore[missing-attribute]
 
     assert len(slow_marks) == 1
     assert slow_marks[0]["name"] == "slow"
@@ -222,7 +224,7 @@ def test_mark_with_positional_and_keyword_args():
     def test_mixed_args():
         pass
 
-    marks = test_mixed_args.__rustest_marks__
+    marks = test_mixed_args.__rustest_marks__  # ty: ignore[missing-attribute]
     custom_mark = next(m for m in marks if m["name"] == "custom")
     assert custom_mark["args"] == ("arg1", "arg2")
     assert custom_mark["kwargs"] == {"key1": "value1", "key2": "value2"}
@@ -236,7 +238,7 @@ def test_xfail_default_values():
     def test_defaults():
         pass
 
-    marks = test_defaults.__rustest_marks__
+    marks = test_defaults.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"] == {}
 
 
@@ -247,7 +249,7 @@ def test_skipif_keeps_a_string_condition_as_written():
     def test_string_condition():
         pass
 
-    assert test_string_condition.__rustest_marks__[0]["args"] == ("sys.platform == 'win32'",)
+    assert test_string_condition.__rustest_marks__[0]["args"] == ("sys.platform == 'win32'",)  # ty: ignore[missing-attribute]
 
 
 # Integration tests with parametrize
@@ -264,7 +266,7 @@ def test_marks_with_parametrize():
     assert hasattr(test_parametrized_marked, "__rustest_marks__")
     assert hasattr(test_parametrized_marked, "__rustest_parametrization__")
 
-    marks = test_parametrized_marked.__rustest_marks__
+    marks = cast("list[dict[str, object]]", test_parametrized_marked.__rustest_marks__)
     assert len(marks) == 1
     assert marks[0]["name"] == "slow"
 
@@ -282,7 +284,7 @@ def test_marks_with_fixtures():
     def test_with_fixture(sample_fixture):
         assert sample_fixture == 42
 
-    marks = test_with_fixture.__rustest_marks__
+    marks = test_with_fixture.__rustest_marks__  # ty: ignore[missing-attribute]
     assert len(marks) == 1
     assert marks[0]["name"] == "integration"
 
@@ -297,7 +299,7 @@ def test_empty_usefixtures():
     def test_no_fixtures():
         pass
 
-    marks = test_no_fixtures.__rustest_marks__
+    marks = test_no_fixtures.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["args"] == ()
 
 

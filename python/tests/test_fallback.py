@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import IO, cast, override
 
 import pytest
 
@@ -127,7 +128,7 @@ def test_a_handed_off_session_keeps_rustests_parallelism(windows: type[_Child]):
     ],
 )
 def test_the_default_worker_count_only_fills_a_gap(argv: list[str], expected: bool):
-    workers = cli._default_workers(argv, cli._blocked_plugins(argv))  # pyright: ignore[reportPrivateUsage]
+    workers = cli._default_workers(argv, cli._blocked_plugins(argv))
     assert (workers is not None) is expected
 
 
@@ -183,7 +184,7 @@ def test_the_opt_out_sentence_is_only_said_when_it_is_true(
     _ = _fallback.run(["x"], ["why"], optout)
     err = capsys.readouterr().err
     assert ("Pass --no-pytest-fallback to run it with rustest anyway" in err) is present
-    if optout:
+    if optout is not None and optout:
         assert "(those hooks will not run)" in err
 
 
@@ -339,7 +340,7 @@ def test_the_machine_outputs_asked_for_travel_with_the_handoff(
         assert cli.main(["--llm", "--llm-full", "-v"]) == 0
         assert cli.main(["--report-json", "r.json", "-q"]) == 0
 
-    from rustest.core import _pool_size  # pyright: ignore[reportPrivateUsage]
+    from rustest.core import _pool_size
 
     common = dict(cache_dir_set=False, workers=_pool_size(None))
     assert outputs == [
@@ -463,7 +464,7 @@ def test_pytest_addopts_is_spliced_between_addopts_and_the_command_line(
     keywords: list[str | None] = []
 
     def fake_run(*args: object, **kwargs: object) -> str:
-        keywords.append(args[4] if len(args) > 4 else None)  # type: ignore[misc]
+        keywords.append(cast(str | None, args[4]) if len(args) > 4 else None)
         return _report()
 
     with stub_rust_module(run=fake_run):
@@ -904,9 +905,9 @@ def _rep(when: str, outcome: str, nodeid: str = "t.py::t", **extra: object):
 def _status_of(*reports: object) -> dict[str, object]:
     plugin = _report_module()
     for report in reports:
-        plugin.pytest_runtest_logreport(report)  # pyright: ignore[reportArgumentType]
+        plugin.pytest_runtest_logreport(report)
     (entry,) = plugin._tests
-    return entry
+    return cast(dict[str, object], entry)
 
 
 def test_a_rerun_is_not_a_skip():
@@ -950,15 +951,15 @@ def test_the_session_report_counts_module_skips_and_leaves_the_exit_code_to_the_
     from types import SimpleNamespace
 
     plugin = _report_module()
-    plugin.pytest_collectreport(SimpleNamespace(failed=False, skipped=True, nodeid="m.py"))  # pyright: ignore
-    plugin.pytest_runtest_logreport(_rep("call", "passed"))  # pyright: ignore
+    plugin.pytest_collectreport(SimpleNamespace(failed=False, skipped=True, nodeid="m.py"))
+    plugin.pytest_runtest_logreport(_rep("call", "passed"))
     out = tmp_path / "report.json"
     monkeypatch.setenv("RUSTEST_PYTEST_REPORT", str(out))
     session = SimpleNamespace(
         config=SimpleNamespace(rootpath=tmp_path), shouldfail=False, shouldstop=False
     )
 
-    plugin.pytest_sessionfinish(session, 2)  # pyright: ignore
+    plugin.pytest_sessionfinish(session, 2)
 
     report = json.loads(out.read_text(encoding="utf-8"))
     assert report["summary"]["skipped"] == 1 and report["summary"]["passed"] == 1
@@ -967,7 +968,7 @@ def test_the_session_report_counts_module_skips_and_leaves_the_exit_code_to_the_
 
     out.unlink()
     session.config.workerinput = {}  # an xdist worker writes nothing
-    plugin.pytest_sessionfinish(session, 0)  # pyright: ignore
+    plugin.pytest_sessionfinish(session, 0)
     assert not out.exists()
 
 
@@ -991,7 +992,7 @@ def test_sigterm_reaches_the_child_and_a_signalled_child_is_128_plus_n(
 
     child = Child()
     before = signal.getsignal(signal.SIGTERM)
-    assert _fallback._wait(child) == 143  # pyright: ignore[reportArgumentType]
+    assert _fallback._wait(child) == 143  # ty: ignore[invalid-argument-type]  # a fake Popen
     assert child.terminated and signal.getsignal(signal.SIGTERM) is before
 
 
@@ -1002,7 +1003,7 @@ def test_the_report_file_is_removed_and_a_missing_report_keeps_pytests_code(
     real = tempfile.mkstemp
 
     def spy(*args: object, **kwargs: object):
-        handle, path = real(*args, **kwargs)  # pyright: ignore
+        handle, path = real(*args, **kwargs)  # ty: ignore[no-matching-overload]  # forwarded as-is
         paths.append(path)
         return handle, path
 
@@ -1022,8 +1023,9 @@ def test_an_internal_error_under_collect_only_is_shown(
     class Dying(_Child):
         def __init__(self, argv: list[str], **kwargs: object) -> None:
             super().__init__(argv)
-            kwargs["stdout"].write(b"INTERNALERROR> boom\n")  # pyright: ignore
+            cast(IO[bytes], kwargs["stdout"]).write(b"INTERNALERROR> boom\n")
 
+        @override
         def wait(self) -> int:
             return 3
 
@@ -1608,7 +1610,7 @@ def _summary(text: str) -> str:
     """pytest's last summary line, without its timing."""
     import re
 
-    return re.findall(r"^=* ?(\d.*?) in [\d.]+s", text, re.M)[-1]
+    return cast(str, re.findall(r"^=* ?(\d.*?) in [\d.]+s", text, re.M)[-1])
 
 
 @pytest.mark.parametrize(

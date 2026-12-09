@@ -36,25 +36,20 @@ repos:
         args: [--fix]
         files: ^(python|conformance)/
 
-  # Python type checking with basedpyright
-  - repo: https://github.com/RobertCraigie/pyright-python
-    rev: v1.1.390
+  # Python type checking with ty, strict (`[tool.ty.rules] all = "error"`).
+  #
+  # A local hook running the project's own `.venv` copy, so there is exactly one ty
+  # version -- the one `uv.lock` resolves, which is the one CI runs -- and no second pin
+  # to keep in step. What it checks -- the whole repository, tests included -- is
+  # `[tool.ty.src]`.
+  - repo: local
     hooks:
-      - id: pyright
-        name: basedpyright
-        entry: basedpyright
-        args: [python, conformance]
-        language: python
+      - id: ty
+        name: ty check
+        entry: uv run --no-sync ty check
+        language: system
         types: [python]
         pass_filenames: false
-        # Pinned to the version `uv.lock` resolves, for the same reason `rev` is pinned
-        # above: an unbounded floor here resolves to "whatever was latest when the hook
-        # environment was built", which is a different type checker from the one the CI
-        # `basedpyright` step runs on any machine whose hook cache is older.
-        additional_dependencies:
-          - basedpyright==1.32.1
-          - packaging>=20.0
-          - py>=1.11
 
   # Rust formatting with cargo fmt
   - repo: local

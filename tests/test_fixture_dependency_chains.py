@@ -15,8 +15,8 @@ import sys
 if "pytest" in sys.argv[0]:
     import pytest
 
-    pytest.skip(
-        "This test file requires rustest runner (rustest-specific fixture behavior)",
+    pytest.skip(  # ty: ignore[invalid-argument-type]
+        "This test file requires rustest runner (rustest-specific fixture behavior)",  # ty: ignore[too-many-positional-arguments]
         allow_module_level=True,
     )
 

@@ -121,7 +121,7 @@ def test_asyncio_validation_still_fires_at_decoration() -> None:
     with pytest.raises(ValueError, match="Invalid scope"):
         native_mark.asyncio(scope="sesion")
     with pytest.raises(TypeError, match="timeout must be a number"):
-        native_mark.asyncio(timeout="fast")  # type: ignore[arg-type]
+        native_mark.asyncio(timeout="fast")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="timeout must be positive"):
         native_mark.asyncio(timeout=0)
 
@@ -193,4 +193,4 @@ def test_a_decorated_skip_records_exactly_one_skip() -> None:
 
     _ = compat_pytest.mark.skip(reason="once")(victim)
     assert _marks(victim) == []
-    assert victim.__rustest_skip__ == "once"
+    assert victim.__rustest_skip__ == "once"  # ty: ignore[missing-attribute]

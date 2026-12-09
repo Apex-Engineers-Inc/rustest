@@ -301,7 +301,7 @@ class TestCallableIdsGoBackThroughIdMaker:
 
         assert self._ids(test_ints) == ["10", "20"]
 
-        @parametrize("value", [1], ids=lambda _v: ValueError)
+        @parametrize("value", [1], ids=lambda _v: ValueError)  # ty: ignore[invalid-argument-type]
         def test_class(value: int) -> int:
             return value
 
@@ -327,7 +327,7 @@ class TestCallableIdsGoBackThroughIdMaker:
         and ``[2]``.
         """
 
-        @parametrize("value", [1, 2], ids=lambda _v: [1, 2])
+        @parametrize("value", [1, 2], ids=lambda _v: [1, 2])  # ty: ignore[invalid-argument-type]
         def test_func(value: int) -> int:
             return value
 
@@ -336,7 +336,7 @@ class TestCallableIdsGoBackThroughIdMaker:
     def test_argname_index_is_reached_only_when_neither_has_a_spelling(self) -> None:
         """Both unspellable -- the callable's answer and the value itself."""
 
-        @parametrize("value", [{"a": 1}, {"b": 2}], ids=lambda _v: [1, 2])
+        @parametrize("value", [{"a": 1}, {"b": 2}], ids=lambda _v: [1, 2])  # ty: ignore[invalid-argument-type]
         def test_func(value: dict[str, int]) -> dict[str, int]:
             return value
 
@@ -371,7 +371,7 @@ class TestParametrizePytestKeywordSpelling:
 
     def test_neither_spelling_given_is_a_type_error(self) -> None:
         with pytest.raises(TypeError):
-            parametrize(argvalues=[1, 2])  # pyright: ignore[reportCallIssue]
+            parametrize(argvalues=[1, 2])
 
 
 def test_a_long_string_gets_an_argname_id_from_pytest_9_2_on(monkeypatch) -> None:
@@ -394,7 +394,7 @@ def test_stacked_parametrize_numbers_duplicate_ids_per_call() -> None:
     @parametrize("x", ["a", b"a"])
     def test_it(x: object, y: int) -> None: ...
 
-    ids = [case["id"] for case in test_it.__rustest_parametrization__]  # pyright: ignore[reportFunctionMemberAccess]
+    ids = [case["id"] for case in test_it.__rustest_parametrization__]  # ty: ignore[missing-attribute]
     assert sorted(ids) == ["a0-1", "a0-2", "a1-1", "a1-2"]
 
 

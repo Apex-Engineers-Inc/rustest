@@ -207,7 +207,7 @@ Run in order. Nothing here has side effects beyond the working tree.
 - [ ] `uv run pytest tests/ examples/tests/` · `uv run python -m rustest tests/ examples/tests/`
 - [ ] `uv run python -m rustest README.md user_guide/*.md`
 - [ ] `uv run ruff format --check python conformance` · `uv run ruff check python conformance`
-      · `uv run basedpyright python conformance`
+      · `uv run ty check`
 - [ ] `poe docs-build` — needs only uv
 - [ ] Confirm `git merge-tree --write-tree origin/main HEAD` still reports the §1.2 set and
       nothing new.

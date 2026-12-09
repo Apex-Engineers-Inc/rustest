@@ -129,6 +129,19 @@ class TestCliEdgeCases:
         args = parser.parse_args(["--workers", "8"])
         assert args.workers == 8
 
+    @pytest.mark.parametrize("argv", [["-n", "auto"], ["-nauto"], ["--workers=logical"]])
+    def test_workers_accepts_xdist_auto_and_logical(
+        self, argv: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """pytest-xdist's ``-n auto`` / ``-n logical`` mean one worker per CPU."""
+        monkeypatch.setattr(cli.os, "cpu_count", lambda: 6)
+        assert cli.build_parser().parse_args(argv).workers == 6
+
+    def test_workers_rejects_other_words(self, capsys: pytest.CaptureFixture[str]) -> None:
+        with pytest.raises(SystemExit):
+            _ = cli.build_parser().parse_args(["-n", "many"])
+        assert "expected an integer, 'auto' or 'logical'" in capsys.readouterr().err
+
     def test_workers_none_by_default(self) -> None:
         """Test workers is None by default."""
         parser = cli.build_parser()

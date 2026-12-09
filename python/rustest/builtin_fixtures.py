@@ -14,12 +14,13 @@ import sys
 import warnings
 from collections.abc import Generator, MutableMapping
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, override
 
 
 class Notset:
     """Sentinel value for tracking missing attributes/items."""
 
+    @override
     def __repr__(self) -> str:  # pragma: no cover - debug helper
         return "<notset>"
 
@@ -188,7 +189,7 @@ class MonkeyPatch:
     def setenv(self, name: str, value: str, prepend: str | None = None) -> None:
         """Port of `MonkeyPatch.setenv`: an environment change is a ``setitem`` on
         ``os.environ``, so it is undone from the same list, in the same order, as pytest's."""
-        if not isinstance(value, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+        if not isinstance(value, str):  # ty: ignore[redundant-condition-strict]  # untyped callers
             from rustest.compat.pytest import PytestWarning
 
             warnings.warn(
@@ -199,7 +200,7 @@ class MonkeyPatch:
                 stacklevel=2,
             )
             value = str(value)
-        if prepend and name in os.environ:
+        if prepend is not None and prepend and name in os.environ:
             value = value + prepend + os.environ[name]
         self.setitem(os.environ, name, value)
 

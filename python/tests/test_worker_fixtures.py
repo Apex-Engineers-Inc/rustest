@@ -22,7 +22,7 @@ row is anchored to the oracle rather than to a hand-written expectation.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 import itertools
 from pathlib import Path
@@ -58,7 +58,7 @@ import rustest._worker as worker
 
 
 @contextmanager
-def isolated_import_state() -> Iterator[None]:
+def isolated_import_state() -> Generator[None]:
     """Run the worker's imports the way the worker does, then undo every mutation.
 
     Two things, both mandatory:
@@ -75,7 +75,7 @@ def isolated_import_state() -> Iterator[None]:
     """
     saved_path = list(sys.path)
     saved_modules = dict(sys.modules)
-    saved_conftests = dict(worker._conftest_modules)  # pyright: ignore[reportPrivateUsage]
+    saved_conftests = dict(worker._conftest_modules)
     try:
         worker.install_pytest_shim()
         yield
@@ -89,7 +89,7 @@ def isolated_import_state() -> Iterator[None]:
         # whose whole purpose is to share session values -- across two unrelated trees
         # that sharing is exactly what must not survive.
         worker.reset_registry_caches()
-        worker._conftest_modules.update(saved_conftests)  # pyright: ignore[reportPrivateUsage]
+        worker._conftest_modules.update(saved_conftests)
 
 
 def write(path: Path, source: str) -> Path:
@@ -367,8 +367,8 @@ def test_collect_file_uses_the_same_registry_assembly_as_build_registry(tmp_path
         try:
             response = worker.collect_file(target.as_posix())
         finally:
-            worker._state = None  # pyright: ignore[reportPrivateUsage]
-            worker._execution_plans.clear()  # pyright: ignore[reportPrivateUsage]
+            worker._state = None
+            worker._execution_plans.clear()
     assert "error" not in response, response.get("error")
     assert [entry["id"] for entry in response.get("tests", [])] == [
         "test_via_protocol.py::test_uses[c1]",
@@ -544,7 +544,7 @@ def _def(
         name=name,
         func=lambda: None,
         scope=scope,
-        params=params,
+        params=params,  # ty: ignore[invalid-argument-type]
         autouse=autouse,
         baseid=baseid,
         argnames=argnames,

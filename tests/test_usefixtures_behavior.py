@@ -19,7 +19,7 @@ def touch_state():
     _usefixtures_log.append("ran")
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 @pytest.mark.usefixtures("touch_state")
 def test_usefixtures_runs_fixture():
     assert _usefixtures_log == ["ran"]

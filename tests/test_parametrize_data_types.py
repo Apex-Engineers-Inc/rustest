@@ -15,8 +15,8 @@ import sys
 if "pytest" in sys.argv[0]:
     import pytest
 
-    pytest.skip(
-        "This test file requires rustest runner (rustest-specific parametrize features)",
+    pytest.skip(  # ty: ignore[invalid-argument-type]
+        "This test file requires rustest runner (rustest-specific parametrize features)",  # ty: ignore[too-many-positional-arguments]
         allow_module_level=True,
     )
 
@@ -173,7 +173,7 @@ class CustomObject:
     def __init__(self, value: int) -> None:
         self.value = value
 
-    def __repr__(self) -> str:
+    def __repr__(self) -> str:  # ty: ignore[missing-override-decorator]
         return f"CustomObject({self.value})"
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from typing import cast
 from pathlib import Path
 
 import pytest
@@ -45,11 +46,11 @@ def _rustest(tree: Path, *args: str) -> tuple[dict[str, object], subprocess.Comp
         [sys.executable, "-m", "rustest", "-n", "1", "--report-json", str(report), *args], tree
     )
     assert report.exists(), result.stdout + result.stderr
-    return json.loads(report.read_text(encoding="utf-8")), result
+    return cast(dict[str, object], json.loads(report.read_text(encoding="utf-8"))), result
 
 
 def _tests(report: dict[str, object]) -> list[dict[str, object]]:
-    return report["tests"]  # pyright: ignore[reportReturnType]
+    return cast(list[dict[str, object]], report["tests"])
 
 
 def _statuses(report: dict[str, object]) -> list[tuple[str, str]]:

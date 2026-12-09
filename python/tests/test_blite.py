@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import cast
 from pathlib import Path
 
 import pytest
@@ -36,13 +37,13 @@ def _rustest(
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, object]]:
     path = tree.parent / f"{tree.name}.json"
     result = run([sys.executable, "-m", "rustest", "--report-json", str(path), *args], tree, env)
-    return result, json.loads(path.read_text(encoding="utf-8"))
+    return result, cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
 
 
 def _ids(report: dict[str, object]) -> list[tuple[str, str]]:
     tests = report["tests"]
     assert isinstance(tests, list)
-    return [(str(t["id"]), str(t["status"])) for t in tests]  # pyright: ignore[reportUnknownArgumentType]
+    return [(str(t["id"]), str(t["status"])) for t in tests]
 
 
 def test_the_pytester_file_runs_first_under_pytest_and_the_rest_natively(tmp_path: Path) -> None:
@@ -248,7 +249,7 @@ def test_without_fallback_the_pytester_file_is_a_collection_error(tmp_path: Path
 
     assert result.returncode == 2
     errors = report["collection_errors"]
-    assert isinstance(errors, list) and len(errors) == 1  # pyright: ignore[reportUnknownArgumentType]
+    assert isinstance(errors, list) and len(errors) == 1
 
 
 @pytest.mark.parametrize(

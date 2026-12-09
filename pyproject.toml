@@ -36,10 +36,10 @@ cov = [
     "coverage>=7.6",
 ]
 dev = [
-    # Bounded, and the bound is load-bearing: `.pre-commit-config.yaml` pins the same
-    # basedpyright version as an `additional_dependencies` entry, and a hook running a
-    # different type checker from the CI step is a gate that disagrees with itself.
-    "basedpyright>=1.32.1,<1.33",
+    # Bounded, and the bound is load-bearing: ty's minor releases add rules, and the
+    # project runs every rule at error (`[tool.ty.rules]`), so an unbounded upgrade can fail
+    # the gate on unchanged code. The pre-commit hook and CI both run this one copy.
+    "ty>=1.3.0,<1.4",
     # The `cov` extra, present here so this repository's own gates can exercise the coverage
     # path and diff it against coverage.py.  `coverage` registers no pytest plugin (unlike
     # pytest-cov, which is deliberately NOT installed), so its presence changes nothing about
@@ -121,7 +121,7 @@ build = "uv build"
 dev = "uv run maturin develop"
 fmt = "cargo fmt"
 lint = "uv run --all-extras ruff check python conformance"
-typecheck = "uv run --all-extras basedpyright python conformance"
+typecheck = "uv run --all-extras ty check"
 pytests = "uv run pytest python/tests -v"
 tests = "uv run rustest tests/ examples/tests/"
 # Re-records the terminal sessions the documentation site plays. See `demos/README.md`.
@@ -135,35 +135,23 @@ docs-build = "uv run --group docs python scripts/build_site.py build"
 line-length = 100
 extend-exclude = ["conformance/corpus"]
 
-[tool.basedpyright]
-pythonVersion = "3.12"
-pythonPlatform = "Linux"
-typeCheckingMode = "strict"
-strictListInference = true
-strictDictionaryInference = true
-strictSetInference = true
-strictParameterNoneValue = true
-reportMissingTypeStubs = false
-reportImportCycles = false
-reportUnknownVariableType = "warning"
-reportUnknownMemberType = "warning"
-reportUnknownArgumentType = "warning"
-reportUnknownParameterType = "warning"
-reportUnknownLambdaType = "warning"
-reportUnnecessaryTypeIgnoreComment = "error"
-reportImplicitStringConcatenation = "error"
-reportMissingSuperCall = "error"
-reportPropertyTypeMismatch = "error"
-reportUninitializedInstanceVariable = "error"
-include = ["python/rustest", "conformance"]
+[tool.ty.environment]
+python-version = "3.12"
+python-platform = "linux"
+
+[tool.ty.src]
+# The whole repository. Excluded: the `_pytest` import surface (aliases onto pytest's own
+# modules, typed by pytest) and the conformance corpus (other projects' test files, which
+# rustest must run exactly as written).
 exclude = [
-    "**/__pycache__",
-    "**/.*",
-    "**/*.pyc",
-    "**/tests",
     "python/rustest/_pytest_stub",
     "conformance/corpus",
 ]
+
+[tool.ty.rules]
+# Strict: every rule ty has, at error, including the opt-in ones (`@override` on every
+# override, no truthiness test on an optional, no unused suppression comment).
+all = "error"
 
 [tool.uv]
 managed = true

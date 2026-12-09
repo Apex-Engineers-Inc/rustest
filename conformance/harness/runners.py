@@ -525,7 +525,7 @@ def run_rustest_run(case_dir: Path, args: list[str]) -> FullRunResult:
                 f"rustest wrote no report (exit {proc.returncode}): {proc.stderr[-500:]}"
             )
         data: dict[str, Any] = json.loads(report_path.read_text(encoding="utf-8"))
-    summary: dict[str, int] = data["summary"]
+    summary = cast("dict[str, int]", data["summary"])
     tests: list[dict[str, Any]] = data["tests"]
     collection_errors: list[dict[str, Any]] = data["collection_errors"]
     return FullRunResult(

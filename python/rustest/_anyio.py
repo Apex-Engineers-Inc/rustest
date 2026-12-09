@@ -52,7 +52,7 @@ def _backend_and_options(backend: object) -> tuple[str, dict[str, Any]]:
 
 
 @contextlib.contextmanager
-def _get_runner(backend: object) -> Iterator[Any]:
+def _get_runner(backend: object) -> Generator[Any, None, None]:
     """``get_runner``: one runner for as long as anything holds a lease on it, so a test and
     the async fixtures still alive around it share an event loop."""
     global _runner, _stack, _leases
@@ -133,7 +133,7 @@ def anyio_backend(request: Any) -> Any:
 
 @fixture
 def anyio_backend_name(anyio_backend: Any) -> str:
-    return anyio_backend if isinstance(anyio_backend, str) else anyio_backend[0]
+    return anyio_backend if isinstance(anyio_backend, str) else str(anyio_backend[0])
 
 
 @fixture

@@ -12,7 +12,7 @@ import os
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -57,14 +57,12 @@ def test_error(boom):
     pass
 """
 
-Event = tuple[str, object]
+Event = tuple[str, Any]
 
 
-def _run(
-    root: Path, workers: int, on_event: object, *, fail_fast: bool = False
-) -> dict[str, object]:
+def _run(root: Path, workers: int, on_event: object, *, fail_fast: bool = False) -> dict[str, Any]:
     rust = ensure_rust_stub()
-    payload: str = rust.run(
+    payload = rust.run(
         os.fspath(root),
         [],
         sys.executable,
@@ -77,10 +75,10 @@ def _run(
     return json.loads(payload)
 
 
-def _timeless(report: dict[str, object]) -> dict[str, object]:
+def _timeless(report: dict[str, Any]) -> dict[str, Any]:
     """The report with its wall-clock fields removed, for comparing two runs."""
-    summary: dict[str, object] = report["summary"]  # pyright: ignore[reportAssignmentType]
-    tests: list[dict[str, object]] = report["tests"]  # pyright: ignore[reportAssignmentType]
+    summary: dict[str, Any] = report["summary"]
+    tests: list[dict[str, Any]] = report["tests"]
     return {
         **report,
         "summary": {k: v for k, v in summary.items() if k != "duration"},
@@ -110,20 +108,18 @@ def _mixed_tree(root: Path) -> Path:
 def test_the_stream_is_bracketed_and_agrees_with_the_report(tmp_path: Path, workers: int) -> None:
     events, record = _recorder()
     report = _run(_mixed_tree(tmp_path), workers, record)
-    tests: list[dict[str, str]] = report["tests"]  # pyright: ignore[reportAssignmentType]
+    tests: list[dict[str, Any]] = report["tests"]
 
     kind, collected = events[0]
     assert kind == "collected"
-    ids, rootdir = collected  # pyright: ignore[reportGeneralTypeIssues]
+    ids, rootdir = collected
     assert ids == [test["id"] for test in tests]
     assert rootdir == report["rootdir"]
     assert events[-1] == ("done", False)
     assert all(kind == "results" for kind, _ in events[1:-1])
 
     delivered: list[tuple[int, str, str | None, float]] = [
-        item
-        for _, burst in events[1:-1]
-        for item in burst  # pyright: ignore[reportGeneralTypeIssues]
+        item for _, burst in events[1:-1] for item in burst
     ]
     slots = [slot for slot, _, _, _ in delivered]
     assert sorted(slots) == list(range(len(ids))), "every slot exactly once"
@@ -149,11 +145,11 @@ def test_fail_fast_ends_with_done_stopped(tmp_path: Path) -> None:
     events, record = _recorder()
     report = _run(_mixed_tree(tmp_path), 1, record, fail_fast=True)
 
-    ids: list[str] = events[0][1][0]  # pyright: ignore[reportIndexIssue, reportUnknownVariableType]
-    delivered = [item for kind, burst in events if kind == "results" for item in burst]  # pyright: ignore[reportGeneralTypeIssues]
+    ids: list[Any] = events[0][1][0]
+    delivered = [item for kind, burst in events if kind == "results" for item in burst]
     assert events[-1] == ("done", True)
     assert len(delivered) < len(ids)
-    assert len(delivered) == len(report["tests"])  # pyright: ignore[reportArgumentType]
+    assert len(delivered) == len(report["tests"])
 
 
 def test_a_slow_test_is_delivered_while_its_file_is_still_running(tmp_path: Path) -> None:
@@ -181,7 +177,7 @@ def test_a_slow_test_is_delivered_while_its_file_is_still_running(tmp_path: Path
             marker.touch()
 
     report = _run(tmp_path, 1, on_event)
-    tests: list[dict[str, str]] = report["tests"]  # pyright: ignore[reportAssignmentType]
+    tests: list[dict[str, Any]] = report["tests"]
     assert [test["status"] for test in tests] == ["passed", "passed"], tests
 
 
@@ -193,8 +189,8 @@ def test_fail_fast_on_the_last_test_still_ends_with_done_stopped(tmp_path: Path)
     events, record = _recorder()
     report = _run(tmp_path, 1, record, fail_fast=True)
 
-    delivered = [item for kind, burst in events if kind == "results" for item in burst]  # pyright: ignore[reportGeneralTypeIssues]
-    assert len(delivered) == len(report["tests"]) == 2  # pyright: ignore[reportArgumentType]
+    delivered = [item for kind, burst in events if kind == "results" for item in burst]
+    assert len(delivered) == len(report["tests"]) == 2
     assert events[-1] == ("done", True)
 
 

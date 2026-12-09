@@ -108,9 +108,9 @@ def use_color(stream: TextIO, mode: str = "auto") -> bool:
         return False
     elif env.get("PY_COLORS") in ("0", "1"):
         on = env["PY_COLORS"] == "1"
-    elif env.get("NO_COLOR"):
+    elif bool(env.get("NO_COLOR")):
         on = False
-    elif env.get("FORCE_COLOR"):
+    elif bool(env.get("FORCE_COLOR")):
         on = True
     else:
         on = stream.isatty() and env.get("TERM") != "dumb"
@@ -198,7 +198,7 @@ class Progress:
     # -- output -----------------------------------------------------------------------
 
     def _w(self, text: str, color: str | None = None) -> None:
-        shown = paint(text, color) if color and self._color else text
+        shown = paint(text, color) if bool(color) and self._color else text
         self._buf.append(shown)
         head, newline, tail = text.rpartition("\n")
         self._col = len(tail) if newline else self._col + len(head) + len(tail)
@@ -263,7 +263,7 @@ class Progress:
                 shown = self._path(file) + sep + rest
             self._w(f"{shown} ")
             self._w(word, color)
-            if reason and status in _REASON_STATUSES:
+            if bool(reason) and status in _REASON_STATUSES:
                 trimmed = _trim_reason(reason, self._width - self._col - _PERCENT_WIDTH - 1)
                 if trimmed is not None:
                     self._w(trimmed)

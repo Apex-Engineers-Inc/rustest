@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,20 +26,20 @@ def _rustest(tree: Path, *args: str, workers: int | None = 1) -> subprocess.Comp
     return run([sys.executable, "-m", "rustest", *pool, *args], tree)
 
 
-def _report(tree: Path, *args: str, workers: int | None = 1) -> tuple[int, dict[str, object]]:
+def _report(tree: Path, *args: str, workers: int | None = 1) -> tuple[int, dict[str, Any]]:
     path = tree.parent / f"{tree.name}-report.json"
     result = _rustest(tree, "--report-json", str(path), *args, workers=workers)
     return result.returncode, json.loads(path.read_text(encoding="utf-8"))
 
 
-def _statuses(report: dict[str, object]) -> dict[str, str]:
+def _statuses(report: dict[str, Any]) -> dict[str, str]:
     tests = report["tests"]
     assert isinstance(tests, list)
-    return {str(t["id"]): str(t["status"]) for t in tests}  # pyright: ignore[reportUnknownArgumentType]
+    return {str(t["id"]): str(t["status"]) for t in tests}
 
 
-def _reasons(report: dict[str, object]) -> str:
-    return "; ".join(str(r) for r in report.get("pytest_fallback", []))  # pyright: ignore[reportUnknownArgumentType,reportUnknownVariableType,reportAttributeAccessIssue]
+def _reasons(report: dict[str, Any]) -> str:
+    return "; ".join(str(r) for r in report.get("pytest_fallback", []))
 
 
 _PASS = "def test_a():\n    pass\n"

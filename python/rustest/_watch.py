@@ -51,7 +51,7 @@ import fnmatch
 import os
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import FrameType, ModuleType
@@ -293,7 +293,7 @@ class TerminalKeys:
         self._read: Callable[[int, int], bytes] = os.read
 
     @contextmanager
-    def raw(self) -> Iterator[None]:
+    def raw(self) -> Generator[None, None, None]:
         if sys.platform == "win32":
             yield  # `msvcrt` reads keys without any mode switch
             return
@@ -426,7 +426,7 @@ def watch(
 
     def hint() -> None:
         notes = [f"file: {state.file_filter}"] if state.file_filter else []
-        notes += [f"name: {state.keyword}"] if state.keyword else []
+        notes += [f"name: {state.keyword}"] if state.keyword is not None and state.keyword else []
         say(
             f"watching {len(snapshot)} files"
             + (f" [{', '.join(notes)}]" if notes else "")
@@ -577,7 +577,7 @@ def watch(
                     return 0
                 spec = result if isinstance(result, RunSpec) else None
             else:
-                spec = on_change(payload if isinstance(payload, set) else set())  # pyright: ignore
+                spec = on_change(payload if isinstance(payload, set) else set())
             if spec is not None:
                 execute(spec)
     except KeyboardInterrupt:
@@ -621,7 +621,7 @@ def failed_ids(report: Mapping[str, object]) -> list[str]:
     if not isinstance(tests, list):
         return []
     return [
-        str(test["id"])  # pyright: ignore[reportUnknownArgumentType]
-        for test in tests  # pyright: ignore[reportUnknownVariableType]
-        if isinstance(test, dict) and test.get("status") in ("failed", "error")  # pyright: ignore
+        str(test["id"])
+        for test in tests
+        if isinstance(test, dict) and test.get("status") in ("failed", "error")
     ]

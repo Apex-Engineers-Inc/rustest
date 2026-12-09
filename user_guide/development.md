@@ -165,7 +165,7 @@ environment or installed poethepoet globally:
 | `poe dev` | Rebuild the Rust extension (`maturin develop`) | After changing `.rs` files |
 | `poe pytests` | Run `python/tests` under pytest | After changing Python code |
 | `poe lint` | `ruff check` over `python` and `conformance` | Before committing |
-| `poe typecheck` | `basedpyright` over `python` and `conformance` | Before committing |
+| `poe typecheck` | `ty check`, strict, over the whole repository | Before committing |
 | `poe fmt` | `cargo fmt` | Before committing Rust changes |
 | `poe tests` | Run `tests/` and `examples/tests/` under rustest | Verify end-to-end behaviour |
 | `poe build` | `uv build` | Building a distribution |
@@ -219,7 +219,7 @@ cargo clippy --lib -- -D warnings
 uv run ruff format python
 uv run ruff format --check python
 uv run ruff check python
-uv run basedpyright python
+uv run ty check
 ```
 
 ## Pre-commit hooks
@@ -236,7 +236,7 @@ uv run pre-commit install
 On every `git commit`, pre-commit runs:
 
 - `ruff format` and `ruff check --fix` over `python/` and `conformance/`
-- `basedpyright` over the same two directories
+- `ty check`, strict, over the whole repository
 - `cargo fmt` and `cargo clippy --lib -- -D warnings` when Rust files changed
 - A copy of the root `CHANGELOG.md` into `user_guide/changelog.md` when the changelog changed
 - YAML and TOML syntax checks, trailing-whitespace trimming, end-of-file fixing,
@@ -244,9 +244,10 @@ On every `git commit`, pre-commit runs:
 
 A failing check blocks the commit.
 
-The ruff and basedpyright versions in `.pre-commit-config.yaml` are pinned to the versions
-`uv.lock` resolves. Bumping one means bumping both, or the hook and the CI step disagree
-about formatting and each undoes the other.
+The ruff version in `.pre-commit-config.yaml` is pinned to the version `uv.lock` resolves.
+Bumping one means bumping both, or the hook and the CI step disagree about formatting and
+each undoes the other. The ty hook runs the project's own `.venv` copy, so it has no second
+pin to keep in step.
 
 ### Manual usage
 

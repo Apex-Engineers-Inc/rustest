@@ -145,9 +145,9 @@ def worker_basetemp() -> Path:
     if _worker_basetemp is None:
         session = os.environ.get(ENV)
         worker = os.environ.get("PYTEST_XDIST_WORKER")
-        if not session:
+        if not bool(session):
             base = session_basetemp()
-        elif worker:
+        elif bool(worker):
             base = Path(session) / f"popen-{worker}"
             base.mkdir(mode=0o700, exist_ok=True)
         else:

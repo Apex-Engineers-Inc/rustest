@@ -12,7 +12,7 @@ pytest (and pytest-mock) source each class is a port of.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 import json
 import logging
@@ -38,8 +38,8 @@ from rustest._builtins import (
     MockerFixture,
     SysCapture,
     TempPathFactory,
-    _capture_fixture_slot,  # pyright: ignore[reportPrivateUsage]
-    _mk_tmp,  # pyright: ignore[reportPrivateUsage]
+    _capture_fixture_slot,
+    _mk_tmp,
 )
 
 
@@ -138,7 +138,7 @@ def test_sys_capture_remembers_the_stream_it_replaced() -> None:
     """
     original = sys.stdout
     capture = SysCapture(1)
-    sys.stdout = object()  # pyright: ignore[reportAttributeAccessIssue]
+    sys.stdout = object()
     try:
         capture.start()
         print("into the capture")
@@ -146,7 +146,7 @@ def test_sys_capture_remembers_the_stream_it_replaced() -> None:
         capture.done()
     finally:
         sys.stdout = original
-    assert capture._old is original  # pyright: ignore[reportPrivateUsage]
+    assert capture._old is original
 
 
 def test_two_capture_fixtures_at_once_is_pytests_refusal() -> None:
@@ -169,13 +169,13 @@ def test_the_capture_slot_is_released_even_when_the_body_raises() -> None:
     with pytest.raises(RuntimeError):
         with _capture_fixture_slot("capsys", CaptureFixture(SysCapture)):
             raise RuntimeError("boom")
-    assert builtins_mod._capture_fixture is None  # pyright: ignore[reportPrivateUsage]
+    assert builtins_mod._capture_fixture is None
 
 
 def test_capture_fixture_accumulates_across_reads() -> None:
     """`CaptureFixture.readouterr` (l. 953-968) adds the live snap to what ``close`` banked."""
     fixture = CaptureFixture(SysCapture)
-    fixture._start()  # pyright: ignore[reportPrivateUsage]
+    fixture._start()
     print("one")
     fixture.close()
     assert fixture.readouterr().out == "one\n"
@@ -242,7 +242,7 @@ def test_set_level_moves_both_the_logger_and_the_handler() -> None:
         assert capture.handler.level == logging.DEBUG
         logger.debug("visible")
         assert fixture.messages == ["visible"]
-        fixture._finalize()  # pyright: ignore[reportPrivateUsage]
+        fixture._finalize()
     assert logger.level == logging.NOTSET
     assert capture.handler.level == logging.NOTSET
 
@@ -274,7 +274,7 @@ def test_set_level_undoes_a_logging_disable() -> None:
             fixture.set_level(logging.INFO, logger="disabled")
             logging.getLogger("disabled").info("re-enabled")
             assert fixture.messages == ["re-enabled"]
-            fixture._finalize()  # pyright: ignore[reportPrivateUsage]
+            fixture._finalize()
         assert logging.root.manager.disable == logging.CRITICAL
     finally:
         logging.disable(logging.NOTSET)
@@ -302,7 +302,7 @@ def test_filtering_adds_and_removes_a_filter() -> None:
 
 
 @contextmanager
-def _isolated_import_state() -> Iterator[None]:
+def _isolated_import_state() -> Generator[None]:
     """Undo what ``build_registry`` leaves in the interpreter.
 
     Importing a generated ``conftest.py`` binds ``sys.modules["conftest"]`` to *that* file,
@@ -312,7 +312,7 @@ def _isolated_import_state() -> Iterator[None]:
     """
     saved_path = list(sys.path)
     saved_modules = dict(sys.modules)
-    saved_conftests = dict(worker._conftest_modules)  # pyright: ignore[reportPrivateUsage]
+    saved_conftests = dict(worker._conftest_modules)
     try:
         yield
     finally:
@@ -325,7 +325,7 @@ def _isolated_import_state() -> Iterator[None]:
         # whose whole purpose is to share session values -- across two unrelated trees
         # that sharing is exactly what must not survive.
         worker.reset_registry_caches()
-        worker._conftest_modules.update(saved_conftests)  # pyright: ignore[reportPrivateUsage]
+        worker._conftest_modules.update(saved_conftests)
 
 
 def test_the_worker_installs_a_log_capture_only_for_tests_that_want_one(tmp_path: Path) -> None:
@@ -351,7 +351,7 @@ def test_the_worker_installs_a_log_capture_only_for_tests_that_want_one(tmp_path
         _entries, plans = worker.collect_module(
             module, target, tmp_path, worker.DEFAULT_NAMING, registry
         )
-        assert worker._log_capture_for(plans[0]) is not None  # pyright: ignore[reportPrivateUsage]
+        assert worker._log_capture_for(plans[0]) is not None
 
 
 def test_no_log_capture_for_a_test_that_does_not_ask(tmp_path: Path) -> None:
@@ -362,7 +362,7 @@ def test_no_log_capture_for_a_test_that_does_not_ask(tmp_path: Path) -> None:
         _entries, plans = worker.collect_module(
             module, target, tmp_path, worker.DEFAULT_NAMING, registry
         )
-        assert worker._log_capture_for(plans[0]) is None  # pyright: ignore[reportPrivateUsage]
+        assert worker._log_capture_for(plans[0]) is None
 
 
 # ---------------------------------------------------------------------------
@@ -666,8 +666,8 @@ def test_config_carries_the_paths_the_worker_knows(tmp_path: Path) -> None:
 
 def test_the_worker_configures_the_builtins_from_init(tmp_path: Path) -> None:
     """``handle_init`` is the only place the fixtures' whole-run context comes from."""
-    saved = builtins_mod._context  # pyright: ignore[reportPrivateUsage]
-    saved_state = worker._state  # pyright: ignore[reportPrivateUsage]
+    saved = builtins_mod._context
+    saved_state = worker._state
     try:
         _ = worker.handle_init(
             {
@@ -686,8 +686,8 @@ def test_the_worker_configures_the_builtins_from_init(tmp_path: Path) -> None:
         # state, so a caller has to be able to tell it from "not on the wire".
         assert config.getini("asyncio_default_fixture_loop_scope") is None
     finally:
-        builtins_mod._context = saved  # pyright: ignore[reportPrivateUsage]
-        worker._state = saved_state  # pyright: ignore[reportPrivateUsage]
+        builtins_mod._context = saved
+        worker._state = saved_state
 
 
 # ---------------------------------------------------------------------------
@@ -734,7 +734,7 @@ def test_reset_capture_is_safe_to_call_twice() -> None:
     """The isolation helper calls it on entry and on exit, including when nothing was built."""
     worker.reset_capture()
     worker.reset_capture()
-    assert worker._capture is None  # pyright: ignore[reportPrivateUsage]
+    assert worker._capture is None
 
 
 def test_disabling_an_already_suspended_capture_leaves_it_suspended() -> None:
@@ -745,33 +745,33 @@ def test_disabling_an_already_suspended_capture_leaves_it_suspended() -> None:
     next boundary drain's teardown output would be attributed to whichever test ran next.
     pytest guards the same way (``global_and_fixture_disabled``, l. 840-843).
     """
-    saved = worker._capture  # pyright: ignore[reportPrivateUsage]
+    saved = worker._capture
     try:
         worker.reset_capture()
-        capture = worker._worker_capture()  # pyright: ignore[reportPrivateUsage]
+        capture = worker._worker_capture()
         with capture.window():
             pass  # builds the two fd captures, then suspends them again
-        out = capture._out  # pyright: ignore[reportPrivateUsage]
+        out = capture._out
         assert out is not None and not out.started
         with capture.disabled():
             pass
         assert not out.started, "disabled() resumed a capture that was not running"
     finally:
         worker.reset_capture()
-        worker._capture = saved  # pyright: ignore[reportPrivateUsage]
+        worker._capture = saved
 
 
 def test_the_worker_capture_is_shared_and_rebuilt_after_a_reset() -> None:
-    saved = worker._capture  # pyright: ignore[reportPrivateUsage]
+    saved = worker._capture
     try:
         worker.reset_capture()
-        first = worker._worker_capture()  # pyright: ignore[reportPrivateUsage]
-        assert worker._worker_capture() is first  # pyright: ignore[reportPrivateUsage]
+        first = worker._worker_capture()
+        assert worker._worker_capture() is first
         worker.reset_capture()
-        assert worker._worker_capture() is not first  # pyright: ignore[reportPrivateUsage]
+        assert worker._worker_capture() is not first
     finally:
         worker.reset_capture()
-        worker._capture = saved  # pyright: ignore[reportPrivateUsage]
+        worker._capture = saved
 
 
 def test_every_registered_builtin_exists_and_is_a_fixture() -> None:

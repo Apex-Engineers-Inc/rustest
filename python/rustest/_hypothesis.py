@@ -36,8 +36,8 @@ import contextlib
 import inspect
 import os
 import sys
-from collections.abc import Iterator, Mapping, Sequence
-from typing import Any, Final
+from collections.abc import Generator, Mapping, Sequence
+from typing import Any, Final, TextIO
 
 #: The hypothesis releases whose plugin this module ports (``major.minor``, inclusive).
 VERIFIED: Final = ((6, 140), (6, 170))
@@ -95,12 +95,12 @@ def fingerprint(source: str) -> str:
 
 def start() -> None:
     """The plugin's import: raise the initialization count (the conftests import next)."""
-    if not os.environ.get("HYPOTHESIS_EXTEND_INITIALIZATION"):
+    if not bool(os.environ.get("HYPOTHESIS_EXTEND_INITIALIZATION")):
         _globals().in_initialization += 1
 
 
 @contextlib.contextmanager
-def initialization(reasons: list[str]) -> Iterator[None]:
+def initialization(reasons: list[str]) -> Generator[None, None, None]:
     """The initial conftests' import, inside the window :func:`start` opened, closed after
     as the plugin's ``pytest_sessionstart`` closes it. A ``HypothesisSideeffectWarning``
     shown there is pytest's to report (its summary counts it), so it is a hand-off *reason*;
@@ -109,20 +109,27 @@ def initialization(reasons: list[str]) -> Iterator[None]:
 
     show = warnings.showwarning
 
-    def record(message: Any, category: Any, *args: Any, **kwargs: Any) -> None:
+    def record(
+        message: Warning | str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: TextIO | None = None,
+        line: str | None = None,
+    ) -> None:
         if getattr(category, "__name__", "") == "HypothesisSideeffectWarning":
             reasons.append(
                 "rustest's hook runtime: hypothesis warns of a side effect while the conftests "
                 + f"import ({message}), which pytest reports"
             )
         else:
-            show(message, category, *args, **kwargs)
+            show(message, category, filename, lineno, file, line)
 
-    warnings.showwarning = record
+    warnings.showwarning = record  # ty: ignore[invalid-assignment]  # swapping a stdlib function
     try:
         yield
     finally:
-        if warnings.showwarning is record:
+        if warnings.showwarning is record:  # ty: ignore[redundant-condition-strict]  # patched above
             warnings.showwarning = show
         _globals().in_initialization -= 1
 
@@ -159,7 +166,7 @@ def around_call(
     nodeid: str,
     fixture_defs: Mapping[str, Sequence[Any]],
     parametrized: bool,
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """The plugin's ``pytest_runtest_call`` wrapper, around the test body.
 
     *obj* is the test as pytest's ``item.obj`` holds it (bound for a method); *fixture_defs*
@@ -172,7 +179,7 @@ def around_call(
     from hypothesis import core, is_hypothesis_test
 
     core.pytest_shows_exceptiongroups = True  # pytest >= 7.2
-    core.running_under_pytest = True
+    core.running_under_pytest = True  # ty: ignore[invalid-assignment]  # stub types it Literal[False]
     if not is_hypothesis_test(obj):
         from hypothesis.errors import InvalidArgument
 

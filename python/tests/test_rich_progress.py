@@ -441,7 +441,7 @@ def test_a_long_path_keeps_every_row_on_one_line(tmp_path: Path) -> None:
     display, buffer = _display(tmp_path, verbosity=1, width=60)
     display("collected", (ids, str(tmp_path)))
     display("results", [(0, "passed", None, 0.5)])
-    display._live.refresh()  # pyright: ignore[reportPrivateUsage]  # draw the live row now
+    display._live.refresh()  # draw the live row now
     live = _screen(buffer.getvalue())
     display("results", [(1, "skipped", "x" * 100, 1.0), (2, "failed", None, 1.58)])
     display("done", False)
@@ -553,7 +553,7 @@ def test_an_error_inside_the_display_is_not_a_usage_error(
     code, raised, buffer = _terminal_run(monkeypatch, fake_run)
 
     assert code is None
-    assert isinstance(raised, core._DisplayError)  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(raised, core._DisplayError)
     assert isinstance(raised.__cause__, ValueError)
     raw = buffer.getvalue()
     assert raw.rfind("\x1b[?25h") > raw.rfind("\x1b[?25l"), "the display was still closed"

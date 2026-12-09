@@ -44,8 +44,8 @@ def _make_asyncio_fixture_function(obj: object, loop_scope: str | None) -> None:
     off a ``FixtureDef.func`` — and it is what the oracle does, for the same reason.
     """
     obj = getattr(obj, "__func__", obj)
-    obj._force_asyncio_fixture = True  # pyright: ignore[reportAttributeAccessIssue]
-    obj._loop_scope = loop_scope  # pyright: ignore[reportAttributeAccessIssue]
+    setattr(obj, "_force_asyncio_fixture", True)
+    setattr(obj, "_loop_scope", loop_scope)
 
 
 @overload

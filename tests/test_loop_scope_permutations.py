@@ -22,7 +22,7 @@ import asyncio
 # so we only check for actual pytest here
 if "pytest" in sys.argv[0]:
     import pytest
-    pytest.skip("Requires rustest runner (tests rustest-specific loop scope detection)", allow_module_level=True)
+    pytest.skip("Requires rustest runner (tests rustest-specific loop scope detection)", allow_module_level=True)  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
 
 from rustest import fixture, mark
 
@@ -322,7 +322,7 @@ async def test_isolation_1():
     loop1 = asyncio.get_event_loop()
     await asyncio.sleep(0)
     # Store loop ID for comparison
-    test_isolation_1.loop_id = id(loop1)
+    test_isolation_1.loop_id = id(loop1)  # ty: ignore[missing-attribute]
 
 
 async def test_isolation_2():
@@ -331,9 +331,9 @@ async def test_isolation_2():
     await asyncio.sleep(0)
     # Each test with function scope should get its own loop
     # (Different loop IDs are expected for function scope)
-    test_isolation_2.loop_id = id(loop2)
+    test_isolation_2.loop_id = id(loop2)  # ty: ignore[missing-attribute]
 
 
 # Add loop_id attributes to test functions
-test_isolation_1.loop_id = None
-test_isolation_2.loop_id = None
+test_isolation_1.loop_id = None  # ty: ignore[missing-attribute]
+test_isolation_2.loop_id = None  # ty: ignore[missing-attribute]

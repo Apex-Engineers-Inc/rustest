@@ -39,7 +39,7 @@ def test_pass():
 
 def test_explicit_skip():
     """Test that calls pytest.skip()."""
-    pytest.skip("This test is skipped")
+    pytest.skip("This test is skipped")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
     assert False  # Should not reach here
 
 
@@ -58,7 +58,7 @@ def test_normal_pass():
 
 def test_dynamic_skip(request):
     """Test that dynamically skips itself."""
-    pytest.skip("Dynamically skipped")
+    pytest.skip("Dynamically skipped")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
 
 
 @pytest.mark.skip(reason="Statically skipped")
@@ -71,7 +71,7 @@ def test_skipif_true():
     """Test that is skipped due to condition."""
     import sys
     if sys.platform.startswith("linux") or sys.platform.startswith("darwin") or sys.platform.startswith("win"):
-        pytest.skip("Skipped on all platforms for testing")
+        pytest.skip("Skipped on all platforms for testing")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
 
 
 class TestSkippingInClass:
@@ -83,12 +83,12 @@ class TestSkippingInClass:
 
     def test_skip_in_class(self):
         """Skipped test in class."""
-        pytest.skip("Skipped in class")
+        pytest.skip("Skipped in class")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
 
 
 def test_conditional_skip():
     """Test that conditionally skips."""
     condition = True
     if condition:
-        pytest.skip("Condition met, skipping")
+        pytest.skip("Condition met, skipping")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
     assert False  # Should not reach here

@@ -243,6 +243,6 @@ def test_pytest_monkeypatch_stub_is_the_fixture_class_and_its_sentinel() -> None
     assert stub.MonkeyPatch is builtin_fixtures.MonkeyPatch
     patch = stub.MonkeyPatch()
     os.environ["RUSTEST_STUB_PROBE"] = "set by the code under test"
-    patch._setitem.append((os.environ, "RUSTEST_STUB_PROBE", stub.notset))  # pyright: ignore[reportPrivateUsage]
+    patch._setitem.append((os.environ, "RUSTEST_STUB_PROBE", stub.notset))
     patch.undo()
     assert "RUSTEST_STUB_PROBE" not in os.environ

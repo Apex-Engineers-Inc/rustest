@@ -26,10 +26,11 @@ whole-run comparison cannot localise.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Mapping
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 import sys
+from types import FunctionType
 import textwrap
 import time
 import warnings
@@ -61,7 +62,7 @@ import rustest._worker as worker
 
 
 @contextmanager
-def worker_for(rootdir: Path, config: AsyncioConfig) -> Iterator[None]:
+def worker_for(rootdir: Path, config: AsyncioConfig) -> Generator[None]:
     """Install worker state carrying *config*, then undo every global it touched.
 
     Broader than ``test_worker_execute.isolated_worker_state`` by exactly one global —
@@ -72,23 +73,21 @@ def worker_for(rootdir: Path, config: AsyncioConfig) -> Iterator[None]:
     """
     saved_path = list(sys.path)
     saved_modules = dict(sys.modules)
-    saved_conftests = dict(worker._conftest_modules)  # pyright: ignore[reportPrivateUsage]
-    saved_plans = dict(worker._execution_plans)  # pyright: ignore[reportPrivateUsage]
-    saved_runner = worker._runner  # pyright: ignore[reportPrivateUsage]
-    saved_state = worker._state  # pyright: ignore[reportPrivateUsage]
-    worker._runner = None  # pyright: ignore[reportPrivateUsage]
-    worker._state = WorkerState(  # pyright: ignore[reportPrivateUsage]
-        rootdir=rootdir, naming=DEFAULT_NAMING, asyncio=config
-    )
+    saved_conftests = dict(worker._conftest_modules)
+    saved_plans = dict(worker._execution_plans)
+    saved_runner = worker._runner
+    saved_state = worker._state
+    worker._runner = None
+    worker._state = WorkerState(rootdir=rootdir, naming=DEFAULT_NAMING, asyncio=config)
     try:
         worker.install_pytest_shim()
         yield
     finally:
         _ = worker.drain_at_shutdown()
-        worker._state = saved_state  # pyright: ignore[reportPrivateUsage]
-        worker._runner = saved_runner  # pyright: ignore[reportPrivateUsage]
-        worker._execution_plans.clear()  # pyright: ignore[reportPrivateUsage]
-        worker._execution_plans.update(saved_plans)  # pyright: ignore[reportPrivateUsage]
+        worker._state = saved_state
+        worker._runner = saved_runner
+        worker._execution_plans.clear()
+        worker._execution_plans.update(saved_plans)
         sys.path[:] = saved_path
         for name in set(sys.modules) - set(saved_modules):
             del sys.modules[name]
@@ -98,7 +97,7 @@ def worker_for(rootdir: Path, config: AsyncioConfig) -> Iterator[None]:
         # whose whole purpose is to share session values -- across two unrelated trees
         # that sharing is exactly what must not survive.
         worker.reset_registry_caches()
-        worker._conftest_modules.update(saved_conftests)  # pyright: ignore[reportPrivateUsage]
+        worker._conftest_modules.update(saved_conftests)
 
 
 def write(path: Path, source: str) -> Path:
@@ -113,7 +112,7 @@ def run_tree(target: Path, rootdir: Path, config: AsyncioConfig) -> dict[str, st
         module, registry = build_registry(target, rootdir)
         _entries, plans = collect_module(module, target, rootdir, DEFAULT_NAMING, registry, config)
         for plan in plans:
-            worker._execution_plans[plan.id] = plan  # pyright: ignore[reportPrivateUsage]
+            worker._execution_plans[plan.id] = plan
         results = [execute_test(plan.id) for plan in plans]
     return {result["id"]: result["status"] for result in results}
 
@@ -123,15 +122,15 @@ def message_for(target: Path, rootdir: Path, config: AsyncioConfig, nodeid: str)
         module, registry = build_registry(target, rootdir)
         _entries, plans = collect_module(module, target, rootdir, DEFAULT_NAMING, registry, config)
         for plan in plans:
-            worker._execution_plans[plan.id] = plan  # pyright: ignore[reportPrivateUsage]
+            worker._execution_plans[plan.id] = plan
         results = [execute_test(plan.id) for plan in plans]
     return next(r for r in results if r["id"] == nodeid).get("message", "")
 
 
-def fixturedef(name: str, scope: str, func: object) -> FixtureDef:
+def fixturedef(name: str, scope: str, func: Callable[..., object]) -> FixtureDef:
     return FixtureDef(
         name=name,
-        func=func,  # pyright: ignore[reportArgumentType]
+        func=func,
         scope=scope,
         params=None,
         autouse=False,
@@ -143,16 +142,16 @@ def fixturedef(name: str, scope: str, func: object) -> FixtureDef:
 async def _noop() -> None: ...  # a body for a fixturedef that is never executed
 
 
-def plan_with(marks: tuple[MarkSpec, ...], func: object = _noop) -> ExecutionPlan:
+def plan_with(marks: tuple[MarkSpec, ...], func: FunctionType = _noop) -> ExecutionPlan:
     """The smallest plan `test_loop_scope` reads: marks plus the body it decides about."""
     return ExecutionPlan(
         id="t.py::test_x",
         path=Path("t.py"),
         module=sys.modules[__name__],
         parts=("test_x",),
-        func=func,  # pyright: ignore[reportArgumentType]
+        func=func,
         owner=None,
-        closure=None,  # pyright: ignore[reportArgumentType]
+        closure=None,  # ty: ignore[invalid-argument-type]
         fixture_params={},
         direct_params={},
         argnames=(),
@@ -174,7 +173,7 @@ def test_init_carries_the_three_asyncio_values(tmp_path: Path) -> None:
     the missing key as ``"function"`` would move every module- and session-scoped async
     fixture onto a loop that dies before it does.
     """
-    saved = worker._state  # pyright: ignore[reportPrivateUsage]
+    saved = worker._state
     try:
         _ = handle_init(
             {
@@ -188,7 +187,7 @@ def test_init_carries_the_three_asyncio_values(tmp_path: Path) -> None:
                 "asyncio_default_test_loop_scope": "module",
             }
         )
-        state = worker._state  # pyright: ignore[reportPrivateUsage]
+        state = worker._state
         assert state is not None
         assert state.asyncio == AsyncioConfig(
             mode="strict", default_fixture_loop_scope=None, default_test_loop_scope="module"
@@ -207,11 +206,11 @@ def test_init_carries_the_three_asyncio_values(tmp_path: Path) -> None:
                 "asyncio_default_test_loop_scope": "session",
             }
         )
-        state = worker._state  # pyright: ignore[reportPrivateUsage]
+        state = worker._state
         assert state is not None
         assert state.asyncio.default_fixture_loop_scope == "session"
     finally:
-        worker._state = saved  # pyright: ignore[reportPrivateUsage]
+        worker._state = saved
 
 
 @pytest.mark.parametrize(
@@ -243,7 +242,7 @@ def test_fixture_loop_scope_precedence(
     async def body() -> None: ...
 
     if marked is not None:
-        body._loop_scope = marked  # pyright: ignore[reportFunctionMemberAccess]
+        body._loop_scope = marked  # ty: ignore[missing-attribute]
     runner = FixtureRunner(AsyncioConfig(default_fixture_loop_scope=default))
     assert runner.fixture_loop_scope(fixturedef("f", fixture_scope, body)) == expected
 
@@ -276,11 +275,11 @@ def test_a_fixture_may_not_run_on_a_narrower_loop(
     closed (``teardown same=False setup_loop_closed=True``).
     """
 
-    async def body() -> None:
-        yield  # pyright: ignore[reportGeneralTypeIssues] - shape only; never executed
+    async def body() -> AsyncGenerator[None]:
+        yield  # shape only; never executed
 
     if marked is not None:
-        body._loop_scope = marked  # pyright: ignore[reportFunctionMemberAccess]
+        body._loop_scope = marked  # ty: ignore[missing-attribute]
     runner = FixtureRunner(AsyncioConfig(default_fixture_loop_scope=default))
 
     with pytest.raises(ScopeMismatch) as excinfo:
@@ -471,7 +470,7 @@ def test_an_async_fixture_is_torn_down_before_its_loop_closes(tmp_path: Path) ->
         module, registry = build_registry(target, tmp_path)
         _entries, plans = collect_module(module, target, tmp_path, DEFAULT_NAMING, registry, config)
         for plan in plans:
-            worker._execution_plans[plan.id] = plan  # pyright: ignore[reportPrivateUsage]
+            worker._execution_plans[plan.id] = plan
         results = [execute_test(plan.id) for plan in plans]
         assert [r["status"] for r in results] == ["passed"]
         assert [name for name, _loop in module.EVENTS] == ["setup"]
@@ -569,7 +568,7 @@ def test_a_session_async_fixture_survives_a_file_boundary(tmp_path: Path) -> Non
             )
             assert entries
             for plan in plans:
-                worker._execution_plans[plan.id] = plan  # pyright: ignore[reportPrivateUsage]
+                worker._execution_plans[plan.id] = plan
             statuses |= {r["id"]: r["status"] for r in (execute_test(plan.id) for plan in plans)}
         conftest_module = sys.modules["conftest"]
         # `worker_for` drains at exit, so the teardown is asserted after the block.
@@ -847,7 +846,7 @@ def test_tests_sharing_a_loop_scope_run_sequentially(tmp_path: Path) -> None:
         module, registry = build_registry(target, tmp_path)
         _entries, plans = collect_module(module, target, tmp_path, DEFAULT_NAMING, registry, config)
         for plan in plans:
-            worker._execution_plans[plan.id] = plan  # pyright: ignore[reportPrivateUsage]
+            worker._execution_plans[plan.id] = plan
         emitted: list[Mapping[str, object]] = []
         done = execute_batch([plan.id for plan in plans], False, emitted.append)
 
@@ -914,20 +913,18 @@ def test_the_policy_context_restores_the_previous_policy_and_loop() -> None:
     # the same or it fails the suite on its own instrumentation.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        before_policy = asyncio.get_event_loop_policy()
+        before_policy = asyncio.get_event_loop_policy()  # ty: ignore[deprecated]
         outer = asyncio.new_event_loop()
         asyncio.set_event_loop(outer)
         try:
-            with worker._temporary_event_loop_policy(  # pyright: ignore[reportPrivateUsage]
-                asyncio.DefaultEventLoopPolicy()
-            ):
+            with worker._temporary_event_loop_policy(asyncio.DefaultEventLoopPolicy()):
                 pass
-            assert asyncio.get_event_loop_policy() is before_policy
+            assert asyncio.get_event_loop_policy() is before_policy  # ty: ignore[deprecated]
             assert asyncio.get_event_loop() is outer
         finally:
             asyncio.set_event_loop(None)
             outer.close()
-            asyncio.set_event_loop_policy(before_policy)
+            asyncio.set_event_loop_policy(before_policy)  # ty: ignore[deprecated]
 
 
 def test_a_worker_without_init_uses_the_documented_defaults() -> None:

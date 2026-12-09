@@ -57,7 +57,7 @@ import reprlib
 import types
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from typing import Any, Final, TypeGuard, cast
+from typing import Any, Final, TypeGuard, cast, override
 from unicodedata import normalize
 
 # `_pytest/assertion/util.py::_compare_eq_any` (l. 255) imports `ApproxBase` *inside* the
@@ -96,7 +96,7 @@ __all__ = [
 ]
 
 #: pytest's assertion verbosity, pinned at its default. See the module docstring.
-VERBOSITY: Final = 0
+VERBOSITY: int = 0
 
 #: ``_pytest/_io/saferepr.py`` l. 96.
 DEFAULT_REPR_MAX_SIZE: Final = 240
@@ -150,6 +150,7 @@ class SafeRepr(reprlib.Repr):
         self.maxsize: int | None = maxsize
         self.use_ascii: bool = use_ascii
 
+    @override
     def repr(self, x: object) -> str:
         try:
             s = ascii(x) if self.use_ascii else super().repr(x)
@@ -161,6 +162,7 @@ class SafeRepr(reprlib.Repr):
             s = _ellipsize(s, self.maxsize)
         return s
 
+    @override
     def repr_instance(self, x: object, level: int) -> str:
         try:
             s = repr(x)
@@ -276,11 +278,9 @@ def isset(x: Any) -> TypeGuard[AbstractSet[Any]]:
 
 
 def isnamedtuple(obj: Any) -> bool:
-    # The narrowing from `Any` to `tuple[Unknown, ...]` is what basedpyright objects to, not
-    # anything about the call; ignored rather than cast so the line stays byte-identical to
-    # pytest's, which is the property that keeps this module diffable against upstream. Same
-    # convention as `_assertion_rewrite.py` l. 574/578.
-    return isinstance(obj, tuple) and getattr(obj, "_fields", None) is not None  # pyright: ignore[reportUnknownArgumentType]
+    # Byte-identical to pytest's, which is the property that keeps this module diffable
+    # against upstream.
+    return isinstance(obj, tuple) and getattr(obj, "_fields", None) is not None
 
 
 def isdatacls(obj: Any) -> bool:
@@ -317,7 +317,7 @@ def has_default_eq(obj: object) -> bool:
     if filename is not None:
         if isattrs(obj):
             return "attrs generated " in filename
-        return filename == "<string>"
+        return bool(filename == "<string>")
     return True
 
 
@@ -392,7 +392,7 @@ def assertrepr_compare(
             " Probably an object has a faulty __repr__.)",
         ]
 
-    if not explanation:
+    if explanation is None or not explanation:
         return None
 
     if explanation[0] != "":
@@ -408,11 +408,11 @@ def _compare_eq_any(left: Any, right: Any, verbose: int = 0) -> list[str]:
         if isinstance(left, ApproxBase) or isinstance(right, ApproxBase):
             # "Although the common order should be obtained == expected, this ensures both
             # ways" -- pytest's own comment. Either operand may be the approx.
-            approx_side = left if isinstance(left, ApproxBase) else right
+            approx_side = cast("ApproxBase", left if isinstance(left, ApproxBase) else right)
             other_side = right if isinstance(left, ApproxBase) else left
             # `_repr_compare` is pytest's own call site for a deliberately private hook:
             # `ApproxBase` publishes it *for* the assertion layer and nothing else.
-            explanation = approx_side._repr_compare(other_side)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            explanation = approx_side._repr_compare(other_side)  # noqa: SLF001
         elif type(left) is type(right) and (isdatacls(left) or isattrs(left) or isnamedtuple(left)):
             # Unlike dataclasses/attrs, namedtuples compare only field values; this branch
             # handles the same-type case only, exactly as pytest's does.
@@ -707,7 +707,7 @@ def _saferepr(obj: object) -> str:
         # For bound methods, skip the redundant `<bound method ...>` noise.
         return obj.__name__
     maxsize = _get_maxsize_for_saferepr()
-    if not maxsize:
+    if maxsize is None or not maxsize:
         return saferepr_unlimited(obj).replace("\n", "\\n")
     return saferepr(obj, maxsize=maxsize).replace("\n", "\\n")
 
@@ -754,7 +754,7 @@ def _should_repr_global_name(obj: object) -> bool:
 
 def _format_boolop(explanations: Iterable[object], is_or: int) -> str:
     explanation = (
-        "(" + ((is_or and " or ") or " and ").join(str(item) for item in explanations) + ")"
+        "(" + (" or " if is_or else " and ").join(str(item) for item in explanations) + ")"
     )
     return explanation.replace("%", "%%")
 
@@ -817,7 +817,7 @@ def _reprcompare(op: str, left: object, right: object) -> str | None:
     indirection would have exactly one implementation and one possible answer.
     """
     lines = assertrepr_compare(op, left, right)
-    if not lines:
+    if lines is None or not lines:
         return None
     lines = _truncate_explanation(lines)
     return "\n~".join(line.replace("\n", "\\n") for line in lines).replace("%", "%%")

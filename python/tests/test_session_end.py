@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -328,7 +329,7 @@ def pytest_configure(config):
 """
 
 
-def _controller(tree: Path) -> dict[str, object]:
+def _controller(tree: Path) -> dict[str, Any]:
     return json.loads((tree / "controller.json").read_text(encoding="utf-8"))
 
 
@@ -342,8 +343,8 @@ def test_the_controller_sees_logstart_logfinish_and_who_ran_each_report(tmp_path
     assert (seen["started"], seen["finished"]) == (4, 4)
     reports = seen["reports"]
     assert isinstance(reports, list)
-    assert {worker for worker, _ in reports} <= {"gw0", "gw1"}  # pyright: ignore[reportUnknownVariableType]
-    assert len({uid for _, uid in reports}) == 1  # pyright: ignore[reportUnknownVariableType]
+    assert {worker for worker, _ in reports} <= {"gw0", "gw1"}
+    assert len({uid for _, uid in reports}) == 1
 
 
 def test_with_n_and_x_the_controller_interrupts_as_xdist(tmp_path: Path) -> None:

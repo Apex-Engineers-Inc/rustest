@@ -51,7 +51,7 @@ def test_an_unused_session_costs_no_number(temproot: Path) -> None:
 def test_a_live_sessions_directory_is_never_removed(temproot: Path) -> None:
     live = _used_session()
     root = live.parent
-    _basetemp._session = None  # pyright: ignore[reportPrivateUsage] # another process holds it
+    _basetemp._session = None  # another process holds it
     for _ in range(4):
         _ = _used_session()
     _basetemp.release()

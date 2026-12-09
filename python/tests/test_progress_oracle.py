@@ -17,6 +17,7 @@ import json
 import os
 import random
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -77,7 +78,9 @@ _REASONS = {
 _REASON_STATUSES = {"skipped", "xfailed", "xpassed"}
 
 
-def _pytest(tree: Path, columns: int, args: list[str], report: Path | None = None):
+def _pytest(
+    tree: Path, columns: int, args: list[str], report: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     env = clean_env("PY_COLORS", "NO_COLOR", "FORCE_COLOR")
     env["COLUMNS"] = str(columns)
     argv = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--color=no", *args]
@@ -126,7 +129,8 @@ def _events(
     else:
         rng = random.Random(shuffle_seed)
         rng.shuffle(results)
-        bursts, i = [], 0
+        bursts = []
+        i = 0
         while i < len(results):
             step = rng.randint(1, 9)
             bursts.append(results[i : i + step])
@@ -170,7 +174,7 @@ def test_renderer_matches_pytest_byte_for_byte(
     report = tmp_path / "report.json"
     proc = _pytest(tree, columns, ["--tb=no", "--no-summary", *flags], report)
     assert proc.returncode == 1, proc.stdout + proc.stderr
-    statuses: dict[str, str] = json.loads(report.read_text(encoding="utf-8"))["statuses"]
+    statuses = json.loads(report.read_text(encoding="utf-8"))["statuses"]
     assert len(statuses) == (62 if stopped else 69)  # -x stops at the first failure
     expected = _progress_section(proc.stdout)
 
@@ -188,7 +192,7 @@ def test_a_cwd_below_the_rootdir_prints_pytest_relative_paths(tree: Path, tmp_pa
     for flags, verbosity in (([], 0), (["-v"], 1)):
         report = tmp_path / f"r{verbosity}.json"
         proc = _pytest(tree / "sub", 80, ["--tb=no", "--no-summary", *flags, ".."], report)
-        statuses: dict[str, str] = json.loads(report.read_text(encoding="utf-8"))["statuses"]
+        statuses = json.loads(report.read_text(encoding="utf-8"))["statuses"]
         ids = list(statuses)  # a full run: every id, rootdir-relative, in run order
         out = io.StringIO()
         renderer = Progress(out, verbosity=verbosity, width=80, cwd=str(tree / "sub"))
@@ -209,7 +213,7 @@ def test_rustest_stdout_progress_equals_pytests(
         # `-x` stops *dispatching* at a file boundary; with four workers another file is
         # already running when the failure lands, so what else prints is a race, not a
         # rendering rule.  Serial `-x` is the comparable claim.
-        pytest.skip("-x with a pool is nondeterministic by design")
+        pytest.skip("-x with a pool is nondeterministic by design")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
     flags = _MODES[mode][0]
     expected = _progress_section(_pytest(tree, columns, ["--tb=no", "--no-summary", *flags]).stdout)
     assert len(expected) > 40
@@ -270,7 +274,7 @@ def test_coloured_renderer_matches_pytest_color_yes(
     flags, verbosity, capture, _ = _MODES[mode]
     report = tmp_path / "report.json"
     proc = _pytest(tree, columns, ["--color=yes", "--tb=no", "--no-summary", *flags], report)
-    statuses: dict[str, str] = json.loads(report.read_text(encoding="utf-8"))["statuses"]
+    statuses = json.loads(report.read_text(encoding="utf-8"))["statuses"]
     expected = _progress_section(proc.stdout)
     assert "\x1b[32m" in expected
 

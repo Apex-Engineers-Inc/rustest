@@ -86,7 +86,7 @@ def test_unittest_case_in_a_block_carries_the_block_segment_too(tmp_path: Path) 
     explicitly. Without that, two blocks each defining an identically-named `TestCase`
     subclass and method produce IDENTICAL wire ids, a genuine id collision.
     """
-    from rustest._worker import ExecutionPlan, collect_module
+    from rustest._worker import CollectedTestDict, ExecutionPlan, collect_module
     import types
 
     source = (
@@ -98,7 +98,7 @@ def test_unittest_case_in_a_block_carries_the_block_segment_too(tmp_path: Path) 
 
     def collect(
         block_segment: str,
-    ) -> tuple[dict[str, dict[str, object]], dict[str, ExecutionPlan]]:
+    ) -> tuple[dict[str, CollectedTestDict], dict[str, ExecutionPlan]]:
         module = types.ModuleType("block_probe_unittest")
         module.__file__ = str(tmp_path / "page.md")
         exec(source, module.__dict__)

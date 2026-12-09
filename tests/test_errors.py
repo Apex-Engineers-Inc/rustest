@@ -28,13 +28,13 @@ def test_runtime_error():
 def test_type_error():
     """Test that type errors are properly caught and reported."""
     with raises(TypeError):
-        result = "string" + 5
+        result = "string" + 5  # ty: ignore[unsupported-operator]
 
 
 def test_zero_division():
     """Test that zero division errors are properly caught and reported."""
     with raises(ZeroDivisionError):
-        result = 1 / 0
+        result = 1 / 0  # ty: ignore[division-by-zero]
 
 
 def test_fixture_error_handling():

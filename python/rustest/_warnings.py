@@ -19,9 +19,10 @@ is a different feature. attrs' ``tests/test_packaging.py`` reads ``recwarn.list`
 
 from __future__ import annotations
 
+import builtins
 import warnings
 from types import TracebackType
-from typing import Iterator
+from typing import Iterator, override
 
 
 class WarningsRecorder(warnings.catch_warnings):
@@ -44,7 +45,7 @@ class WarningsRecorder(warnings.catch_warnings):
         self._list: list[warnings.WarningMessage] = []
 
     @property
-    def list(self) -> list[warnings.WarningMessage]:
+    def list(self) -> builtins.list[warnings.WarningMessage]:
         """The recorded warnings, in the order they were raised."""
         return self._list
 
@@ -90,7 +91,8 @@ class WarningsRecorder(warnings.catch_warnings):
     # (its own annotation is `-> Self`, with `catch_warnings` untyped-generic underneath).
     # Reproducing the *return value* is the compatibility requirement; the checker's
     # complaint is about a stdlib signature neither project controls.
-    def __enter__(self) -> "WarningsRecorder":  # pyright: ignore[reportIncompatibleMethodOverride]
+    @override
+    def __enter__(self) -> "WarningsRecorder":  # ty: ignore[incompatible-method-override]
         """Port of l. 229-238.
 
         Returns ``self``, not the raw list ``catch_warnings(record=True)`` hands back --
@@ -106,6 +108,7 @@ class WarningsRecorder(warnings.catch_warnings):
         warnings.simplefilter("always")
         return self
 
+    @override
     def __exit__(
         self,
         exc_type: type[BaseException] | None,

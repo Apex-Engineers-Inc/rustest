@@ -164,7 +164,9 @@ def _entry_from(fn: Any) -> TracebackEntry:
     except Exception as exc:
         tb = exc.__traceback__
         assert tb is not None and tb.tb_next is not None
-        return Traceback(tb)[1]
+        entry = Traceback(tb)[1]
+        assert isinstance(entry, TracebackEntry)
+        return entry
     raise AssertionError("the callable did not raise")
 
 
@@ -222,7 +224,7 @@ def test_filter_requires_its_argument() -> None:
     entry = _entry_from(_multiline_failure)
     tb = Traceback([entry])
     with pytest.raises(TypeError):
-        tb.filter()  # pyright: ignore[reportCallIssue]
+        tb.filter()  # ty: ignore[missing-argument]  # the missing argument IS the test
 
 
 def test_filter_accepts_a_predicate() -> None:
@@ -303,6 +305,8 @@ def test_entry_str_renders_only_the_header_for_a_compound_statement() -> None:
         tb = exc.__traceback__
         assert tb is not None and tb.tb_next is not None
         entry = Traceback(tb)[1]
+    else:
+        raise AssertionError("with_block did not raise")
     rendered = str(entry)
     assert rendered.endswith('raise ValueError("boom")\n')
     assert "with open(" not in rendered
@@ -323,6 +327,8 @@ def test_entry_str_is_byte_identical_to_pytests() -> None:
         raw = exc.__traceback__
         assert raw is not None and raw.tb_next is not None
         raw = raw.tb_next
+    else:
+        raise AssertionError("boom did not raise")
     assert str(TracebackEntry(raw)) == str(PytestEntry(raw))
 
 
@@ -337,6 +343,8 @@ def test_source_span_is_byte_identical_to_pytests() -> None:
         raw = exc.__traceback__
         assert raw is not None and raw.tb_next is not None
         raw = raw.tb_next
+    else:
+        raise AssertionError("_multiline_failure did not raise")
     ours = TracebackEntry(raw).source
     theirs = PytestEntry(raw).source
     assert ours is not None and theirs is not None

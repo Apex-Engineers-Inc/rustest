@@ -24,7 +24,7 @@ def test_set_level_and_at_level_accept_a_level_name() -> None:
             logger.debug("debug")
         logger.debug("dropped")
         assert caplog.messages == ["info", "debug"]
-        caplog._finalize()  # pyright: ignore[reportPrivateUsage]
+        caplog._finalize()
     assert logger.level == logging.NOTSET
 
 

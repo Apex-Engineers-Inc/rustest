@@ -343,7 +343,7 @@ def {test_name}():
         try:
             (tmp_path / "venv_link").symlink_to(venv_dir, target_is_directory=True)
         except (OSError, NotImplementedError):
-            pytest.skip("Symlinks not supported on this system")
+            pytest.skip("Symlinks not supported on this system")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
 
         ours = sorted(self._collect(tmp_path))
         theirs = sorted(self._collect_with_pytest(tmp_path))

@@ -740,4 +740,4 @@ def test_importing_the_extension_leaves_the_gil_off() -> None:
     import rustest.rust
 
     assert rustest.rust is not None
-    assert not sys._is_gil_enabled()  # pyright: ignore[reportAttributeAccessIssue]
+    assert not sys._is_gil_enabled()  # ty: ignore[missing-attribute]

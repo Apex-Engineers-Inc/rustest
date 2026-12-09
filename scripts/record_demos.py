@@ -231,7 +231,7 @@ def _record(scene: dict[str, Any]) -> Path:
         emit(AFTER_RUN, PROMPT)
         transcript += PROMPT
     finally:
-        if tmp:
+        if tmp is not None and tmp != "":
             shutil.rmtree(tmp, ignore_errors=True)
 
     rows = max(MIN_ROWS, min(MAX_ROWS, _rows_used(transcript, cols)))

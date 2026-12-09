@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from conformance.__main__ import _pinned_run  # pyright: ignore[reportPrivateUsage]
+from conformance.__main__ import _pinned_run
 from conformance.harness.grade import load_case_args, load_pinned
 from conformance.harness.runners import run_pytest_full
 
 CORPUS = Path(__file__).resolve().parent.parent / "corpus"
-PINNED = sorted(path.parent for path in CORPUS.rglob("case.toml") if load_pinned(path.parent))
+PINNED = sorted(path.parent for path in CORPUS.rglob("case.toml") if bool(load_pinned(path.parent)))
 
 
 def test_every_pin_names_the_versions_it_came_from() -> None:

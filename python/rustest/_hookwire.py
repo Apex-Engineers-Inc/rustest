@@ -178,7 +178,7 @@ def start(
     if isinstance(controller, dict) and "xdist" in plugins:
         # What xdist's `pytest_cmdline_main` leaves on the controller (only) before
         # `pytest_configure` for `-n N`; its workers see `tx == []` (probed).
-        workers = int(cast("dict[str, object]", controller).get("workers", 2))  # pyright: ignore[reportArgumentType]
+        workers = int(cast("dict[str, Any]", controller).get("workers", 2))
         options.update(tx=["popen"] * workers, numprocesses=workers, dist="load")
     raw_ini = context.get("ini")  # the ini file's values: what `addini` keys are read from
     ini: dict[str, object] = (

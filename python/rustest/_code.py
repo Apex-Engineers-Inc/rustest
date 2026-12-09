@@ -47,7 +47,7 @@ import types
 import warnings
 from bisect import bisect_right
 from pathlib import Path
-from typing import Any, Iterator, Sequence, overload
+from typing import Any, Iterator, Sequence, cast, overload, override
 
 
 class Source:
@@ -68,6 +68,7 @@ class Source:
         else:
             self.lines = list(obj)
 
+    @override
     def __eq__(self, other: object) -> bool:
         if isinstance(other, Source):
             return self.lines == other.lines
@@ -75,6 +76,7 @@ class Source:
             return str(self) == other
         return NotImplemented
 
+    @override
     def __hash__(self) -> int:
         return hash(tuple(self.lines))
 
@@ -97,6 +99,7 @@ class Source:
     def __len__(self) -> int:
         return len(self.lines)
 
+    @override
     def __str__(self) -> str:
         return "\n".join(self.lines)
 
@@ -163,8 +166,8 @@ def get_statement_startend2(lineno: int, node: ast.AST) -> tuple[int, int | None
                     values.append(d.lineno - 1)
             values.append(x.lineno - 1)
             for name in ("finalbody", "orelse"):
-                val: list[ast.stmt] | None = getattr(x, name, None)
-                if val:
+                val = cast("list[ast.stmt] | None", getattr(x, name, None))
+                if val is not None and val:
                     # Treat the finally/orelse part as its own statement.
                     values.append(val[0].lineno - 1 - 1)
     values.sort()
@@ -255,9 +258,11 @@ class Code:
         super().__init__()
         self.raw = obj
 
+    @override
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Code) and self.raw == other.raw
 
+    @override
     def __hash__(self) -> int:
         return hash(self.raw)
 
@@ -479,9 +484,11 @@ class TracebackEntry:
             return bool(tbh(excinfo))
         return bool(tbh)
 
+    @override
     def __repr__(self) -> str:
         return f"<TracebackEntry {self.frame.code.path}:{self.lineno + 1}>"
 
+    @override
     def __str__(self) -> str:
         """Port of l. 337-348.
 
@@ -587,6 +594,7 @@ class Traceback(list[TracebackEntry]):
             fn = excinfo_or_fn
         return Traceback(list(filter(fn, self)))
 
+    @override
     def __getitem__(self, key: Any) -> Any:
         """A slice of a ``Traceback`` is a ``Traceback``; an index is an entry.
 
@@ -597,5 +605,6 @@ class Traceback(list[TracebackEntry]):
             return Traceback(list.__getitem__(self, key))
         return list.__getitem__(self, key)
 
+    @override
     def __repr__(self) -> str:
         return f"<Traceback {list(self)!r}>"

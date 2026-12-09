@@ -30,7 +30,7 @@ def test_asyncio_mark_with_loop_scope():
     async def test_func():
         await asyncio.sleep(0.001)
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"]["loop_scope"] == "module"
 
 
@@ -153,7 +153,7 @@ def test_asyncio_mark_with_all_scopes():
         async def test_func():
             await asyncio.sleep(0.001)
 
-        marks = test_func.__rustest_marks__
+        marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
         assert marks[0]["kwargs"]["loop_scope"] == scope
 
 
@@ -223,7 +223,7 @@ def test_asyncio_mark_default_loop_scope():
     async def test_func():
         pass
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     # When loop_scope is not specified, kwargs should be empty
     # This allows Rust's smart loop scope detection to work
     assert "loop_scope" not in marks[0]["kwargs"]
@@ -237,7 +237,7 @@ def test_asyncio_combined_with_other_marks():
     async def test_func():
         await asyncio.sleep(0.001)
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     mark_names = [m["name"] for m in marks]
     assert "asyncio" in mark_names
     assert "slow" in mark_names
@@ -255,7 +255,7 @@ def test_asyncio_mark_with_timeout():
     async def test_func():
         await asyncio.sleep(0.001)
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"]["timeout"] == 5.0
 
 
@@ -266,7 +266,7 @@ def test_asyncio_mark_with_timeout_and_loop_scope():
     async def test_func():
         await asyncio.sleep(0.001)
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"]["loop_scope"] == "module"
     assert marks[0]["kwargs"]["timeout"] == 10.0
 
@@ -278,7 +278,7 @@ def test_asyncio_mark_timeout_integer():
     async def test_func():
         await asyncio.sleep(0.001)
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"]["timeout"] == 5
 
 
@@ -307,7 +307,7 @@ def test_asyncio_mark_timeout_invalid_type_raises():
 
     with pytest.raises(TypeError, match="timeout must be a number"):
 
-        @mark.asyncio(timeout="5")  # type: ignore[arg-type]
+        @mark.asyncio(timeout="5")  # ty: ignore[dynamic-function-decorator-return, invalid-argument-type]
         async def test_func():
             pass
 
@@ -319,7 +319,7 @@ def test_asyncio_mark_timeout_none_allowed():
     async def test_func():
         await asyncio.sleep(0.001)
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     # timeout=None means no timeout, should not be in kwargs
     assert "timeout" not in marks[0]["kwargs"]
 
@@ -333,11 +333,11 @@ def test_asyncio_mark_timeout_on_class():
             await asyncio.sleep(0.001)
 
     # Check class has the mark
-    class_marks = TestAsyncClass.__rustest_marks__
+    class_marks = TestAsyncClass.__rustest_marks__  # ty: ignore[missing-attribute]
     assert class_marks[0]["kwargs"]["timeout"] == 5.0
 
     # Check method has the mark propagated
-    method_marks = TestAsyncClass.test_method.__rustest_marks__
+    method_marks = TestAsyncClass.test_method.__rustest_marks__  # ty: ignore[missing-attribute]
     # Should have at least one mark with timeout
     timeouts = [
         m["kwargs"].get("timeout") for m in method_marks if "timeout" in m.get("kwargs", {})
@@ -352,5 +352,5 @@ def test_asyncio_mark_small_timeout():
     async def test_func():
         await asyncio.sleep(0.0001)
 
-    marks = test_func.__rustest_marks__
+    marks = test_func.__rustest_marks__  # ty: ignore[missing-attribute]
     assert marks[0]["kwargs"]["timeout"] == 0.001

@@ -134,7 +134,7 @@ def require_coverage() -> None:
     N identical tracebacks from N workers that already imported the suite.
     """
     try:
-        import coverage  # noqa: F401  # pyright: ignore[reportUnusedImport]
+        import coverage  # noqa: F401
     except ImportError as exc:  # pragma: no cover - exercised by the packaging gate, not here
         raise CoverageUnavailableError(
             "--cov needs coverage.py, which is an optional extra: install it with"
@@ -262,7 +262,7 @@ class LineMonitor:
         would report a green 0 %.
         """
         from coverage.files import TreeMatcher, canonical_filename
-        from coverage.inorout import _add_third_party_paths  # pyright: ignore[reportPrivateUsage]
+        from coverage.inorout import _add_third_party_paths
 
         # coverage.py's `InOrOut.__init__` (l. 219-226): source dirs are canonicalised, and a
         # `source` entry that is not a directory becomes a source *package* instead.  rustest
@@ -528,7 +528,7 @@ def combine_and_report(
     if "annotate" in chosen:
         directory = chosen["annotate"]
         cov.annotate(ignore_errors=True, directory=directory)
-        where = f"to dir {directory}" if directory else "next to source"
+        where = f"to dir {directory}" if bool(directory) else "next to source"
         _ = stream.write(f"Coverage annotated source written {where}\n")
     if "html" in chosen:
         _ = cov.html_report(ignore_errors=True, directory=chosen["html"])

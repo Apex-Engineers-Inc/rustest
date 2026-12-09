@@ -57,12 +57,12 @@ def survey_target(name: str, rounds: int, *, tree: bool) -> dict[str, Any]:
     real.ensure_repo(target)
     real.ensure_env(target)
     if tree:
-        real._verify_tree(target)  # pyright: ignore[reportPrivateUsage]
+        real._verify_tree(target)
     else:
         real.verify_env(target)
         real.assert_build_is_current(target)
     real.ensure_xdist(target)
-    before = real._git_status(target)  # pyright: ignore[reportPrivateUsage]
+    before = real._git_status(target)
     tmp = real.WORK_DIR / "_runs" / f"survey-{name}"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -104,7 +104,7 @@ def survey_target(name: str, rounds: int, *, tree: bool) -> dict[str, Any]:
             warm[label].append(run.duration_record)
         runs.append(this)
 
-    if real._git_status(target) != before:  # pyright: ignore[reportPrivateUsage]
+    if real._git_status(target) != before:
         errors["tree"] = "the run changed tracked files in the suite's clone"
     oracles = [r["pytest"] for r in runs if "pytest" in r]
     # The suite's own nondeterminism: any id pytest itself did not report identically in
@@ -158,7 +158,7 @@ def render(rows: list[dict[str, Any]]) -> str:
 
     def ratio(row: dict[str, Any], base: str, leg: str) -> str:
         a, b = _median(row["seconds"][base]), _median(row["seconds"].get(leg, []))
-        return f"{a / b:.2f}x" if a and b else ""
+        return f"{a / b:.2f}x" if bool(a) and bool(b) else ""
 
     def agree(row: dict[str, Any]) -> list[object]:
         # A serial-only suite is graded on its one-worker leg.

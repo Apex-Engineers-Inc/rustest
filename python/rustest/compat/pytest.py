@@ -24,7 +24,7 @@ from pprint import pformat
 from re import Pattern
 from types import GenericAlias
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import Any, NoReturn, TYPE_CHECKING, override
 
 # Import rustest's actual implementations
 from rustest.decorators import (
@@ -207,7 +207,7 @@ def exit(reason: str = "", returncode: int | None = None) -> NoReturn:  # noqa: 
 
 # pytest exposes the exception class as an attribute of the function it is raised by
 # (`_pytest/outcomes.py::_with_exception`), so `except pytest.exit.Exception` works.
-exit.Exception = Exit  # pyright: ignore[reportFunctionMemberAccess]
+exit.Exception = Exit  # ty: ignore[missing-attribute]  # pytest hangs the class off the function
 
 
 class _PytestMarkCompat:
@@ -331,7 +331,7 @@ def _from_conftest() -> bool:
     has run, after the *initial* conftests are imported; telling those apart from later ones
     needs the collection tree, so no conftest is checked (a missed warning, never a false one).
     """
-    frame = sys._getframe(2)  # pyright: ignore[reportPrivateUsage]
+    frame = sys._getframe(2)
     return frame.f_code.co_filename.endswith("conftest.py")
 
 
@@ -538,12 +538,10 @@ class WarningsChecker(_WarningsRecorder):
         msg = "exceptions must be derived from Warning, not %s"
         if isinstance(expected_warning, tuple):
             for exc in expected_warning:
-                if not issubclass(exc, Warning):  # pyright: ignore[reportUnnecessaryIsInstance]
+                if not issubclass(exc, Warning):
                     raise TypeError(msg % type(exc))
             expected_warning_tup = expected_warning
-        elif isinstance(expected_warning, type) and issubclass(  # pyright: ignore[reportUnnecessaryIsInstance]
-            expected_warning, Warning
-        ):
+        elif isinstance(expected_warning, type) and issubclass(expected_warning, Warning):
             expected_warning_tup = (expected_warning,)
         else:
             raise TypeError(msg % type(expected_warning))
@@ -557,6 +555,7 @@ class WarningsChecker(_WarningsRecorder):
             self.match_expr is None or re.search(self.match_expr, str(warning.message))
         )
 
+    @override
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         super().__exit__(exc_type, exc_val, exc_tb)
 
@@ -840,10 +839,11 @@ def _expose_vendored_py() -> None:
     import types
 
     spec = importlib.machinery.PathFinder.find_spec("_pytest")
-    if spec is None or not spec.submodule_search_locations:
+    locations = None if spec is None else spec.submodule_search_locations
+    if locations is None or not locations:
         return
     package = types.ModuleType("_pytest._py")
-    package.__path__ = [os.path.join(where, "_py") for where in spec.submodule_search_locations]
+    package.__path__ = [os.path.join(where, "_py") for where in locations]
     sys.modules["_pytest._py"] = package
     from rustest import _pytest_stub
 

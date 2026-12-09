@@ -27,6 +27,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from types import CodeType
+from typing import Any
 
 import pytest
 
@@ -119,8 +121,8 @@ def test_the_monitor_records_only_lines_inside_the_source_tree(tmp_path: Path) -
     monitor = LineMonitor([str(tmp_path / "measured")], str(tmp_path))
     monitor.start()
     try:
-        import other  # pyright: ignore[reportMissingImports]
-        import sample  # pyright: ignore[reportMissingImports]
+        import other  # ty: ignore[import-not-found]
+        import sample  # ty: ignore[import-not-found]
 
         _ = sample.taken(True)
         _ = other.helper()
@@ -151,16 +153,16 @@ def test_a_line_in_a_loop_is_recorded_once_and_then_disabled(tmp_path: Path) -> 
     sys.path.insert(0, str(tmp_path / "src"))
     monitor = LineMonitor([str(tmp_path / "src")], str(tmp_path))
     calls: list[int] = []
-    original = monitor._on_line  # pyright: ignore[reportPrivateUsage]
+    original = monitor._on_line
 
-    def counting(code: object, line_number: int) -> object:
+    def counting(code: CodeType, line_number: int) -> object:
         calls.append(line_number)
-        return original(code, line_number)  # pyright: ignore[reportArgumentType]
+        return original(code, line_number)
 
-    monitor._on_line = counting  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]
+    monitor._on_line = counting
     monitor.start()
     try:
-        import hot  # pyright: ignore[reportMissingImports]
+        import hot  # ty: ignore[import-not-found]
 
         _ = hot.spin(1000)
         _ = hot.spin(1000)
@@ -223,7 +225,7 @@ def test_annotation_code_objects_are_not_measured(tmp_path: Path) -> None:
     monitor = LineMonitor([str(tmp_path / "src")], str(tmp_path))
     monitor.start()
     try:
-        import ann  # pyright: ignore[reportMissingImports]
+        import ann  # ty: ignore[import-not-found]
 
         assert "value" in ann.peek()
     finally:
@@ -519,15 +521,15 @@ def test_the_reporter_is_built_with_branches_off(tmp_path: Path) -> None:
     built: list[object] = []
     original = coverage.Coverage
 
-    class Recording(original):  # pyright: ignore[reportUntypedBaseClass]
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            super().__init__(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+    class Recording(original):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
             built.append(self)
 
     cwd = os.getcwd()
     os.chdir(tmp_path)
     try:
-        coverage.Coverage = Recording  # pyright: ignore[reportAttributeAccessIssue]
+        coverage.Coverage = Recording  # ty: ignore[invalid-assignment]
         _ = _coverage.combine_and_report(
             data_dir=str(data_dir),
             sources=[str(tmp_path)],
@@ -536,7 +538,7 @@ def test_the_reporter_is_built_with_branches_off(tmp_path: Path) -> None:
             stream=io.StringIO(),
         )
     finally:
-        coverage.Coverage = original  # pyright: ignore[reportAttributeAccessIssue]
+        coverage.Coverage = original
         os.chdir(cwd)
 
     assert built, "combine_and_report must build a Coverage object"
@@ -585,7 +587,7 @@ def test_the_per_worker_data_directory_is_removed(tmp_path: Path) -> None:
     this suite running in parallel: it can fail because someone else's run is mid-flight, and it
     can pass while leaking, if another run happens to clean up in the same window.
     """
-    from rustest.core import _CoverageRun  # pyright: ignore[reportPrivateUsage]
+    from rustest.core import _CoverageRun
 
     _write(tmp_path / "pytest.ini", "[pytest]\n")
     (tmp_path / "src").mkdir()
@@ -723,7 +725,7 @@ def test_the_wire_object_is_omitted_without_cov_and_shaped_like_the_contract(
     The keys and their spelling are `src/engine/protocol.rs::CoverageWire`'s golden line; the
     `None` is what makes a plain run's `init` byte-identical to the pre-v5 form.
     """
-    from rustest.core import _CoverageRun  # pyright: ignore[reportPrivateUsage]
+    from rustest.core import _CoverageRun
 
     assert _CoverageRun.disabled().wire is None
 

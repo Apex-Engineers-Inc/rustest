@@ -36,7 +36,7 @@ class TestExtendedFixture:
 
     def test_fixture_can_return_complex_types(self) -> None:
         @fixture
-        def dict_fixture() -> dict:
+        def dict_fixture() -> dict[str, object]:
             return {"key": "value"}
 
         result = dict_fixture()
@@ -119,7 +119,7 @@ class TestExtendedParametrize:
         ]
 
         @parametrize(("dict_val", "list_val"), complex_data)
-        def test_func(dict_val: dict, list_val: list) -> None:
+        def test_func(dict_val: dict[str, object], list_val: list[object]) -> None:
             pass
 
         cases = getattr(test_func, "__rustest_parametrization__")
@@ -158,7 +158,7 @@ class TestExtendedParametrize:
     def test_parametrize_rejects_none_as_argnames(self) -> None:
         with pytest.raises(TypeError):
 
-            @parametrize(None, [(1,)])  # type: ignore
+            @parametrize(None, [(1,)])
             def _(_: int) -> None:
                 pass
 
@@ -192,7 +192,7 @@ class TestExtendedParametrize:
 
     def test_parametrize_with_tuple_values(self) -> None:
         @parametrize("data", [(1, 2), (3, 4)])
-        def test_func(data: tuple) -> tuple:
+        def test_func(data: tuple[object, ...]) -> tuple[object, ...]:
             return data
 
         cases = getattr(test_func, "__rustest_parametrization__")

@@ -12,7 +12,8 @@ import io
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
+from typing import Any, override
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,7 @@ class Keyboard:
         self.answers: list[str | None] = []
 
     @contextlib.contextmanager
-    def raw(self) -> Iterator[None]:
+    def raw(self) -> Generator[None]:
         yield
 
     def read(self) -> str | None:
@@ -101,16 +102,16 @@ class Session:
         keys: list[tuple[float, str]],
         results: list[tuple[int, list[str]]] | None = None,
         run_takes: float = 0.0,
-        **options: object,
+        **options: Any,
     ) -> None:
         self.clock = Clock()
         self.keyboard = Keyboard(self.clock, keys)
         self.disk = Disk(self.clock, steps)
         self.out = io.StringIO()
         self.specs: list[RunSpec] = []
-        self._results = list(results or [])
+        self._results: list[tuple[int, list[str]]] = list(results or [])
         self._run_takes = run_takes
-        self.options = options
+        self.options: dict[str, Any] = options
 
     def run(self, spec: RunSpec) -> tuple[int, list[str]]:
         self.specs.append(spec)
@@ -130,7 +131,7 @@ class Session:
             out=self.out,
             clock=self.clock,
             sleep=self.clock.sleep,
-            **self.options,  # pyright: ignore[reportArgumentType]
+            **self.options,
         )
 
 
@@ -334,13 +335,13 @@ def test_ctrl_c_while_idle_quits_and_ctrl_c_during_a_run_does_not() -> None:
             raise KeyboardInterrupt
         return original(spec)
 
-    interrupted.run = run  # pyright: ignore[reportAttributeAccessIssue]
+    interrupted.run = run
     assert interrupted.go() == 0
     assert "interrupted" in interrupted.out.getvalue()
     assert len(interrupted.specs) == 1  # the first run died, the second ran
 
     idle = Session([(0, _snap(test_a=1))], keys=[])
-    idle.keyboard.read = lambda: (_ for _ in ()).throw(KeyboardInterrupt())  # pyright: ignore
+    idle.keyboard.read = lambda: (_ for _ in ()).throw(KeyboardInterrupt())
     assert idle.go() == 0
 
 
@@ -470,6 +471,7 @@ def test_the_next_scan_waits_after_the_last_one_ended_and_backs_off_when_slow() 
             self.takes = takes
             self.starts: list[float] = []
 
+        @override
         def __call__(self) -> _watch.Snapshot:
             self.starts.append(self.clock.now)
             self.clock.now += self.takes
@@ -495,7 +497,7 @@ def test_an_idle_watch_scans_a_bounded_number_of_times() -> None:
         counter[0] += 1
         return original()
 
-    session.disk = counting  # pyright: ignore[reportAttributeAccessIssue]
+    session.disk = counting  # ty: ignore[invalid-assignment]
     _ = session.go()
     assert counter[0] <= 30.0 / _watch.POLL + 3
 
@@ -721,8 +723,8 @@ def test_posix_keys_are_read_from_the_fd_not_from_buffered_stdin(
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "stdin", FakeStdin)
     keys = TerminalKeys()
-    keys._select = lambda r, w, x, t: (r if chunks else [], [], [])  # pyright: ignore
-    keys._read = lambda fd, n: (calls.append(f"os.read({fd})"), chunks.pop(0))[1]  # pyright: ignore
+    keys._select = lambda r, w, x, t: (r if chunks else [], [], [])
+    keys._read = lambda fd, n: (calls.append(f"os.read({fd})"), chunks.pop(0))[1]
 
     assert [keys.read(), keys.read(), keys.read(), keys.read()] == [None, "f", "q", None]
     assert calls == ["os.read(7)"] * 3  # nothing went through `sys.stdin.read`
@@ -764,14 +766,15 @@ class _FakeTty:
         self.termios.log.append("cbreak")
 
 
-def _cbreak() -> tuple[_watch._Cbreak, _FakeTermios, _FakeSignals, list[tuple[int, int]]]:  # pyright: ignore
-    termios, signals, kills = _FakeTermios(), _FakeSignals(), []
-    mode = _watch._Cbreak(  # pyright: ignore[reportPrivateUsage]
+def _cbreak() -> tuple[_watch._Cbreak, _FakeTermios, _FakeSignals, list[tuple[int, int]]]:
+    termios, signals = _FakeTermios(), _FakeSignals()
+    kills: list[tuple[int, int]] = []
+    mode = _watch._Cbreak(
         3,
         termios,
         _FakeTty(termios),
-        signals,
-        lambda pid, number: kills.append((pid, number)),  # pyright: ignore
+        signals,  # ty: ignore[invalid-argument-type]
+        lambda pid, number: kills.append((pid, number)),
     )
     return mode, termios, signals, kills
 
@@ -779,7 +782,7 @@ def _cbreak() -> tuple[_watch._Cbreak, _FakeTermios, _FakeSignals, list[tuple[in
 def test_cbreak_restores_the_terminal_and_the_handlers_on_leaving() -> None:
     mode, termios, signals, _ = _cbreak()
     mode.enter()
-    assert termios.mode == "cbreak" and signals.handlers[15] == mode._on_term  # pyright: ignore
+    assert termios.mode == "cbreak" and signals.handlers[15] == mode._on_term
     mode.leave()
     assert termios.mode == "cooked"
     assert signals.handlers == {15: "old-term", 20: "old-tstp", 18: "old-cont"}
@@ -790,7 +793,7 @@ def test_sigterm_raises_systemexit_so_the_finally_that_restores_the_mode_runs() 
     mode.enter()
     with pytest.raises(SystemExit) as raised:
         try:
-            mode._on_term(15, None)  # pyright: ignore[reportPrivateUsage]
+            mode._on_term(15, None)
         finally:
             mode.leave()
     assert raised.value.code == 143 and termios.mode == "cooked"
@@ -800,12 +803,12 @@ def test_ctrl_z_restores_the_mode_stops_the_process_and_resumes_in_cbreak() -> N
     mode, termios, signals, kills = _cbreak()
     mode.enter()
 
-    mode._on_tstp(20, None)  # pyright: ignore[reportPrivateUsage]
+    mode._on_tstp(20, None)
     assert termios.mode == "cooked"  # the shell gets a normal terminal while stopped
     assert signals.handlers[20] == signals.SIG_DFL and kills == [(os.getpid(), 20)]
 
-    mode._on_cont(18, None)  # pyright: ignore[reportPrivateUsage]
-    assert termios.mode == "cbreak" and signals.handlers[20] == mode._on_tstp  # pyright: ignore
+    mode._on_cont(18, None)
+    assert termios.mode == "cbreak" and signals.handlers[20] == mode._on_tstp
 
 
 def test_a_cancelled_prompt_is_none(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -169,7 +169,7 @@ def _context(label: str, proc: subprocess.CompletedProcess[str]) -> str:
 
 def _assert_matches_pytest(
     tree: Path, args: list[str] | None = None, *, counts: bool = True
-) -> tuple[dict[str, int], dict[str, object]]:
+) -> tuple[dict[str, int], dict[str, Any]]:
     """Run both engines on the same tree; diff the outcome counts and the exit code.
 
     ``counts=False`` compares the exit code only, for the one shape where pytest's buckets
@@ -185,7 +185,7 @@ def _assert_matches_pytest(
     ours = _run_v2(tree, [*args, "--report-json", str(report_path)])
     where = f"tree={tree} args={args}\n{_context('pytest', oracle)}\n{_context('v2', ours)}"
 
-    report: dict[str, object] = json.loads(report_path.read_text(encoding="utf-8"))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
     actual = _v2_counts(report)
     if counts:
         expected = _pytest_counts(oracle.stdout)
@@ -351,7 +351,7 @@ def test_results_stay_in_manifest_order_across_a_worker_pool(tmp_path: Path) -> 
         report_path = tree / f".r{workers}.json"
         proc = _run_v2(tree, ["-n", workers, "--report-json", str(report_path)])
         assert proc.returncode == 0, _context("v2", proc)
-        report: dict[str, object] = json.loads(report_path.read_text(encoding="utf-8"))
+        report = json.loads(report_path.read_text(encoding="utf-8"))
         tests = report["tests"]
         assert isinstance(tests, list)
         orders.append([str(test["id"]) for test in tests])
@@ -723,7 +723,7 @@ def test_the_json_report_is_schema_v2_with_six_statuses(tmp_path: Path) -> None:
     proc = _run_v2(tree, ["--report-json", str(report_path)])
     assert proc.returncode == 1, _context("v2", proc)
 
-    report: dict[str, object] = json.loads(report_path.read_text(encoding="utf-8"))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["version"] == 2
     assert report["exit_code"] == 1
     assert report["summary"] == {
@@ -735,7 +735,7 @@ def test_the_json_report_is_schema_v2_with_six_statuses(tmp_path: Path) -> None:
         "xpassed": 1,
         "error": 1,
         "deselected": 0,
-        "duration": pytest.approx(report["summary"]["duration"]),  # pyright: ignore[reportIndexIssue]
+        "duration": pytest.approx(report["summary"]["duration"]),
     }
     assert report["collection_errors"] == []
 
@@ -761,7 +761,7 @@ def test_the_json_report_records_deselection_and_collection_errors(tmp_path: Pat
     proc = _run_v2(tree, ["-k", "one", "--report-json", str(report_path)])
     assert proc.returncode == 2, _context("v2", proc)
 
-    report: dict[str, object] = json.loads(report_path.read_text(encoding="utf-8"))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
     summary = report["summary"]
     assert isinstance(summary, dict)
     assert summary["deselected"] == 1
@@ -1227,7 +1227,7 @@ def test_the_separator_arithmetic_is_pytests_own(sepchar: str, title: str) -> No
     buffer = io.StringIO()
     TerminalWriter(buffer).sep(sepchar, title)
 
-    assert core._sep(sepchar, title) == buffer.getvalue().rstrip("\n")  # pyright: ignore[reportPrivateUsage]
+    assert core._sep(sepchar, title) == buffer.getvalue().rstrip("\n")
 
 
 # --------------------------------------------------------------------------------------
@@ -1262,10 +1262,10 @@ def test_a_long_run_gets_pytests_bracketed_hms_duration() -> None:
     Unit-tested rather than run for a minute. Both spellings and the 60-second threshold are
     ``_pytest/_io/terminalwriter.py::format_session_duration``'s.
     """
-    assert core._format_duration(0.0) == "0.00s"  # pyright: ignore[reportPrivateUsage]
-    assert core._format_duration(59.994) == "59.99s"  # pyright: ignore[reportPrivateUsage]
-    assert core._format_duration(60.0) == "60.00s (0:01:00)"  # pyright: ignore[reportPrivateUsage]
-    assert core._format_duration(3754.1) == "3754.10s (1:02:34)"  # pyright: ignore[reportPrivateUsage]
+    assert core._format_duration(0.0) == "0.00s"
+    assert core._format_duration(59.994) == "59.99s"
+    assert core._format_duration(60.0) == "60.00s (0:01:00)"
+    assert core._format_duration(3754.1) == "3754.10s (1:02:34)"
 
 
 def test_an_empty_run_says_no_tests_ran_exactly_as_pytest_does(tmp_path: Path) -> None:

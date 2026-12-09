@@ -28,10 +28,10 @@ if "_pytest" in sys.modules and "rustest" not in sys.modules:
         import importlib.util
 
         spec = importlib.util.find_spec("rustest")
-        if spec and spec.origin and "tests/conftest.py" not in str(spec.origin):
+        if spec and spec.origin and "tests/conftest.py" not in str(spec.origin):  # ty: ignore[truthiness-test-of-none-union]
             # Get the real rustest package path
             real_rustest_loader = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(real_rustest_loader)
+            spec.loader.exec_module(real_rustest_loader)  # ty: ignore[missing-union-attribute]
             if hasattr(real_rustest_loader, "__path__"):
                 compat_module.__path__ = real_rustest_loader.__path__
 
@@ -89,12 +89,12 @@ if "_pytest" in sys.modules and "rustest" not in sys.modules:
 
             # Find the real rustest module (not this shim)
             spec = importlib.util.find_spec("rustest")
-            if spec and spec.origin and "tests/conftest.py" not in str(spec.origin):
+            if spec and spec.origin and "tests/conftest.py" not in str(spec.origin):  # ty: ignore[truthiness-test-of-none-union]
                 # Load the real module temporarily to get approx and raises
                 real_rustest = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(real_rustest)
-                compat_module.approx = real_rustest.approx
-                compat_module.raises = real_rustest.raises
+                spec.loader.exec_module(real_rustest)  # ty: ignore[missing-union-attribute]
+                compat_module.approx = real_rustest.approx  # ty: ignore[missing-attribute]
+                compat_module.raises = real_rustest.raises  # ty: ignore[missing-attribute]
             else:
                 # No real rustest found, use fallback
                 raise ImportError("Real rustest module not found")
@@ -108,19 +108,19 @@ if "_pytest" in sys.modules and "rustest" not in sys.modules:
                     self.rel_tol = rel_tol
                     self.abs_tol = abs_tol
 
-                def __eq__(self, actual):
+                def __eq__(self, actual):  # ty: ignore[missing-override-decorator]
                     return isclose(
                         actual, self.expected, rel_tol=self.rel_tol, abs_tol=self.abs_tol
                     )
 
-            compat_module.approx = _Approx
-            compat_module.raises = pytest.raises
+            compat_module.approx = _Approx  # ty: ignore[missing-attribute]
+            compat_module.raises = pytest.raises  # ty: ignore[missing-attribute]
 
-        compat_module.fixture = _fixture
-        compat_module.parametrize = _parametrize
-        compat_module.skip = _skip
-        compat_module.skip_decorator = _skip  # Alias for compatibility
-        compat_module.mark = pytest.mark
+        compat_module.fixture = _fixture  # ty: ignore[missing-attribute]
+        compat_module.parametrize = _parametrize  # ty: ignore[missing-attribute]
+        compat_module.skip = _skip  # ty: ignore[missing-attribute]
+        compat_module.skip_decorator = _skip  # Alias for compatibility  # ty: ignore[missing-attribute]
+        compat_module.mark = pytest.mark  # ty: ignore[missing-attribute]
 
         # Add __getattr__ to delegate unknown attributes to real rustest
         # This allows accessing things like `decorators` from the shim
@@ -130,7 +130,7 @@ if "_pytest" in sys.modules and "rustest" not in sys.modules:
                 import importlib.util
 
                 spec = importlib.util.find_spec("rustest")
-                if spec and spec.origin and "tests/conftest.py" not in str(spec.origin):
+                if spec and spec.origin and "tests/conftest.py" not in str(spec.origin):  # ty: ignore[truthiness-test-of-none-union]
                     # Load the real rustest module
                     import importlib
 

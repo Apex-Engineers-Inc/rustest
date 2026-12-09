@@ -157,7 +157,6 @@ has no effect.
 
 # The shim classes set their slots with `object.__setattr__` because their own `__setattr__`
 # is what refuses a hook's writes, so the checker cannot see the initialisation.
-# pyright: reportUninitializedInstanceVariable=false
 
 from __future__ import annotations
 
@@ -174,7 +173,7 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Final, NoReturn, cast
+from typing import Any, Final, NoReturn, cast, override
 
 from ._runtest import Stash
 
@@ -335,6 +334,7 @@ class _Opaque:
         super().__init__()
         self.text = text
 
+    @override
     def __repr__(self) -> str:
         return self.text
 
@@ -347,7 +347,7 @@ def _from_wire(value: object) -> object:
     data = cast("dict[str, object]", value) if isinstance(value, dict) else None
     if data is not None and set(data) == {_OPAQUE_KEY}:
         return _Opaque(str(data[_OPAQUE_KEY]))
-    return cast(object, value)
+    return value
 
 
 def mark_is_wire_exact(mark: Mark) -> bool:
@@ -1226,6 +1226,7 @@ class _Shim:
         if st.active:
             st.born.append(weakref.ref(self))
 
+    @override
     def __getattribute__(self, name: str) -> object:
         if name == "_st" or name == "_path" or name == "_phase":
             return _getattribute(self, name)
@@ -1242,9 +1243,11 @@ class _Shim:
             raise AttributeError(name)
         self._st.violate(f"uses {self._path}.{name}")
 
+    @override
     def __setattr__(self, name: str, value: object) -> None:
         self._st.violate(f"sets {self._path}.{name}")
 
+    @override
     def __delattr__(self, name: str) -> None:
         self._st.violate(f"deletes {self._path}.{name}")
 
@@ -1297,7 +1300,7 @@ def _declare(st: _State, names: Sequence[str], attrs: Mapping[str, Any]) -> None
         st.violate("declares an option with no name")
     for name in names:
         problem = _bad_option_name(name)
-        if problem:
+        if bool(problem):
             st.violate(f"declares {problem}")
         if name in st.opt2dest or name in st.builtin or name in st.reserved:
             st.violate(f"declares {name}, which is already an option")
@@ -1398,6 +1401,7 @@ class _Options(_Shim):
 
     __slots__ = ()
 
+    @override
     def __getattr__(self, name: str) -> object:
         st = self._st
         option = st.options.get(name)
@@ -1541,6 +1545,7 @@ class _Config(_Shim):
             self._st.violate(f"calls config.addinivalue_line({name!r}, ...)")
         self._st.markers.append(line)
 
+    @override
     def __getattr__(self, name: str) -> object:
         if name == "_st" or name == "_path":
             raise AttributeError(name)
@@ -1562,6 +1567,7 @@ class _Config(_Shim):
             raise AttributeError(name)
         st.violate(f"uses config.{name}")
 
+    @override
     def __setattr__(self, name: str, value: object) -> None:
         if name.startswith("_") or name in _RESERVED_CONFIG:
             self._st.violate(f"sets config.{name}")
@@ -1596,12 +1602,14 @@ class _Session(_Shim):
         object.__setattr__(self, "_facts", {})
         object.__setattr__(self, "_override", _MISSING)
 
+    @override
     def __getattr__(self, name: str) -> object:
         facts = cast("dict[str, object]", _getattribute(self, "_facts"))
         if name in facts:
             return facts[name]
         return super().__getattr__(name)
 
+    @override
     def __setattr__(self, name: str, value: object) -> None:
         facts = cast("dict[str, object]", _getattribute(self, "_facts"))
         if name == "exitstatus" and "exitstatus" in facts:
@@ -1654,12 +1662,13 @@ class _Keywords(_Shim):
         super().__init__(st, "item.keywords")
         object.__setattr__(self, "_rs_names", names)
 
-    def __contains__(self, name: object) -> bool:
+    @override
+    def __contains__(self, key: object) -> bool:
         st = self._st
         phase = cast(int, _getattribute(self, "_phase"))
         if not st.active or (phase != -1 and phase != st.phase):
             st.violate("tests membership in item.keywords")
-        return name in self._rs_names
+        return key in self._rs_names
 
     def __bool__(self) -> bool:
         return True
@@ -1679,18 +1688,22 @@ class _Kwargs(Mapping[str, Any]):
         self._st = st
         self._data = dict(data)
 
+    @override
     def __getitem__(self, key: str) -> Any:
         value = self._data[key]
         if isinstance(value, _Opaque):
             self._st.violate(f"reads a mark's {key}= that cannot be sent between processes exactly")
         return value
 
+    @override
     def __iter__(self) -> Iterator[str]:
         return iter(self._data)
 
+    @override
     def __len__(self) -> int:
         return len(self._data)
 
+    @override
     def __repr__(self) -> str:
         return repr(self._data)
 
@@ -1739,12 +1752,15 @@ class _MarkView:
     def __getattr__(self, name: str) -> object:
         self.kwargs._st.violate(f"uses a mark's .{name}")
 
+    @override
     def __setattr__(self, name: str, value: object) -> None:
         self.kwargs._st.violate(f"sets a mark's .{name}")
 
+    @override
     def __delattr__(self, name: str) -> None:
         self.kwargs._st.violate(f"deletes a mark's .{name}")
 
+    @override
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, _MarkView):
             return NotImplemented
@@ -1752,8 +1768,9 @@ class _MarkView:
             return False
         return self.args == other.args  # an opaque argument decides it only here
 
-    __hash__ = None  # pyright: ignore[reportAssignmentType]
+    __hash__ = None
 
+    @override
     def __repr__(self) -> str:
         args = _getattribute(self, "_args")  # an opaque argument's repr is the original's
         return f"Mark(name={self.name!r}, args={args!r}, kwargs={dict(self.kwargs)!r})"
@@ -1766,7 +1783,7 @@ def _strict_markers(st: _State) -> bool:
 
     # The command line's flag, or the engine's answer from `init` (which reads the inis the
     # way the installed pytest does): never the inis read again here by other rules.
-    if st.builtin.get("strict_markers") or compat._strict_markers:  # pyright: ignore[reportPrivateUsage]
+    if st.builtin.get("strict_markers") or compat._strict_markers:
         return True
     lines = st.ini.get("filterwarnings", [])
     if isinstance(lines, str):
@@ -1873,6 +1890,7 @@ class _Item(_Shim):
         self._rs_names.add(mark.name)
         st.marks.append(MarkAdded(self.nodeid, mark, append))
 
+    @override
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.name}>"
 
@@ -1892,7 +1910,7 @@ def _item_class(kind: str) -> type[_Item]:
         else ("TestCaseFunction", "Function", "Item", "Node")
     )
     bases = (_Item, *(cast(type, getattr(compat, n)) for n in names), nodes.Item)
-    return cast("type[_Item]", type(names[0], bases, {"__module__": __name__}))
+    return cast("type[_Item]", cast("object", type(names[0], bases, {"__module__": __name__})))
 
 
 def _new_item(st: _State, config: _Config, record: ItemRecord) -> _Item:
@@ -1962,7 +1980,7 @@ def _impl_options(value: object) -> dict[str, object]:
         options = getattr(value, "pytest_impl", None) if callable(value) else None
     except Exception:  # noqa: BLE001 - a module-level object with a hostile __getattr__
         return {}
-    return dict(options) if isinstance(options, dict) else {}  # pyright: ignore[reportUnknownArgumentType]
+    return dict(options) if isinstance(options, dict) else {}
 
 
 def _pluggy_argnames(func: Callable[..., object]) -> tuple[str, ...]:
@@ -2079,15 +2097,17 @@ def _warn_teardown_exception(impl: _Impl, exc: BaseException) -> None:
 def _wrapfail(impl: _Impl, message: str) -> RuntimeError:
     code = getattr(impl.func, "__code__", None)
     where = "" if code is None else f" {code.co_filename}:{code.co_firstlineno}"
-    return RuntimeError(f"wrap_controller at {impl.func.__name__!r}{where} {message}")
+    return RuntimeError(
+        f"wrap_controller at {getattr(impl.func, '__name__', impl.func)!r}{where} {message}"
+    )
 
 
 def _old_style(
     runner: HookRunner, impl: _Impl, args: Sequence[object]
 ) -> Generator[None, object, object]:  # `return`s the result, as pluggy's adapter does
-    teardown = cast("Iterator[None]", runner._invoke(impl, lambda: impl.func(*args)))  # pyright: ignore[reportPrivateUsage]
+    teardown = cast("Iterator[None]", runner._invoke(impl, lambda: impl.func(*args)))
     try:
-        _ = runner._invoke(impl, lambda: next(teardown))  # pyright: ignore[reportPrivateUsage]
+        _ = runner._invoke(impl, lambda: next(teardown))
     except StopIteration:
         raise _wrapfail(impl, "did not yield") from None
     try:
@@ -2097,7 +2117,7 @@ def _old_style(
         result = _HookResult(None, exc)
     gen = cast("Any", teardown)
     try:
-        _ = runner._invoke(impl, lambda: gen.send(result))  # pyright: ignore[reportPrivateUsage]
+        _ = runner._invoke(impl, lambda: gen.send(result))
     except StopIteration:
         pass
     except BaseException as exc:
@@ -2123,7 +2143,7 @@ def _multicall(
     results: list[object] = []
     exception: BaseException | None = None
     teardowns: list[tuple[_Impl, Any]] = []
-    invoke = runner._invoke  # pyright: ignore[reportPrivateUsage]
+    invoke = runner._invoke
     try:
         try:
             for impl in (*reversed(wrappers), *reversed(plain)):
@@ -2143,12 +2163,12 @@ def _multicall(
                     res = invoke(impl, functools.partial(impl.func, *args))
                     if res is not None:
                         if firstresult and not impl.builtin:
-                            runner._st.where = f"{impl.label}::{impl.hook}"  # pyright: ignore[reportPrivateUsage]
+                            runner._st.where = f"{impl.label}::{impl.hook}"
                             reason = (
                                 f"{impl.label}::{impl.hook} returned a result of its own, which"
                                 + " rustest's hook runtime does not support"
                             )
-                            runner._st.violations.append(reason)  # pyright: ignore[reportPrivateUsage]
+                            runner._st.violations.append(reason)
                             raise HookUnsupported(reason)
                         results.append(res)
                         if firstresult:
@@ -2608,7 +2628,7 @@ class HookRunner:
 
     def _with_earlier_marks(self, record: ItemRecord) -> ItemRecord:
         added = self._st.added.get(record.nodeid)
-        if not added:
+        if not bool(added):
             return record
         markers = list(record.markers)
         own = record.own_marker_count

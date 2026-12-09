@@ -42,7 +42,7 @@ import sys
 from collections.abc import Collection, Mapping, Sequence, Sized
 from decimal import Decimal
 from numbers import Complex
-from typing import Any
+from typing import Any, override
 
 
 def _compare_approx(
@@ -100,6 +100,7 @@ class ApproxBase:
         self.nan_ok = nan_ok
         self._check_type()
 
+    @override
     def __repr__(self) -> str:
         raise NotImplementedError
 
@@ -110,6 +111,7 @@ class ApproxBase:
             f"Expected: {self}",
         ]
 
+    @override
     def __eq__(self, actual: Any) -> bool:
         return all(a == self._approx_scalar(x) for a, x in self._yield_comparisons(actual))
 
@@ -128,6 +130,7 @@ class ApproxBase:
     #: Unhashable, because ``__eq__`` is not an equivalence relation (l. 86-87).
     __hash__ = None  # type: ignore[assignment]
 
+    @override
     def __ne__(self, actual: Any) -> bool:
         return not (actual == self)
 
@@ -161,10 +164,12 @@ def _recursive_sequence_map(f: Any, x: Any) -> Any:
 class ApproxNumpy(ApproxBase):
     """``expected`` is a numpy array — `python_api.py::ApproxNumpy` (l. 125-226)."""
 
+    @override
     def __repr__(self) -> str:
         list_scalars = _recursive_sequence_map(self._approx_scalar, self.expected.tolist())
         return f"approx({list_scalars!r})"
 
+    @override
     def _repr_compare(self, other_side: Any) -> list[str]:
         import itertools
 
@@ -219,6 +224,7 @@ class ApproxNumpy(ApproxBase):
             max_rel_diff,
         )
 
+    @override
     def __eq__(self, actual: Any) -> bool:
         import numpy as np
 
@@ -232,13 +238,14 @@ class ApproxNumpy(ApproxBase):
         # `np.isscalar` is a `TypeGuard` in numpy's stubs, so the checker narrows `array`
         # to the scalar types on the right-hand side of the `and`. It is wrong -- the guard
         # is negated -- and the ignore is cheaper than restructuring pytest's expression.
-        if not np.isscalar(array) and array.shape != self.expected.shape:  # pyright: ignore[reportAttributeAccessIssue]
+        if not np.isscalar(array) and array.shape != self.expected.shape:  # ty: ignore[missing-union-attribute]
             return False
 
         return super().__eq__(array)
 
     __hash__ = None
 
+    @override
     def _yield_comparisons(self, actual: Any) -> Any:
         import numpy as np
 
@@ -256,10 +263,12 @@ class ApproxMapping(ApproxBase):
     Keys must match **exactly** (as a set); only the values are compared with a tolerance.
     """
 
+    @override
     def __repr__(self) -> str:
         return f"approx({ {k: self._approx_scalar(v) for k, v in self.expected.items()}!r})"
 
-    def _repr_compare(self, other_side: Mapping[object, float]) -> list[str]:
+    @override
+    def _repr_compare(self, other_side: Mapping[object, float | None]) -> list[str]:
         approx_side_as_map = {k: self._approx_scalar(v) for k, v in self.expected.items()}
 
         number_of_elements = len(approx_side_as_map)
@@ -273,9 +282,7 @@ class ApproxMapping(ApproxBase):
                 # Both guards are pytest's: a mapping may legitimately hold `None` values,
                 # and subtracting one is a TypeError rather than a mismatch.
                 expected_value: Any = approx_value.expected
-                # `other_value` is annotated `float` by the signature, but a real mapping
-                # can hold `None`, and pytest guards for it. Kept.
-                if expected_value is not None and other_value is not None:  # pyright: ignore[reportUnnecessaryComparison]
+                if expected_value is not None and other_value is not None:
                     try:
                         max_abs_diff = max(max_abs_diff, abs(expected_value - other_value))
                         if expected_value == 0.0:
@@ -302,6 +309,7 @@ class ApproxMapping(ApproxBase):
             max_rel_diff,
         )
 
+    @override
     def __eq__(self, actual: Any) -> bool:
         try:
             if set(actual.keys()) != set(self.expected.keys()):
@@ -313,10 +321,12 @@ class ApproxMapping(ApproxBase):
 
     __hash__ = None
 
+    @override
     def _yield_comparisons(self, actual: Any) -> Any:
         for k in self.expected.keys():
             yield actual[k], self.expected[k]
 
+    @override
     def _check_type(self) -> None:
         """Nested mappings are refused, loudly (l. 297-303).
 
@@ -339,12 +349,14 @@ class ApproxMapping(ApproxBase):
 class ApproxSequenceLike(ApproxBase):
     """``expected`` is an ordered sequence of numbers — l. 309-375."""
 
+    @override
     def __repr__(self) -> str:
         seq_type = type(self.expected)
         if seq_type not in (tuple, list):
             seq_type = list
         return f"approx({seq_type(self._approx_scalar(x) for x in self.expected)!r})"
 
+    @override
     def _repr_compare(self, other_side: Sequence[float]) -> list[str]:
         if len(self.expected) != len(other_side):
             return [
@@ -385,6 +397,7 @@ class ApproxSequenceLike(ApproxBase):
             max_rel_diff,
         )
 
+    @override
     def __eq__(self, actual: Any) -> bool:
         try:
             if len(actual) != len(self.expected):
@@ -395,9 +408,11 @@ class ApproxSequenceLike(ApproxBase):
 
     __hash__ = None
 
+    @override
     def _yield_comparisons(self, actual: Any) -> Any:
         return zip(actual, self.expected)
 
+    @override
     def _check_type(self) -> None:
         __tracebackhide__ = True
         for index, x in enumerate(self.expected):
@@ -415,6 +430,7 @@ class ApproxScalar(ApproxBase):
     DEFAULT_ABSOLUTE_TOLERANCE: float | Decimal = 1e-12
     DEFAULT_RELATIVE_TOLERANCE: float | Decimal = 1e-6
 
+    @override
     def __repr__(self) -> str:
         """``1.0 ± 1e-06``, ``(3+4j) ± 5e-06 ∠ ±180°`` — l. 384-419.
 
@@ -430,7 +446,7 @@ class ApproxScalar(ApproxBase):
             # Reproduced rather than "corrected" -- the `or` short-circuits on any non-zero
             # magnitude, so the dead operand only ever guards `abs(expected) == 0`, and
             # rewriting it would change which values take the bare-`str` path.
-            or math.isinf(abs(expected) or isinstance(expected, bool))  # pyright: ignore[reportUnnecessaryIsInstance]
+            or math.isinf(abs(expected) or isinstance(expected, bool))
         ):
             return str(expected)
 
@@ -451,6 +467,7 @@ class ApproxScalar(ApproxBase):
 
         return f"{self.expected} ± {vetted_tolerance}"
 
+    @override
     def __eq__(self, actual: Any) -> bool:
         """Port of l. 421-470. Every branch below is load-bearing:
 
@@ -493,7 +510,8 @@ class ApproxScalar(ApproxBase):
         if math.isinf(abs(self.expected)):
             return False
 
-        result: bool = abs(self.expected - actual) <= self.tolerance
+        # A numpy operand yields `np.bool_`, not `bool`; pytest annotates it `bool` all the same.
+        result: bool = abs(self.expected - actual) <= self.tolerance  # ty: ignore[unsound-assignment]
         return result
 
     __hash__ = None
@@ -545,6 +563,7 @@ class ApproxDecimal(ApproxScalar):
     DEFAULT_ABSOLUTE_TOLERANCE = Decimal("1e-12")
     DEFAULT_RELATIVE_TOLERANCE = Decimal("1e-6")
 
+    @override
     def __repr__(self) -> str:
         rel = Decimal.from_float(self.rel) if isinstance(self.rel, float) else self.rel
         abs_ = Decimal.from_float(self.abs) if isinstance(self.abs, float) else self.abs

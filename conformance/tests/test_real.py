@@ -65,7 +65,7 @@ def _target(**overrides: object) -> RealTarget:
         "timeout_s": 60,
     }
     base.update(overrides)
-    return RealTarget(**base)  # pyright: ignore[reportArgumentType]
+    return RealTarget(**base)  # ty: ignore[invalid-argument-type]
 
 
 def _run(runner: str, statuses: dict[str, str], exit_code: int = 0) -> RunOutcome:
@@ -286,11 +286,11 @@ def test_plugin_reduction_precedence(phases: list[tuple[str, str]], expected: st
         # A *passing* setup or teardown contributes nothing -- pytest emits a report for it,
         # but the test's status is decided by its call phase. `_reduce` returns None there
         # and the accumulator must skip it, exactly as `pytest_runtest_logreport` does.
-        status = plugin._reduce(_Report(when, outcome))  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+        status = plugin._reduce(_Report(when, outcome))  # ty: ignore[invalid-argument-type]
         if status is None:
             assert when in ("setup", "teardown") and outcome == "passed"
             continue
-        current = plugin._stronger(current, status)  # pyright: ignore[reportPrivateUsage]
+        current = plugin._stronger(current, status)
 
     assert current == expected
 
@@ -446,24 +446,24 @@ def _verdict(
         [],
         [],
         [],
-        xdist_run=outcome("pytest-xdist", xdist_s) if xdist_s else None,
-        engine_run=outcome("rustest-engine", engine_s) if engine_s else None,
-        engine_status="MATCH" if engine_s else "",
+        xdist_run=outcome("pytest-xdist", xdist_s) if bool(xdist_s) else None,
+        engine_run=outcome("rustest-engine", engine_s) if bool(engine_s) else None,
+        engine_status="MATCH" if bool(engine_s) else "",
     )
 
 
 def test_the_mode_comes_from_the_fallback_reasons_the_report_carries() -> None:
     native = _verdict("a", pytest_s=2.0, rustest_s=1.0)
     handed = _verdict("b", pytest_s=2.0, rustest_s=2.1, fallback=("conftest.py::pytest_configure",))
-    assert real_mod._mode(native) == "native"  # pyright: ignore[reportPrivateUsage]
-    assert real_mod._mode(handed) == "handed off"  # pyright: ignore[reportPrivateUsage]
-    assert real_mod._row(handed)["reasons"] == ["conftest.py::pytest_configure"]  # pyright: ignore
+    assert real_mod._mode(native) == "native"
+    assert real_mod._mode(handed) == "handed off"
+    assert real_mod._row(handed)["reasons"] == ["conftest.py::pytest_configure"]
 
 
 def test_the_table_has_ratios_against_pytest_and_xdist_and_the_engine_leg_for_handed_off() -> None:
     rows = [
-        real_mod._row(_verdict("fast", pytest_s=4.0, rustest_s=2.0, xdist_s=8.0)),  # pyright: ignore
-        real_mod._row(  # pyright: ignore[reportPrivateUsage]
+        real_mod._row(_verdict("fast", pytest_s=4.0, rustest_s=2.0, xdist_s=8.0)),
+        real_mod._row(
             _verdict(
                 "hooked",
                 pytest_s=3.0,
@@ -493,7 +493,7 @@ def test_a_suite_is_recorded_as_its_own_json_file_and_the_table_merges_them(
 
 def test_the_xdist_leg_is_diffed_against_pytest_but_never_graded() -> None:
     verdict = _verdict("a", pytest_s=2.0, rustest_s=1.0, xdist_s=3.0)
-    assert real_mod._row(verdict)["xdist_status_diffs"] == 0  # pyright: ignore[reportPrivateUsage]
+    assert real_mod._row(verdict)["xdist_status_diffs"] == 0
 
 
 def test_only_the_xdist_controller_writes_the_pytest_oracle_report(
@@ -506,10 +506,10 @@ def test_only_the_xdist_controller_writes_the_pytest_oracle_report(
     out = tmp_path / "report.json"
     monkeypatch.setenv(plugin.REPORT_ENV_VAR, str(out))
     worker = SimpleNamespace(config=SimpleNamespace(workerinput={}))
-    plugin.pytest_sessionfinish(worker, 0)  # pyright: ignore[reportArgumentType]
+    plugin.pytest_sessionfinish(worker, 0)
     assert not out.exists()
     controller = SimpleNamespace(config=SimpleNamespace())
-    plugin.pytest_sessionfinish(controller, 0)  # pyright: ignore[reportArgumentType]
+    plugin.pytest_sessionfinish(controller, 0)
     assert out.exists()
 
 
@@ -541,13 +541,13 @@ def test_a_config_resolved_outside_the_checkout_is_refused(tmp_path: Path) -> No
     checkout.mkdir(parents=True)
     target = _target(repo=checkout)
 
-    real_mod._check_config(target, "pytest", "ini file", None)  # pyright: ignore[reportPrivateUsage]
-    real_mod._check_config(target, "pytest", "ini file", str(checkout / "tox.ini"))  # pyright: ignore[reportPrivateUsage]
-    real_mod._check_config(target, "rustest", "rootdir", checkout.as_posix())  # pyright: ignore[reportPrivateUsage]
+    real_mod._check_config(target, "pytest", "ini file", None)
+    real_mod._check_config(target, "pytest", "ini file", str(checkout / "tox.ini"))
+    real_mod._check_config(target, "rustest", "rootdir", checkout.as_posix())
     with pytest.raises(RuntimeError, match="outside the checkout"):
-        real_mod._check_config(target, "pytest", "ini file", str(tmp_path / "pyproject.toml"))  # pyright: ignore[reportPrivateUsage]
+        real_mod._check_config(target, "pytest", "ini file", str(tmp_path / "pyproject.toml"))
     with pytest.raises(RuntimeError, match="outside the checkout"):
-        real_mod._check_config(target, "rustest", "rootdir", tmp_path.as_posix())  # pyright: ignore[reportPrivateUsage]
+        real_mod._check_config(target, "rustest", "rootdir", tmp_path.as_posix())
 
 
 def test_the_work_directory_is_outside_this_repository() -> None:

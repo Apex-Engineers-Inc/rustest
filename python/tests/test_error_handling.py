@@ -140,7 +140,7 @@ class TestEdgeCases:
         """Test parametrization with nested tuple values."""
 
         @parametrize("data", [(1, 2), (3, 4)])
-        def test_func(data: tuple) -> tuple:
+        def test_func(data: tuple[object, ...]) -> tuple[object, ...]:
             return data
 
         cases = getattr(test_func, "__rustest_parametrization__")
@@ -159,7 +159,7 @@ class TestEdgeCases:
                 [1, 2, 3],
             ],
         )
-        def test_func(value) -> None:  # type: ignore
+        def test_func(value) -> None:
             pass
 
         cases = getattr(test_func, "__rustest_parametrization__")
@@ -219,7 +219,7 @@ class TestEdgeCases:
         """Test that fixtures can return callable objects."""
 
         @fixture
-        def lambda_fixture():  # type: ignore
+        def lambda_fixture():
             return lambda x: x * 2
 
         result = lambda_fixture()
@@ -257,7 +257,7 @@ class TestRobustness:
         """Test that fixtures work with *args and **kwargs."""
 
         @fixture
-        def flexible_fixture(*args, **kwargs):  # type: ignore
+        def flexible_fixture(*args, **kwargs):
             return (args, kwargs)
 
         assert getattr(flexible_fixture, "__rustest_fixture__")
@@ -377,7 +377,7 @@ class TestRaises:
     def test_raises_with_zero_division(self) -> None:
         """Test that raises works with ZeroDivisionError."""
         with raises(ZeroDivisionError):
-            _ = 1 / 0
+            _ = 1 / 0  # ty: ignore[division-by-zero]
 
     def test_raises_excinfo_repr(self) -> None:
         """Test the ExceptionInfo repr."""

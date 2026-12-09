@@ -151,7 +151,7 @@ cargo clippy --lib -- -D warnings
 
 # Python
 uv run ruff check python
-uv run basedpyright python    # Type checking
+uv run ty check              # Type checking (strict: every rule at error)
 ```
 
 ### Pre-commit (runs all checks)
@@ -197,7 +197,9 @@ interpreter: the freethreaded and standard builds ship different OpenSSL builds.
 
 ### Python
 - Follow Ruff formatting and linting rules
-- Use type hints everywhere (checked by basedpyright)
+- Use type hints everywhere (checked by ty in strict mode: `[tool.ty.rules] all = "error"`)
+- A suppression is `# ty: ignore[rule-name]`, last resort, with a reason; ty does not read
+  `# pyright:` comments, and an unused suppression is itself an error
 - Public API is exported from `python/rustest/__init__.py`
 - Decorators go in `decorators.py`, fixtures in `_builtins.py`
 
@@ -237,7 +239,7 @@ interpreter: the freethreaded and standard builds ship different OpenSSL builds.
 ### Python Changes
 - `uv run ruff format python` - Format code
 - `uv run ruff check python` - No lint errors
-- `uv run basedpyright python` - **ALL type checks must pass**
+- `uv run ty check` - **ALL type checks must pass**
 
 ### All Changes
 - `uv run pre-commit run --all-files` - Run complete check suite
@@ -250,7 +252,7 @@ interpreter: the freethreaded and standard builds ship different OpenSSL builds.
 - Documentation code blocks - README and docs Python examples are tested
 
 **CI will fail if ANY of the following exist**:
-- Type errors (basedpyright)
+- Type errors (ty)
 - Formatting issues (cargo fmt, ruff format)
 - Linting errors (clippy, ruff check)
 - Compile errors (cargo build)
@@ -307,7 +309,7 @@ The CI workflow (`ci.yml`) runs all checks across Python 3.12-3.14. **ALL must p
 ### Code Quality
 - Formatting checks (cargo fmt, ruff format)
 - Linting (clippy, ruff check)
-- Type checking (basedpyright)
+- Type checking (ty)
 - Rust compilation
 
 ## Documentation

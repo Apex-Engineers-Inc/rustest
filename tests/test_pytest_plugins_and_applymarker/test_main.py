@@ -13,7 +13,7 @@ import sys
 # The conftest.py uses rustest fixtures which require rustest runner
 if "pytest" in sys.argv[0]:
     import pytest
-    pytest.skip("This test file requires rustest runner (rustest-only tests)", allow_module_level=True)
+    pytest.skip("This test file requires rustest runner (rustest-only tests)", allow_module_level=True)  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
 
 import pytest
 

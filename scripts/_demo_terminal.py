@@ -36,8 +36,8 @@ def _console(stream: TextIO, color: str) -> Console:
 
 
 def main() -> int:
-    progress.is_terminal = lambda stream: True
-    rich_progress.make_console = _console
+    progress.is_terminal = lambda stream: True  # ty: ignore[invalid-assignment]
+    rich_progress.make_console = _console  # ty: ignore[invalid-assignment]
     return cli.main(sys.argv[1:])
 
 

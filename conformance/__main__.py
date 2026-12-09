@@ -7,7 +7,7 @@ import sys
 import tomllib
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from .harness.grade import (
     CaseResult,
@@ -144,7 +144,7 @@ def _grade_one_collect(
         case_args = load_case_args(case_dir)
         pinned = load_pinned(case_dir)
         pytest_result = (
-            CollectResult(ids=[str(i) for i in pinned["ids"]], exit_code=0)  # pyright: ignore[reportGeneralTypeIssues,reportUnknownVariableType,reportUnknownArgumentType]
+            CollectResult(ids=[str(i) for i in cast("list[object]", pinned["ids"])], exit_code=0)
             if pinned is not None
             else run_pytest_fn(case_dir, case_args)
         )
@@ -185,11 +185,11 @@ def _pinned_run(pinned: Mapping[str, object]) -> FullRunResult:
     """A ``[pinned]`` table as the run the oracle produced (see ``grade.load_pinned``)."""
     outcomes = pinned["outcomes"]
     assert isinstance(outcomes, dict)
-    counts = {str(k): int(v) for k, v in outcomes.items()}  # pyright: ignore[reportUnknownVariableType,reportUnknownArgumentType]
+    counts = {str(k): int(v) for k, v in outcomes.items()}
     ids = pinned["ids"]
     assert isinstance(ids, list)
     return FullRunResult(
-        ids=[str(i) for i in ids],  # pyright: ignore[reportUnknownVariableType,reportUnknownArgumentType]
+        ids=[str(i) for i in ids],
         outcomes=RunOutcomes(**counts),
         exit_code=int(str(pinned["exit_code"])),
     )

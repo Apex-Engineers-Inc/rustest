@@ -407,7 +407,7 @@ def test_a_shim_used_while_a_test_runs_errors_that_test_even_if_it_was_swallowed
     from rustest import _hookwire
 
     _ = _write(tmp_path / "test_a.py", "def test_a(): pass\n")
-    saved_state = worker._state  # pyright: ignore[reportPrivateUsage]
+    saved_state = worker._state
 
     class FakeHooks:
         REASON_PREFIX = PREFIX
@@ -443,7 +443,7 @@ def test_a_shim_used_while_a_test_runs_errors_that_test_even_if_it_was_swallowed
         monkeypatch.setattr(worker, "_hookwire_mod", FakeHooks)
         result = worker.execute_test("test_a.py::test_a")
     finally:
-        worker._state = saved_state  # pyright: ignore[reportPrivateUsage]
+        worker._state = saved_state
         _ = _hookwire
 
     assert result["status"] == "error"

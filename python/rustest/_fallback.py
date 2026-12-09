@@ -190,7 +190,7 @@ def autoload_reasons(blocked: Sequence[str], ini: Mapping[str, object] | None = 
     and ``-p no:NAME`` blocks the entry point called ``NAME`` or ``pytest_NAME``. *ini* is the
     ini file's section: what switches an otherwise inert plugin on.
     """
-    if os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD"):
+    if bool(os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD")):
         return []
     from ._hypothesis import VERIFIED, supported
 
@@ -244,7 +244,7 @@ def apply_pytest_env(rootdir: str, ini: Mapping[str, object], blocked: Sequence[
     the ``env`` ini lines, ``(FLAG:)NAME=VALUE`` with ``D:`` (only if unset) and ``R:`` (raw:
     no ``{VAR}`` substitution).
     """
-    if os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD") or "env" in blocked:
+    if bool(os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD")) or "env" in blocked:
         return
     if not any(name == "env" for name, _ in installed_plugins()):
         return
@@ -687,7 +687,9 @@ def run(
 
     why = "; ".join(reasons)
     anyway = (
-        f" Pass --no-pytest-fallback to run it with rustest anyway ({optout})." if optout else ""
+        f" Pass --no-pytest-fallback to run it with rustest anyway ({optout})."
+        if bool(optout)
+        else ""
     )
     if llm and collect_only:
         return _refuse("--llm and --collect-only ask for different things; drop one.")
@@ -706,7 +708,7 @@ def run(
     translated, dropped_n = pytest_argv(argv)
     # The parallelism rustest would have used, so a handed-off suite is not slower than the
     # run it replaces: pytest-xdist's `-n`, when it is installed and nothing chose otherwise.
-    if workers and workers > 1 and _installed("xdist"):
+    if bool(workers) and workers > 1 and _installed("xdist"):
         translated = ["-n", str(workers), *translated]
         # xdist workers must collect the same ids in the same order, and a suite that
         # parametrizes from a set does so only under one hash seed. The user did not ask
@@ -733,7 +735,7 @@ def run(
         *translated,
         *([] if cache_dir_set else ["-o", "cache_dir=.rustest_cache"]),
     ]
-    if not (report_json or llm or collect_only):
+    if not (bool(report_json) or llm or collect_only):
         if not _WINDOWS:
             # pytest *becomes* this process: signals, stdin, process group and exit code are its own.
             sys.stdout.flush()

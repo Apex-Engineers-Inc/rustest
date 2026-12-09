@@ -39,7 +39,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 from rustest import rust
 
@@ -149,7 +149,7 @@ def _run_real_pytest(cwd: Path, args: list[str]) -> PytestAnswer:
         elif line.startswith("configfile:"):
             configfile = line[len("configfile:") :].strip()
         elif line.startswith("inidump:"):
-            ini = json.loads(line[len("inidump:") :])
+            ini = cast(dict[str, list[str]], json.loads(line[len("inidump:") :]))
     if rootdir is None:
         raise AssertionError(f"no 'rootdir:' line in the pytest header\n{context}")
     if ini is None:
@@ -174,7 +174,7 @@ def _assert_agrees_with_pytest(cwd: Path, args: list[str]) -> dict[str, Any]:
     detail = f"rust={resolved['rootdir']!r} pytest={oracle.rootdir!r}"
     assert _norm(resolved["rootdir"]) == _norm(oracle.rootdir), f"rootdir {where}: {detail}"
 
-    rust_configfile: str | None = resolved["config_file"]
+    rust_configfile = cast(str | None, resolved["config_file"])
     if oracle.configfile is None:
         detail = f"pytest found no config file, rust reported {rust_configfile!r}"
         assert rust_configfile is None, f"config file {where}: {detail}"

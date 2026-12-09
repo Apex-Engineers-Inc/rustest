@@ -7,7 +7,7 @@ import types
 
 if "_pytest" in sys.modules and "rustest" not in sys.modules:
     try:
-        import pytest  # type: ignore
+        import pytest
     except ImportError:  # pragma: no cover - pytest is always installed during pytest runs
         pass
     else:
@@ -30,22 +30,22 @@ if "_pytest" in sys.modules and "rustest" not in sys.modules:
         try:
             import importlib.util
             spec = importlib.util.find_spec("rustest")
-            if spec and spec.origin and "conftest.py" not in str(spec.origin):
+            if spec and spec.origin and "conftest.py" not in str(spec.origin):  # ty: ignore[truthiness-test-of-none-union]
                 real_rustest = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(real_rustest)
+                spec.loader.exec_module(real_rustest)  # ty: ignore[missing-union-attribute]
                 if hasattr(real_rustest, "run"):
-                    compat_module.run = real_rustest.run
+                    compat_module.run = real_rustest.run  # ty: ignore[missing-attribute]
                 if hasattr(real_rustest, "approx"):
-                    compat_module.approx = real_rustest.approx
+                    compat_module.approx = real_rustest.approx  # ty: ignore[missing-attribute]
                 if hasattr(real_rustest, "raises"):
-                    compat_module.raises = real_rustest.raises
+                    compat_module.raises = real_rustest.raises  # ty: ignore[missing-attribute]
         except Exception:
             pass
 
-        compat_module.fixture = _fixture
-        compat_module.parametrize = _parametrize
-        compat_module.skip = _skip
-        compat_module.mark = pytest.mark
+        compat_module.fixture = _fixture  # ty: ignore[missing-attribute]
+        compat_module.parametrize = _parametrize  # ty: ignore[missing-attribute]
+        compat_module.skip = _skip  # ty: ignore[missing-attribute]
+        compat_module.mark = pytest.mark  # ty: ignore[missing-attribute]
 
         sys.modules["rustest"] = compat_module
 

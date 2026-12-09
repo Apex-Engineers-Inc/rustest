@@ -23,7 +23,7 @@ import json
 import os
 import time
 from collections.abc import Generator
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final, TYPE_CHECKING, cast, override
 
 import pytest
 
@@ -91,7 +91,7 @@ _HANDED = os.environ.get("RUSTEST_HANDED_WORKER") == "1"
 #: ... with a controller to replay its reports into: only then are they recorded.
 _RECORDS = _HANDED and os.environ.get("RUSTEST_HANDED_RECORDS") == "1"
 _records: list[dict[str, object]] = []  # what the controller replays, in event order
-_misses: list[str] = []  # workerinput keys a conftest asked for that this worker lacks
+_misses: list[object] = []  # workerinput keys a conftest asked for that this worker lacks
 _unwirable = False  # a user_properties value the wire to the controller cannot carry exactly
 _list_changed = False  # a pytest_collection_modifyitems changed this session's list
 _foreign = False  # a pytest_collection_modifyitems neither pytest's own nor this plugin's ran
@@ -150,7 +150,8 @@ class _WorkerInput(dict[str, object]):
         _misses.append(key)
         raise KeyError(key)
 
-    def get(self, key: str, default: object = None) -> object:
+    @override
+    def get(self, key: object, default: object = None) -> object:
         if key not in self:
             _misses.append(key)
         return super().get(key, default)
@@ -161,12 +162,12 @@ def pytest_load_initial_conftests(early_config: pytest.Config) -> None:
     """Before any conftest is imported -- as xdist's ``remote.py`` sets them before the
     session starts -- so a conftest's own ``tryfirst`` ``pytest_configure`` sees them too."""
     if _HANDED:
-        early_config.workerinput = _WorkerInput(  # pyright: ignore[reportAttributeAccessIssue]
+        early_config.workerinput = _WorkerInput(  # ty: ignore[missing-attribute]  # xdist's attribute, set as it does
             workerid=os.environ["PYTEST_XDIST_WORKER"],
             workercount=int(os.environ["PYTEST_XDIST_WORKER_COUNT"]),
             testrunuid=os.environ["PYTEST_XDIST_TESTRUNUID"],
         )
-        early_config.workeroutput = {}  # pyright: ignore[reportAttributeAccessIssue]
+        early_config.workeroutput = {}  # ty: ignore[missing-attribute]  # xdist's attribute
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -213,7 +214,7 @@ def _record(report: TestReport) -> dict[str, object]:
         wire = {"text": str(longrepr)}
     record: dict[str, object] = {
         "nodeid": report.nodeid,
-        "location": list(report.location),
+        "location": list(cast("tuple[str, int | None, str]", report.location)),
         "keywords": list(report.keywords),
         "outcome": report.outcome,
         "longrepr": wire,
@@ -280,7 +281,7 @@ def pytest_runtest_logreport(report: TestReport) -> None:
     entry = _open[report.nodeid]
     entry["duration"] += float(report.duration)
     for stream in ("stdout", "stderr"):
-        text: str = getattr(report, "cap" + stream)
+        text = cast("str", getattr(report, "cap" + stream))
         if text:
             entry[stream] = text  # each phase's report already carries the earlier ones
     if status is None:
@@ -320,7 +321,7 @@ def pytest_sessionfinish(session: Session, exitstatus: int) -> None:
     if isinstance(workeroutput, dict) and not _HANDED:  # an xdist worker: count to controller
         workeroutput["rustest_deselected"] = _deselected
         return
-    if not path or (hasattr(session.config, "workerinput") and not _HANDED):
+    if not bool(path) or (hasattr(session.config, "workerinput") and not _HANDED):
         return
     tests = [t for t in _tests if t["status"] is not None]  # a phase that never reported
     counts = {name: sum(t["status"] == name for t in tests) for name in _PRECEDENCE}

@@ -106,7 +106,7 @@ import types
 from collections.abc import Iterable, Sequence
 from importlib.abc import Loader, MetaPathFinder
 from importlib.machinery import ModuleSpec
-from typing import Final
+from typing import Final, cast, override
 
 from . import _assertion as _assertion  # re-exported: generated code imports it by name
 
@@ -234,6 +234,7 @@ class RewriteHook(MetaPathFinder, Loader):
     only for a path in :data:`_REGISTRY`.
     """
 
+    @override
     def find_spec(
         self,
         name: str,
@@ -256,9 +257,11 @@ class RewriteHook(MetaPathFinder, Loader):
             submodule_search_locations=spec.submodule_search_locations,
         )
 
+    @override
     def create_module(self, spec: ModuleSpec) -> types.ModuleType | None:
         return None  # default semantics
 
+    @override
     def exec_module(self, module: types.ModuleType) -> None:
         assert module.__spec__ is not None
         assert module.__spec__.origin is not None
@@ -587,11 +590,11 @@ class AssertionRewriter(ast.NodeVisitor):
             for name, field in ast.iter_fields(node):
                 if isinstance(field, list):
                     new: list[ast.AST] = []
-                    for child in field:  # pyright: ignore[reportUnknownVariableType]
+                    for child in field:
                         if isinstance(child, ast.Assert):
                             new.extend(self.visit_Assert(child))
                         else:
-                            new.append(child)  # pyright: ignore[reportUnknownArgumentType]
+                            new.append(child)
                             if isinstance(child, ast.AST):
                                 nodes.append(child)
                     setattr(node, name, new)
@@ -653,8 +656,9 @@ class AssertionRewriter(ast.NodeVisitor):
         dispatch through here states the contract once, and a visitor that forgot to return
         an explanation becomes a type error rather than a ``TypeError`` at failure time.
         """
-        return self.visit(node)
+        return cast("tuple[ast.expr, str]", self.visit(node))
 
+    @override
     def generic_visit(self, node: ast.AST) -> tuple[ast.Name, str]:
         """Anything without a custom visitor: bind it, and show its repr."""
         assert isinstance(node, ast.expr)
@@ -663,7 +667,8 @@ class AssertionRewriter(ast.NodeVisitor):
 
     # -- the statement ----------------------------------------------------
 
-    def visit_Assert(self, assert_: ast.Assert) -> list[ast.stmt]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    @override
+    def visit_Assert(self, node: ast.Assert) -> list[ast.stmt]:
         """Replace one ``assert`` with the statements that implement it."""
         self.statements = []
         self.variables = []
@@ -672,13 +677,13 @@ class AssertionRewriter(ast.NodeVisitor):
         self.expl_stmts = []
         self.push_format_context()
 
-        top_condition, explanation = self.visit_expr(assert_.test)
+        top_condition, explanation = self.visit_expr(node.test)
         negation = ast.UnaryOp(ast.Not(), top_condition)
 
         body = self.expl_stmts
         self.statements.append(ast.If(negation, body, []))
-        if assert_.msg:
-            assertmsg = self.helper("_format_assertmsg", assert_.msg)
+        if node.msg:
+            assertmsg = self.helper("_format_assertmsg", node.msg)
             # The `\n>` prefix is the marker `_format_lines` renders as an un-indented
             # continuation, which is why a custom message and the generated explanation end
             # up on two lines rather than one.
@@ -699,14 +704,15 @@ class AssertionRewriter(ast.NodeVisitor):
             self.statements.append(clear)
 
         for stmt in self.statements:
-            for node in _traverse_node(stmt):
-                if getattr(node, "lineno", None) is None:
-                    _ = ast.copy_location(node, assert_)
+            for child in _traverse_node(stmt):
+                if getattr(child, "lineno", None) is None:
+                    _ = ast.copy_location(child, node)
         return self.statements
 
     # -- expressions ------------------------------------------------------
 
-    def visit_Name(self, name: ast.Name) -> tuple[ast.Name, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    @override
+    def visit_Name(self, node: ast.Name) -> tuple[ast.Name, str]:
         """Show a name by value if it is local (or a value-ish global), else by name.
 
         ``assert x`` on a local prints ``assert []``; ``assert some_module`` prints
@@ -715,13 +721,14 @@ class AssertionRewriter(ast.NodeVisitor):
         from the AST of the expression alone.
         """
         locs = ast.Call(self.builtin("locals"), [], [])
-        inlocs = ast.Compare(ast.Constant(name.id), [ast.In()], [locs])
-        dorepr = self.helper("_should_repr_global_name", name)
+        inlocs = ast.Compare(ast.Constant(node.id), [ast.In()], [locs])
+        dorepr = self.helper("_should_repr_global_name", node)
         test = ast.BoolOp(ast.Or(), [inlocs, dorepr])
-        expr = ast.IfExp(test, self.display(name), ast.Constant(name.id))
-        return name, self.explanation_param(expr)
+        expr = ast.IfExp(test, self.display(node), ast.Constant(node.id))
+        return node, self.explanation_param(expr)
 
-    def visit_BoolOp(self, boolop: ast.BoolOp) -> tuple[ast.Name, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    @override
+    def visit_BoolOp(self, node: ast.BoolOp) -> tuple[ast.Name, str]:
         """``and``/``or``, preserving short-circuit evaluation.
 
         Each operand after the first is evaluated inside an ``if`` guarded by the running
@@ -733,13 +740,13 @@ class AssertionRewriter(ast.NodeVisitor):
         res_var = self.variable()
         expl_list = self.assign(ast.List([], ast.Load()))
         app = ast.Attribute(expl_list, "append", ast.Load())
-        is_or = int(isinstance(boolop.op, ast.Or))
+        is_or = int(isinstance(node.op, ast.Or))
         body = save = self.statements
         fail_save = self.expl_stmts
-        levels = len(boolop.values) - 1
+        levels = len(node.values) - 1
         self.push_format_context()
         cond: ast.expr | None = None
-        for i, v in enumerate(boolop.values):
+        for i, v in enumerate(node.values):
             if i:
                 fail_inner: list[ast.stmt] = []
                 assert cond is not None, "set by the previous iteration"
@@ -764,63 +771,69 @@ class AssertionRewriter(ast.NodeVisitor):
         expl = self.pop_format_context(expl_template)
         return ast.Name(res_var, ast.Load()), self.explanation_param(expl)
 
-    def visit_UnaryOp(self, unary: ast.UnaryOp) -> tuple[ast.Name, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
-        pattern = _UNARY_MAP[unary.op.__class__]
-        operand_res, operand_expl = self.visit_expr(unary.operand)
-        res = self.assign(ast.copy_location(ast.UnaryOp(unary.op, operand_res), unary))
+    @override
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> tuple[ast.Name, str]:
+        pattern = _UNARY_MAP[node.op.__class__]
+        operand_res, operand_expl = self.visit_expr(node.operand)
+        res = self.assign(ast.copy_location(ast.UnaryOp(node.op, operand_res), node))
         return res, pattern % (operand_expl,)
 
-    def visit_BinOp(self, binop: ast.BinOp) -> tuple[ast.Name, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
-        symbol = _BINOP_MAP[binop.op.__class__]
-        left_expr, left_expl = self.visit_expr(binop.left)
-        right_expr, right_expl = self.visit_expr(binop.right)
+    @override
+    def visit_BinOp(self, node: ast.BinOp) -> tuple[ast.Name, str]:
+        symbol = _BINOP_MAP[node.op.__class__]
+        left_expr, left_expl = self.visit_expr(node.left)
+        right_expr, right_expl = self.visit_expr(node.right)
         explanation = f"({left_expl} {symbol} {right_expl})"
-        res = self.assign(ast.copy_location(ast.BinOp(left_expr, binop.op, right_expr), binop))
+        res = self.assign(ast.copy_location(ast.BinOp(left_expr, node.op, right_expr), node))
         return res, explanation
 
-    def visit_Call(self, call: ast.Call) -> tuple[ast.Name, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    @override
+    def visit_Call(self, node: ast.Call) -> tuple[ast.Name, str]:
         """A call gets a ``where`` clause: ``assert 0`` / ``+  where 0 = f(0)``.
 
         The ``\\n{`` and ``\\n}`` in the returned template are
         :func:`rustest._assertion.format_explanation`'s markers for a nested explanation —
         they are what become the ``where``/``and`` lines.
         """
-        new_func, func_expl = self.visit_expr(call.func)
+        new_func, func_expl = self.visit_expr(node.func)
         arg_expls: list[str] = []
         new_args: list[ast.expr] = []
         new_kwargs: list[ast.keyword] = []
-        for arg in call.args:
+        for arg in node.args:
             res, expl = self.visit_expr(arg)
             arg_expls.append(expl)
             new_args.append(res)
-        for keyword in call.keywords:
+        for keyword in node.keywords:
             res, expl = self.visit_expr(keyword.value)
             new_kwargs.append(ast.keyword(keyword.arg, res))
-            if keyword.arg:
+            if keyword.arg is not None:
                 arg_expls.append(keyword.arg + "=" + expl)
             else:  # `**kwargs` has an `arg` of None
                 arg_expls.append("**" + expl)
 
         expl = "{}({})".format(func_expl, ", ".join(arg_expls))
-        new_call = ast.copy_location(ast.Call(new_func, new_args, new_kwargs), call)
+        new_call = ast.copy_location(ast.Call(new_func, new_args, new_kwargs), node)
         res = self.assign(new_call)
         res_expl = self.explanation_param(self.display(res))
         outer_expl = f"{res_expl}\n{{{res_expl} = {expl}\n}}"
         return res, outer_expl
 
-    def visit_Starred(self, starred: ast.Starred) -> tuple[ast.Starred, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
-        res, expl = self.visit_expr(starred.value)
-        return ast.Starred(res, starred.ctx), "*" + expl
+    @override
+    def visit_Starred(self, node: ast.Starred) -> tuple[ast.Starred, str]:
+        res, expl = self.visit_expr(node.value)
+        return ast.Starred(res, node.ctx), "*" + expl
 
-    def visit_Attribute(self, attr: ast.Attribute) -> tuple[ast.expr, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
-        if not isinstance(attr.ctx, ast.Load):
-            return self.generic_visit(attr)
-        value, value_expl = self.visit_expr(attr.value)
-        res = self.assign(ast.copy_location(ast.Attribute(value, attr.attr, ast.Load()), attr))
+    @override
+    def visit_Attribute(self, node: ast.Attribute) -> tuple[ast.expr, str]:
+        if not isinstance(node.ctx, ast.Load):
+            return self.generic_visit(node)
+        value, value_expl = self.visit_expr(node.value)
+        res = self.assign(ast.copy_location(ast.Attribute(value, node.attr, ast.Load()), node))
         res_expl = self.explanation_param(self.display(res))
-        return res, "%s\n{%s = %s.%s\n}" % (res_expl, res_expl, value_expl, attr.attr)
+        return res, "%s\n{%s = %s.%s\n}" % (res_expl, res_expl, value_expl, node.attr)
 
-    def visit_Compare(self, comp: ast.Compare) -> tuple[ast.expr, str]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    @override
+    def visit_Compare(self, node: ast.Compare) -> tuple[ast.expr, str]:
         """Comparisons, including chains — the shape this whole feature exists for.
 
         ``a < b < c`` becomes two separate two-operand comparisons over shared temporaries,
@@ -833,16 +846,16 @@ class AssertionRewriter(ast.NodeVisitor):
         ``assert a == b == c``, which is a different expression.
         """
         self.push_format_context()
-        left_res, left_expl = self.visit_expr(comp.left)
-        if isinstance(comp.left, (ast.Compare, ast.BoolOp)):
+        left_res, left_expl = self.visit_expr(node.left)
+        if isinstance(node.left, (ast.Compare, ast.BoolOp)):
             left_expl = f"({left_expl})"
-        res_variables = [self.variable() for _ in range(len(comp.ops))]
+        res_variables = [self.variable() for _ in range(len(node.ops))]
         load_names: list[ast.expr] = [ast.Name(v, ast.Load()) for v in res_variables]
         store_names = [ast.Name(v, ast.Store()) for v in res_variables]
         expls: list[ast.expr] = []
         syms: list[ast.expr] = []
         results: list[ast.expr] = [left_res]
-        for i, op, next_operand in zip(range(len(comp.ops)), comp.ops, comp.comparators):
+        for i, op, next_operand in zip(range(len(node.ops)), node.ops, node.comparators):
             next_res, next_expl = self.visit_expr(next_operand)
             if isinstance(next_operand, (ast.Compare, ast.BoolOp)):
                 next_expl = f"({next_expl})"
@@ -850,7 +863,7 @@ class AssertionRewriter(ast.NodeVisitor):
             sym = _BINOP_MAP[op.__class__]
             syms.append(ast.Constant(sym))
             expls.append(ast.Constant(f"{left_expl} {sym} {next_expl}"))
-            res_expr = ast.copy_location(ast.Compare(left_res, [op], [next_res]), comp)
+            res_expr = ast.copy_location(ast.Compare(left_res, [op], [next_res]), node)
             self.statements.append(ast.Assign([store_names[i]], res_expr))
             left_res, left_expl = next_res, next_expl
         expl_call = self.helper(
@@ -860,5 +873,5 @@ class AssertionRewriter(ast.NodeVisitor):
             ast.Tuple(expls, ast.Load()),
             ast.Tuple(results, ast.Load()),
         )
-        res: ast.expr = ast.BoolOp(ast.And(), load_names) if len(comp.ops) > 1 else load_names[0]
+        res: ast.expr = ast.BoolOp(ast.And(), load_names) if len(node.ops) > 1 else load_names[0]
         return res, self.explanation_param(self.pop_format_context(expl_call))

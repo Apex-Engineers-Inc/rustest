@@ -44,7 +44,7 @@ def test_llm_jsonl_end_to_end(tmp_path: Path) -> None:
 
     fails = [o for o in objs if o["t"] == "fail"]
     assert len(fails) == 1
-    assert fails[0]["id"].endswith("::test_bad")
+    assert fails[0]["id"].endswith("::test_bad")  # ty: ignore[missing-attribute]
     assert "test_wip" not in json.dumps(objs)  # skip not emitted by default
 
 
@@ -59,11 +59,11 @@ def test_llm_verbose_emits_skip_and_the_failing_source_line(tmp_path: Path) -> N
     """
     suite = _write_suite(tmp_path)
     objs = _run(["--llm", "-v", str(suite)])
-    assert any(o["t"] == "skip" and o["id"].endswith("::test_wip") for o in objs)
+    assert any(o["t"] == "skip" and o["id"].endswith("::test_wip") for o in objs)  # ty: ignore[missing-attribute]
 
     fails = [o for o in objs if o["t"] == "fail"]
     assert len(fails) == 1
-    assert "assert 1 == 2" in fails[0]["msg"]
+    assert "assert 1 == 2" in fails[0]["msg"]  # ty: ignore[unsupported-operator]
     assert isinstance(fails[0]["line"], int)
 
 

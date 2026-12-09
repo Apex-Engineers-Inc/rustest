@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from rustest import _hookwire
-from rustest.cli import _hook_context, _raw_ini, build_parser  # pyright: ignore[reportPrivateUsage]
+from rustest.cli import _hook_context, _raw_ini, build_parser
 from rustest.core import NeedsPytest
 
 
@@ -81,4 +81,4 @@ def test_a_hook_runtime_reason_is_a_whole_reason_not_a_hook_label() -> None:
 def test_the_prefix_core_recognises_is_the_one_the_worker_writes() -> None:
     from rustest import core
 
-    assert _hookwire.REASON_PREFIX in core._WHOLE_REASONS  # pyright: ignore[reportPrivateUsage]
+    assert _hookwire.REASON_PREFIX in core._WHOLE_REASONS

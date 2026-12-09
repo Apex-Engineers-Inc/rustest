@@ -25,8 +25,8 @@ def test_fixture_explicit_function_scope():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "function"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "function"  # ty: ignore[missing-attribute]
 
 
 def test_fixture_class_scope():
@@ -36,8 +36,8 @@ def test_fixture_class_scope():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "class"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "class"  # ty: ignore[missing-attribute]
 
 
 def test_fixture_module_scope():
@@ -47,8 +47,8 @@ def test_fixture_module_scope():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "module"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "module"  # ty: ignore[missing-attribute]
 
 
 def test_fixture_session_scope():
@@ -58,8 +58,8 @@ def test_fixture_session_scope():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "session"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "session"  # ty: ignore[missing-attribute]
 
 
 def test_fixture_invalid_scope():
@@ -101,8 +101,8 @@ def test_fixture_with_parameters():
     def my_fixture(other_fixture):
         return other_fixture * 2
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "session"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "session"  # ty: ignore[missing-attribute]
     # Function should still have its parameter
     assert my_fixture.__code__.co_varnames[0] == "other_fixture"
 
@@ -116,8 +116,8 @@ def test_fixture_multiple_decorators():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "module"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "module"  # ty: ignore[missing-attribute]
     assert hasattr(my_fixture, "__rustest_marks__")
 
 
@@ -128,8 +128,8 @@ def test_fixture_without_parentheses():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "function"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "function"  # ty: ignore[missing-attribute]
 
 
 def test_fixture_with_parentheses_default():
@@ -139,8 +139,8 @@ def test_fixture_with_parentheses_default():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
-    assert my_fixture.__rustest_fixture_scope__ == "function"
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
+    assert my_fixture.__rustest_fixture_scope__ == "function"  # ty: ignore[missing-attribute]
 
 
 def test_fixture_scope_case_sensitive():
@@ -173,7 +173,7 @@ def test_all_valid_scopes():
         def test_fixture():
             return 42
 
-        assert test_fixture.__rustest_fixture_scope__ == scope
+        assert test_fixture.__rustest_fixture_scope__ == scope  # ty: ignore[missing-attribute]
 
 
 def test_fixture_with_custom_name():
@@ -183,7 +183,7 @@ def test_fixture_with_custom_name():
     def original_fixture_name():
         return 42
 
-    assert original_fixture_name.__rustest_fixture__ is True
+    assert original_fixture_name.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
     assert hasattr(original_fixture_name, "__rustest_fixture_name__")
     assert original_fixture_name.__rustest_fixture_name__ == "custom_name"
 
@@ -195,5 +195,5 @@ def test_fixture_without_custom_name():
     def my_fixture():
         return 42
 
-    assert my_fixture.__rustest_fixture__ is True
+    assert my_fixture.__rustest_fixture__ is True  # ty: ignore[missing-attribute]
     assert not hasattr(my_fixture, "__rustest_fixture_name__")

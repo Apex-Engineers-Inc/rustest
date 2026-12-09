@@ -85,13 +85,13 @@ def test_legacy_callable_form_that_does_not_raise() -> None:
 
 def test_legacy_callable_form_rejects_a_non_callable() -> None:
     with pytest.raises(TypeError) as outer:
-        raises(ValueError, 3)  # type: ignore[arg-type]
+        raises(ValueError, 3)  # ty: ignore[invalid-argument-type]
     assert str(outer.value) == "3 object (type: <class 'int'>) must be callable"
 
 
 def test_legacy_callable_form_rejects_a_falsy_exception_type() -> None:
     with pytest.raises(ValueError) as outer:
-        raises(None, boom)  # type: ignore[arg-type]
+        raises(None, boom)  # ty: ignore[invalid-argument-type]
     assert str(outer.value).startswith(
         "Expected an exception type or a tuple of exception types, but got `None`."
     )
@@ -102,7 +102,7 @@ def test_legacy_callable_form_rejects_a_falsy_exception_type() -> None:
 
 def test_unknown_keyword_in_context_manager_form() -> None:
     with pytest.raises(TypeError) as outer:
-        raises(ValueError, unknown=1)  # type: ignore[call-overload]
+        raises(ValueError, unknown=1)  # ty: ignore[no-matching-overload]
     assert str(outer.value) == (
         "Unexpected keyword arguments passed to pytest.raises: unknown"
         "\nUse context-manager form instead?"
@@ -306,25 +306,25 @@ def test_an_invalid_match_regex_fails_at_construction() -> None:
 def test_a_non_exception_class_is_a_value_error() -> None:
     """`_parse_exc` l. 466-472 — pytest's own Type/ValueError split, reproduced."""
     with pytest.raises(ValueError) as outer:
-        raises(int)  # type: ignore[arg-type]
+        raises(int)  # ty: ignore[invalid-argument-type]
     assert str(outer.value) == "expected exception must be a BaseException type, not 'int'"
 
 
 def test_a_non_type_is_a_type_error() -> None:
     with pytest.raises(TypeError) as outer:
-        raises(3)  # type: ignore[arg-type]
+        raises(3)  # ty: ignore[invalid-argument-type]
     assert str(outer.value) == "expected exception must be a BaseException type, not 'int'"
 
 
 def test_a_bad_entry_inside_a_tuple_is_caught_too() -> None:
     with pytest.raises(TypeError) as outer:
-        raises((ValueError, 3))  # type: ignore[arg-type]
+        raises((ValueError, 3))  # ty: ignore[invalid-argument-type]
     assert str(outer.value) == "expected exception must be a BaseException type, not 'int'"
 
 
 def test_an_exception_instance_names_itself() -> None:
     with pytest.raises(TypeError) as outer:
-        raises(ValueError("boom"))  # type: ignore[arg-type]
+        raises(ValueError("boom"))  # ty: ignore[invalid-argument-type]
     assert str(outer.value) == (
         "expected exception must be a BaseException type, not an exception instance (ValueError)"
     )
@@ -332,4 +332,4 @@ def test_an_exception_instance_names_itself() -> None:
 
 def test_raises_exception_alias_is_failed() -> None:
     """`raises.Exception is fail.Exception` — `_pytest/raises.py` l. 303-311."""
-    assert raises.Exception is Failed  # type: ignore[attr-defined]
+    assert raises.Exception is Failed  # ty: ignore[missing-attribute]

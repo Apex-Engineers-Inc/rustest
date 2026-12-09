@@ -28,11 +28,14 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from rustest import cli
+
+if TYPE_CHECKING:
+    from rustest.core import _RunReport
 
 from .helpers import run as _run_argv, write as _write
 from rustest._llm import CAPTURE_MAX_LINES, failing_line, render, truncate_tail
@@ -59,7 +62,7 @@ def _lines(stdout: str) -> list[dict[str, Any]]:
         try:
             obj = json.loads(raw)
         except json.JSONDecodeError as exc:  # pragma: no cover - only on a real regression
-            pytest.fail(f"stdout line {index} is not JSON: {raw!r} ({exc})")
+            pytest.fail(f"stdout line {index} is not JSON: {raw!r} ({exc})")  # ty: ignore[invalid-argument-type]
         assert isinstance(obj, dict), f"line {index} is not an object: {raw!r}"
         parsed.append(obj)
     return parsed
@@ -257,7 +260,7 @@ def test_the_message_carries_the_whole_rewritten_traceback(mixed_tree: Path) -> 
     """
     objs = _lines(_run(mixed_tree, [".", "--llm"]).stdout)
     (fail,) = [obj for obj in objs if obj.get("status") == "failed"]
-    msg: str = fail["msg"]
+    msg = fail["msg"]
     assert msg.startswith("Traceback (most recent call last):")
     assert "test_mixed.py" in msg
     assert ", line 11, in test_b_fail" in msg
@@ -518,7 +521,7 @@ def test_render_emits_the_five_line_types_in_the_contracted_order() -> None:
     emitted first rather than sorted alongside.
     """
     stream = io.StringIO()
-    render(_synthetic_report(), verbosity=1, output=stream)  # pyright: ignore[reportArgumentType]
+    render(cast("_RunReport", _synthetic_report()), verbosity=1, output=stream)
     objs = [json.loads(line) for line in stream.getvalue().splitlines()]
     assert [obj["t"] for obj in objs] == ["meta", "error", "error", "fail", "skip", "summary"]
     assert objs[1] == {
@@ -543,7 +546,7 @@ def test_a_tests_teardown_error_is_an_error_line_with_its_id() -> None:
     report = _synthetic_report()
     report["tests"][2]["teardown_error"] = "RuntimeError: module teardown"
     stream = io.StringIO()
-    render(report, verbosity=0, output=stream)  # pyright: ignore[reportArgumentType]
+    render(cast("_RunReport", report), verbosity=0, output=stream)
     objs = [json.loads(line) for line in stream.getvalue().splitlines()]
     teardown = {"t": "error", "scope": "teardown", "id": "a.py::test_x"}
     assert {**teardown, "msg": "RuntimeError: module teardown"} in objs
@@ -554,7 +557,7 @@ def test_a_tests_teardown_error_is_an_error_line_with_its_id() -> None:
 def test_render_at_the_default_rung_omits_skip_lines_but_not_error_lines() -> None:
     """``skip`` is the only line type ``-v`` gates.  Errors and failures are never optional."""
     stream = io.StringIO()
-    render(_synthetic_report(), verbosity=0, output=stream)  # pyright: ignore[reportArgumentType]
+    render(cast("_RunReport", _synthetic_report()), verbosity=0, output=stream)
     kinds = [json.loads(line)["t"] for line in stream.getvalue().splitlines()]
     assert kinds == ["meta", "error", "error", "fail", "summary"]
 
@@ -695,7 +698,7 @@ def test_the_schema_is_a_stable_golden() -> None:
     each. A field added, removed or renamed fails here, which is the signal to bump
     :data:`SCHEMA_VERSION`.
     """
-    defs: dict[str, Any] = SCHEMA["$defs"]  # pyright: ignore[reportAssignmentType]
+    defs = cast("dict[str, Any]", SCHEMA["$defs"])
     assert sorted(defs) == [
         "error",
         "fail",
@@ -751,7 +754,7 @@ def _validate(obj: dict[str, Any]) -> None:
     of drift a schema is for: an emitted key the schema does not describe, and a required key
     the emitter forgot.
     """
-    defs: dict[str, Any] = SCHEMA["$defs"]  # pyright: ignore[reportAssignmentType]
+    defs = cast("dict[str, Any]", SCHEMA["$defs"])
     body = defs.get(obj["t"])
     assert body is not None, f"no $defs entry for t={obj['t']!r}"
     allowed = set(body["properties"])
@@ -792,7 +795,7 @@ def test_schema_status_enums_match_the_engine_buckets() -> None:
         "xpassed",
         "error",
     }
-    defs: dict[str, Any] = SCHEMA["$defs"]  # pyright: ignore[reportAssignmentType]
+    defs = cast("dict[str, Any]", SCHEMA["$defs"])
     assert defs["fail"]["properties"]["status"]["enum"] == list(FAIL_STATUSES)
     assert defs["skip"]["properties"]["status"]["enum"] == list(SKIP_STATUSES)
 

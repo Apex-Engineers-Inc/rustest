@@ -167,7 +167,6 @@ The holes, each pinned by a test that asserts it is **not** detected
 """
 
 # The module-level audit hook is the recorder's own callback and reaches its private state.
-# pyright: reportPrivateUsage=false
 
 from __future__ import annotations
 
@@ -178,10 +177,10 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, NamedTuple, cast
 
 from ._deps_fingerprint import (
     ABSENT,
@@ -437,7 +436,7 @@ _tls = threading.local()
 
 
 def _is_busy() -> bool:
-    return getattr(_tls, "busy", False)
+    return bool(getattr(_tls, "busy", False))
 
 
 #: Every audit event the recorder looks at; the hook returns at once for the (many) others.
@@ -579,7 +578,7 @@ class Recorder:
             _tls.busy = False
 
     @contextlib.contextmanager
-    def session_scope(self) -> Iterator[None]:
+    def session_scope(self) -> Generator[None, None, None]:
         """Wrap any import phase that happens *after* tests have begun (collecting a later file,
         a plugin loaded late): what it does is import-time input, not a test's."""
         before = self._in_session
@@ -603,7 +602,7 @@ class Recorder:
     # -- events -------------------------------------------------------------------------
 
     def _cur(self) -> list[_Facts]:
-        targets = getattr(_tls, "targets", None)
+        targets = cast("list[_Facts] | None", getattr(_tls, "targets", None))
         return targets if targets is not None else self._targets()
 
     def _fail(self, reason: str) -> None:
@@ -764,7 +763,7 @@ class Recorder:
         if value is None:
             return _norm(os.getcwd())
         if isinstance(value, (str, bytes, os.PathLike)):
-            return _norm(value)  # pyright: ignore[reportUnknownArgumentType]
+            return _norm(value)
         return None  # a file descriptor
 
     def _on_open(self, args: tuple[Any, ...]) -> None:
@@ -843,7 +842,10 @@ class Recorder:
             self._fail("uses a sqlite3 URI database")
             return
         path = self._path(value)
-        if path is None or os.fsdecode(value) in ("", ":memory:"):  # pyright: ignore[reportArgumentType]
+        if path is None or os.fsdecode(cast("str | bytes | os.PathLike[str]", value)) in (
+            "",
+            ":memory:",
+        ):
             return
         if _stat(path) is None:  # sqlite creates it: the test's own output
             self._on_write("open", path, normalised=True)
@@ -853,7 +855,7 @@ class Recorder:
     # -- finishing ----------------------------------------------------------------------
 
     def _show(self, path: str) -> str:
-        if self._root and path.startswith(self._root + os.sep):
+        if self._root is not None and self._root and path.startswith(self._root + os.sep):
             return path[len(self._root) + 1 :]
         return path
 
@@ -908,7 +910,7 @@ class Recorder:
         files: dict[str, tuple[_Stat | None, str | None]] = {}
         listings: dict[str, str] = {}
         envs: dict[str, str] = {}
-        imports: dict[str, tuple[str, ...] | None] = dict.fromkeys(static_names)
+        imports: dict[str, tuple[str, ...] | None] = {name: None for name in static_names}
         for part in parts:
             reasons |= part.reasons
             for name, snapshot in part.imports.items():
@@ -1008,7 +1010,9 @@ class Recorder:
             if finder in standard:
                 continue
             try:
-                spec = finder.find_spec(name, list(parent) if parent else None)
+                spec = finder.find_spec(
+                    name, list(parent) if parent is not None and parent else None
+                )
             except Exception:  # noqa: BLE001 - a hook that cannot answer is not a fingerprint
                 continue
             if spec is None or not spec.origin or _norm(spec.origin) != origin:
@@ -1067,7 +1071,7 @@ class Recorder:
         for path in self._closure([root]):
             digest, reason = self._code_fact(path)
             deps.add((CODE, path, digest))
-            if reason:
+            if reason is not None and reason:
                 reasons.add(reason)
             if path in self._imports:
                 names.update(self._imports[path][1])

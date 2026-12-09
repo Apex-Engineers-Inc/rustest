@@ -67,15 +67,15 @@ def test_fail_pytrace_parameter():
     """
     with raises(Failed) as traced:
         fail("Test failure", pytrace=True)
-    assert traced.value.pytrace is True
+    assert traced.value.pytrace is True  # ty: ignore[missing-attribute]
 
     with raises(Failed) as untraced:
         fail("Test failure", pytrace=False)
-    assert untraced.value.pytrace is False
+    assert untraced.value.pytrace is False  # ty: ignore[missing-attribute]
 
     with raises(Failed) as defaulted:
         fail("Test failure")
-    assert defaulted.value.pytrace is True
+    assert defaulted.value.pytrace is True  # ty: ignore[missing-attribute]
 
 
 def test_failed_exception_is_a_base_exception():
@@ -98,7 +98,7 @@ def test_failed_exception_message():
     except Failed as e:
         assert str(e) == "Error message"
     else:
-        pytest.fail("Expected Failed exception")
+        pytest.fail("Expected Failed exception")  # ty: ignore[invalid-argument-type]
 
 
 def test_fail_vs_assert():

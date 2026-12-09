@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from .gen import generate_lf_suite, generate_suite
 
@@ -247,7 +247,7 @@ def measure_overhead(quick: bool = False) -> tuple[Derived, list[OverheadRow]]:
             pytest_base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q"]
             # The engine is what is measured: a session handed to pytest would time pytest twice.
             rustest_base = [sys.executable, "-m", "rustest", "--no-pytest-fallback"]
-            commands = {
+            commands: dict[Literal["pytest_run_s", "rustest_run_s"], list[str]] = {
                 "pytest_run_s": [*pytest_base, "--tb=no", "-p", "no:randomly"],
                 "rustest_run_s": [*rustest_base, ".", "-n", "1", "-q"],
             }
@@ -340,7 +340,9 @@ def measure_per_file(quick: bool = False) -> tuple[Derived, list[PerFileRow]]:
             pytest_base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q"]
             # The engine is what is measured: a session handed to pytest would time pytest twice.
             rustest_base = [sys.executable, "-m", "rustest", "--no-pytest-fallback"]
-            commands = {
+            commands: dict[
+                Literal["pytest_run_s", "rustest_run_s", "rustest_collect_only_s"], list[str]
+            ] = {
                 "pytest_run_s": [*pytest_base, "--tb=no", "-p", "no:randomly"],
                 "rustest_run_s": [*rustest_base, ".", "-n", "1", "-q"],
                 "rustest_collect_only_s": [*rustest_base, "--collect-only", "."],

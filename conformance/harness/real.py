@@ -125,7 +125,7 @@ def _strings(data: Mapping[str, object], key: str) -> list[str]:
     if not isinstance(value, list):
         raise ConfigError(f"{key!r} must be an array of strings")
     out: list[str] = []
-    for item in value:  # pyright: ignore[reportUnknownVariableType]
+    for item in value:
         if not isinstance(item, str):
             raise ConfigError(f"{key!r} must be an array of strings")
         out.append(item)
@@ -137,11 +137,11 @@ def _commands(data: Mapping[str, object], key: str) -> list[list[str]]:
     if not isinstance(value, list):
         raise ConfigError(f"{key!r} must be an array of command arrays")
     out: list[list[str]] = []
-    for item in value:  # pyright: ignore[reportUnknownVariableType]
+    for item in value:
         if not isinstance(item, list):
             raise ConfigError(f"{key!r} must be an array of command arrays")
         argv: list[str] = []
-        for word in item:  # pyright: ignore[reportUnknownVariableType]
+        for word in item:
             if not isinstance(word, str):
                 raise ConfigError(f"{key!r} commands must be arrays of strings")
             argv.append(word)
@@ -208,7 +208,7 @@ def load_target(name: str) -> RealTarget:
     if not path.is_file():
         raise ConfigError(f"no such target config: {REAL_DIR / f'{name}.toml'}")
     try:
-        data: dict[str, object] = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = cast("dict[str, object]", tomllib.loads(path.read_text(encoding="utf-8")))
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"malformed target config {path}: {exc}") from exc
 
@@ -680,7 +680,7 @@ def run_pytest_real(target: RealTarget, tmp: Path, *, workers: int | None = None
 
     Nothing is replayed on the command line.
     """
-    name = "pytest-xdist" if workers else "pytest"
+    name = "pytest-xdist" if bool(workers) else "pytest"
     report = tmp / f"{name}-report.json"
     env = _env_for(target, [_plugin_dir(tmp)])
     env[REPORT_ENV_VAR] = str(report)
@@ -692,7 +692,7 @@ def run_pytest_real(target: RealTarget, tmp: Path, *, workers: int | None = None
         "no:cacheprovider",
         "-p",
         _PLUGIN_MODULE,
-        *(["-n", str(workers)] if workers else []),
+        *(["-n", str(workers)] if bool(workers) else []),
         *target.pytest_args,
         *target.test_paths,
     ]
@@ -1118,7 +1118,7 @@ def _mode(verdict: RealVerdict) -> str:
 
 
 def _ratio(baseline: float | None, measured: float | None) -> str:
-    return f"{baseline / measured:.2f}x" if baseline and measured else ""
+    return f"{baseline / measured:.2f}x" if bool(baseline) and bool(measured) else ""
 
 
 def _row(verdict: RealVerdict) -> dict[str, Any]:

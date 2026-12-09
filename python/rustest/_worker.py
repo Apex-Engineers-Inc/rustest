@@ -170,9 +170,11 @@ from typing import (
     Literal,
     NoReturn,
     NotRequired,
+    Protocol,
     TextIO,
     TypedDict,
     cast,
+    override,
 )
 import unittest
 import warnings
@@ -774,7 +776,7 @@ def resolve_module_identity(path: Path, rootdir: Path) -> tuple[str, str | None]
     if package_path is not None:
         package_root = package_path.parent
         module_name = _compute_module_name(package_root, path)
-        if module_name:
+        if module_name is not None and module_name:
             return module_name, str(package_root)
     return path.stem, None
 
@@ -1273,7 +1275,7 @@ def _parametrize_source(func: object) -> object:
     below = cast("Any", _safe_getattr(inner, "__rustest_parametrization__", None))
     above = cast("Any", _safe_getattr(func, "__rustest_parametrization__", None))
     cases = (
-        decorators._cross_product_cases(tuple(below), tuple(above))  # pyright: ignore[reportPrivateUsage]
+        decorators._cross_product_cases(tuple(below), tuple(above))
         if below and above
         else below or above
     )
@@ -1404,7 +1406,7 @@ def _indirect_names(func: object) -> frozenset[str]:
 def _unique_parameterset_ids(ids: list[str]) -> list[str]:
     from . import decorators
 
-    return decorators._unique_parameterset_ids(ids)  # pyright: ignore[reportPrivateUsage]
+    return decorators._unique_parameterset_ids(ids)
 
 
 #: pytest's message for a test it cannot run asynchronously
@@ -1951,7 +1953,7 @@ def _default_event_loop_policy() -> object:
 
 
 @contextlib.contextmanager
-def _temporary_event_loop_policy(policy: object) -> Iterator[None]:
+def _temporary_event_loop_policy(policy: object) -> Generator[None, None, None]:
     """Port of `plugin.py::_temporary_event_loop_policy` (l. 619-631).
 
     The policy is installed only for as long as it takes to *build* the loop, and the previous
@@ -1973,11 +1975,12 @@ def _temporary_event_loop_policy(policy: object) -> Iterator[None]:
             old_loop = asyncio.get_event_loop()
         except RuntimeError:
             old_loop = None
-        asyncio.set_event_loop_policy(cast(Any, policy))
+        # pytest-asyncio's policy API, deprecated in 3.14 but still what 3.12-3.15 run.
+        asyncio.set_event_loop_policy(cast(Any, policy))  # ty: ignore[deprecated]
         try:
             yield
         finally:
-            asyncio.set_event_loop_policy(cast(Any, old_policy))
+            asyncio.set_event_loop_policy(cast(Any, old_policy))  # ty: ignore[deprecated]
             asyncio.set_event_loop(old_loop)
 
 
@@ -2154,9 +2157,15 @@ def _call_with_optional_argument(func: Callable[..., object], arg: object) -> No
         _ = func()
 
 
-def _get_first_non_fixture_func(
-    holder: object, names: Sequence[str]
-) -> Callable[..., object] | None:
+class _XunitHook(Protocol):
+    """An xunit ``setup_*``/``teardown_*`` hook: a ``def``, so it carries its ``__name__``."""
+
+    __name__: str
+
+    def __call__(self, *args: object) -> object: ...
+
+
+def _get_first_non_fixture_func(holder: object, names: Sequence[str]) -> _XunitHook | None:
     """Port of `_pytest/python.py::_get_first_non_fixture_func` (l. 674-679).
 
     A name that has been turned into a *fixture* is not an xunit hook -- pytest looks past
@@ -2166,7 +2175,7 @@ def _get_first_non_fixture_func(
     for name in names:
         meth = _safe_getattr(holder, name, None)
         if meth is not None and not _safe_getattr(meth, "__rustest_fixture__", False):
-            return cast("Callable[..., object]", meth)
+            return cast(_XunitHook, meth)
     return None
 
 
@@ -2260,6 +2269,10 @@ def _xunit_fixturedefs(
     ]
 
 
+#: A name's definitions, closest last. Never empty: an unknown name is ``None`` instead.
+type FixtureDefs = tuple[FixtureDef, *tuple[FixtureDef, ...]]
+
+
 class FixtureRegistry:
     """The fixtures visible to one file: builtins, its conftest chain, its own module.
 
@@ -2314,10 +2327,10 @@ class FixtureRegistry:
         """
         return tuple(self._autouse)
 
-    def getfixturedefs(self, name: str) -> tuple[FixtureDef, ...] | None:
+    def getfixturedefs(self, name: str) -> FixtureDefs | None:
         """Port of `getfixturedefs` (l. 1852-1870): ``None`` when the name is unknown."""
-        defs = self._name2defs.get(name)
-        return tuple(defs) if defs else None
+        defs = self._name2defs.get(name, ())
+        return cast(FixtureDefs, tuple(defs)) if defs else None
 
     def names(self) -> tuple[str, ...]:
         """Every registered fixture name — the "available fixtures" line of an error."""
@@ -2410,7 +2423,7 @@ class FixtureClosure:
     """
 
     names: tuple[str, ...]
-    arg2defs: Mapping[str, tuple[FixtureDef, ...]]
+    arg2defs: Mapping[str, FixtureDefs]
     registry: FixtureRegistry
 
 
@@ -2462,7 +2475,7 @@ def build_closure(
     sorts as ``Function`` (pytest's ``except KeyError`` branch).
     """
     closure = list(dict.fromkeys([*registry.autouse_names, *usefixtures, *argnames]))
-    arg2defs: dict[str, tuple[FixtureDef, ...]] = {}
+    arg2defs: dict[str, FixtureDefs] = {}
     lastlen = -1
     while lastlen != len(closure):
         lastlen = len(closure)
@@ -2536,7 +2549,7 @@ class ExecutionPlan:
     path: Path
     module: types.ModuleType
     parts: tuple[str, ...]
-    func: Callable[..., object] | None
+    func: types.FunctionType | None
     owner: type | None
     closure: FixtureClosure
     fixture_params: Mapping[str, object]
@@ -2610,9 +2623,11 @@ class _Keywords(dict[str, object]):
     """``item.keywords`` as rustest answers it: a snapshot, so a write would be lost -- it is
     refused instead (a hand-off inside the hook runtime, a ``TypeError`` without one)."""
 
+    @override
     def __setitem__(self, key: str, value: object) -> None:
         _refuse_keywords_write(key)
 
+    @override
     def __delitem__(self, key: str) -> None:
         _refuse_keywords_write(key)
 
@@ -2647,7 +2662,7 @@ def _item_bases() -> tuple[type, ...]:
     )
 
 
-class _ItemNode(*_item_bases()):  # pyright: ignore[reportUntypedBaseClass]
+class _ItemNode(*_item_bases()):  # ty: ignore[unsupported-base] - runtime stubs
     """The collection-tree node ``request.node`` returns — pytest's ``Function`` item.
 
     the engine has no collection tree (the manifest replaced it), so this is a **façade** over the
@@ -2668,21 +2683,33 @@ class _ItemNode(*_item_bases()):  # pyright: ignore[reportUntypedBaseClass]
     bookkeeping under pytest too, which is exactly what the self-suite asserts.
     """
 
+    # Declared at class level: the bases are runtime-built stubs, so without these the type
+    # checker resolves every attribute through an unknown base.
+    _plan: ExecutionPlan
+    name: Final[str]
+    nodeid: Final[str]
+    path: Final[Path]
+    cls: Final[type | None]
+    module: Final[types.ModuleType]
+    _instance: object
+    own_markers: list[MarkSpec]
+    funcargs: dict[str, object] | None
+
     def __init__(self, plan: ExecutionPlan, instance: object | None) -> None:
-        super().__init__()  # pyright: ignore[reportUnknownMemberType]
+        super().__init__()
         self._plan = plan
         #: pytest's ``Item.name`` is the last ``::`` segment, parametrization included
         #: (``test_add[1-2]``); ``nodeid`` is the whole thing.
-        self.name: Final = plan.id.rsplit("::", 1)[-1]
-        self.nodeid: Final = plan.id
-        self.path: Final = plan.path
-        self.cls: Final = plan.owner
-        self.module: Final = plan.module
-        self._instance: object = instance if instance is not None else _UNBUILT
-        self.own_markers: list[MarkSpec] = list(plan.marks)
+        self.name = plan.id.rsplit("::", 1)[-1]
+        self.nodeid = plan.id
+        self.path = plan.path
+        self.cls = plan.owner
+        self.module = plan.module
+        self._instance = instance if instance is not None else _UNBUILT
+        self.own_markers = list(plan.marks)
         #: pytest's ``Function.funcargs``: the closure's values as they are set up (the very
         #: dict :meth:`FixtureRunner.setup` fills), ``None`` once torn down.
-        self.funcargs: dict[str, object] | None = {}
+        self.funcargs = {}
 
     @functools.cached_property
     def stash(self) -> Stash:
@@ -2761,6 +2788,7 @@ class _ItemNode(*_item_bases()):  # pyright: ignore[reportUntypedBaseClass]
             _hookwire_mod.violate(f"uses item.{name}")
         raise AttributeError(f"'Function' object has no attribute {name!r}")
 
+    @override
     def __repr__(self) -> str:
         return f"<Function {self.name}>"
 
@@ -2916,7 +2944,7 @@ class SubRequest:
         fall back to the registry, mirroring pytest's
         ``getfixturedefs(argname, self._pyfuncitem)`` branch (l. 583-587).
         """
-        value, _fixturedef = self._runner._resolve_active(  # pyright: ignore[reportPrivateUsage]
+        value, _fixturedef = self._runner._resolve_active(
             argname, self._closure, self._params, self._chain, self.scope
         )
         return value
@@ -3020,12 +3048,14 @@ def _fixturedef_base() -> type:
     return cast(type, getattr(_compat, "FixtureDef"))
 
 
-class _FixtureDefView(_fixturedef_base()):  # pyright: ignore[reportUntypedBaseClass]
+class _FixtureDefView(_fixturedef_base()):  # ty: ignore[unsupported-base] - runtime stub
     """``fixturedef`` in ``pytest_fixture_setup``: what rustest's :class:`FixtureDef` can answer
     as pytest's does.  Anything else is a reason to hand off."""
 
+    _def: FixtureDef  # class-level: the base is a runtime-built stub the checker cannot see
+
     def __init__(self, fixturedef: FixtureDef) -> None:
-        super().__init__()  # pyright: ignore[reportUnknownMemberType]
+        super().__init__()
         self._def = fixturedef
 
     @property
@@ -3063,6 +3093,7 @@ class _FixtureDefView(_fixturedef_base()):  # pyright: ignore[reportUntypedBaseC
             _hookwire_mod.violate(f"uses fixturedef.{name}")
         raise AttributeError(f"'FixtureDef' object has no attribute {name!r}")
 
+    @override
     def __repr__(self) -> str:
         return f"<FixtureDef argname={self.argname!r} scope={self.scope!r} baseid={self.baseid!r}>"
 
@@ -4716,7 +4747,7 @@ def _build_entry(
     This is the **only** place a :class:`MarkSpec` is projected onto the wire, so the
     lossy ``_json_safe`` step cannot leak into the copy the execute half evaluates.
     """
-    id_parts = (block_segment, *parts) if block_segment else parts
+    id_parts = (block_segment, *parts) if block_segment is not None and block_segment else parts
     entry: CollectedTestDict = {
         "id": build_nodeid(rel_path, id_parts, param_id),
         "path": rel_path,
@@ -4770,7 +4801,7 @@ def _plugin_needs(marks: Sequence[MarkSpec], closure: "FixtureClosure | None") -
     fixtures in the closure that nothing here defines, or whose definition here requests it in
     turn (``def faker(faker)``, syrupy's ``def snapshot(snapshot)``). anyio's ``anyio_backend``
     counts however it is defined, because anyio acts on the name."""
-    from ._hookshim import _NAME_KEYED_FIXTURES  # pyright: ignore[reportPrivateUsage]
+    from ._hookshim import _NAME_KEYED_FIXTURES
 
     names = {mark.name for mark in marks}
     used: set[str] = set()
@@ -4790,7 +4821,7 @@ def _plugin_needs(marks: Sequence[MarkSpec], closure: "FixtureClosure | None") -
 
 
 @contextlib.contextmanager
-def _timeout(marks: Sequence[MarkSpec]) -> Iterator[None]:
+def _timeout(marks: Sequence[MarkSpec]) -> Generator[None, None, None]:
     """pytest-timeout, when the plugin is installed: a bound on the whole test, fixtures
     included.  The closest ``timeout`` mark gives the seconds and the method; what it leaves
     out comes from ``PYTEST_TIMEOUT``, then the ``timeout`` and ``timeout_method`` ini keys
@@ -4931,7 +4962,7 @@ class Metafunc:
 
     def __init__(
         self,
-        func: Callable[..., object],
+        func: types.FunctionType,
         cls: type | None,
         module: types.ModuleType,
         config: object,
@@ -4981,7 +5012,7 @@ _generate_refusals: set[str] = set()
 
 
 def _generated_cases(
-    func: Callable[..., object],
+    func: types.FunctionType,
     owner: type | None,
     marks: Sequence[MarkSpec],
     fixturenames: Callable[[], Sequence[str]],
@@ -5074,7 +5105,7 @@ def _collect_function(
     full_parts = (*parts, name)
     func_mark_total = len(func_marks) + (1 if async_generator_mark is not None else 0)
     own_cases = _parametrization(_parametrize_source(func))
-    if outer_cases:
+    if outer_cases is not None and outer_cases:
         cases = (
             list(outer_cases) if own_cases is None else _cross_product_cases(outer_cases, own_cases)
         )
@@ -5185,7 +5216,7 @@ def _collect_function(
                     path=context.path,
                     module=context.module,
                     parts=full_parts,
-                    func=cast(Callable[..., object], func),
+                    func=func,
                     owner=owner,
                     closure=closure,
                     block_segment=context.block_segment,
@@ -5205,7 +5236,7 @@ def _collect_function(
                     marks=tuple(case_all_marks),
                     record_marks=(*func_marks, *fixture_marks, *case_marks, *outer_marks),
                     record_own=len(func_marks) + len(fixture_marks) + len(case_marks),
-                    record_kind="markdown" if context.block_segment else "function",
+                    record_kind="markdown" if bool(context.block_segment) else "function",
                     parametrized=is_parametrized,
                     func_mark_count=len(own),
                     has_function_marks=has_function_marks,
@@ -5734,7 +5765,7 @@ def extract_python_code_blocks(content: str) -> list[tuple[str, int, bool]]:
     return blocks
 
 
-def _replay(exc: BaseException) -> Callable[[], None]:
+def _replay(exc: BaseException) -> types.FunctionType:
     """A failed doc block's ``ExecutionPlan.func``: raise the exception already caught at
     collection, rather than re-running the block's body.
 
@@ -6518,7 +6549,7 @@ def report_for_phase(phase: str, exc: BaseException | None, xfailed: Xfail | Non
     """
     outcome, message = raw_outcome(exc)
     outcome, message, wasxfail = xfail_promotion(phase, exc, xfailed, outcome, message)
-    if wasxfail is not None and not message:
+    if wasxfail is not None and not bool(message):
         message = wasxfail or None
     return PhaseReport(phase=phase, outcome=outcome, message=message, wasxfail=wasxfail)
 
@@ -6638,21 +6669,27 @@ class _UnittestOutcomeRecorder(unittest.TestResult):
             value = RuntimeError("unittest reported a failure with no exception")
         self.outcomes.append(value)
 
+    @override
     def addError(self, test: unittest.TestCase, err: _SysExcInfo) -> None:
         self._record_raw(err)
 
+    @override
     def addFailure(self, test: unittest.TestCase, err: _SysExcInfo) -> None:
         self._record_raw(err)
 
+    @override
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
         self.outcomes.append(_Skipped(reason))
 
+    @override
     def addExpectedFailure(self, test: unittest.TestCase, err: _SysExcInfo) -> None:
         self.outcomes.append(_XFailed(""))
 
+    @override
     def addUnexpectedSuccess(self, test: unittest.TestCase) -> None:
         self.outcomes.append(_Failed("Unexpected success"))
 
+    @override
     def addSuccess(self, test: unittest.TestCase) -> None:
         """Nothing to record — pytest's ``addSuccess`` is a ``pass`` too (l. 313-314)."""
 
@@ -6764,7 +6801,7 @@ class _Capture:
         return self._out, self._err
 
     @contextlib.contextmanager
-    def window(self) -> Iterator[None]:
+    def window(self) -> Generator[None, None, None]:
         """Capture everything written to fd 1 / fd 2 inside the block.
 
         Under ``-s`` / ``--no-capture`` this is a no-op, so a test's ``print`` lands on
@@ -6791,7 +6828,7 @@ class _Capture:
             err.suspend()
 
     @contextlib.contextmanager
-    def disabled(self) -> Iterator[None]:
+    def disabled(self) -> Generator[None, None, None]:
         """Suspend the capture for a block — ``capsys.disabled()``'s global half.
 
         Guarded on :attr:`_builtins.FdCapture.started` rather than assuming the capture is
@@ -7012,7 +7049,9 @@ def _run_body(plan: ExecutionPlan, runner: FixtureRunner, kwargs: Mapping[str, o
 
 
 @contextlib.contextmanager
-def _async_given(func: object, plan: ExecutionPlan, runner: FixtureRunner) -> Iterator[None]:
+def _async_given(
+    func: object, plan: ExecutionPlan, runner: FixtureRunner
+) -> Generator[None, None, None]:
     """pytest-asyncio's ``AsyncHypothesisTest``: an ``async`` test under ``@given`` runs with
     ``func.hypothesis.inner_test`` swapped for a sync stand-in that runs each example on the
     test's loop, in one context per test (``_synchronize_coroutine``)."""
@@ -7215,7 +7254,7 @@ def _run_phases(
     _builtins.set_log_capture(log_capture)
 
     @contextlib.contextmanager
-    def phase(when: str) -> Iterator[None]:
+    def phase(when: str) -> Generator[None, None, None]:
         if log_capture is None:
             yield
             return
@@ -7453,13 +7492,13 @@ def _hooked_phases(
     ) -> Generator[None, object, TestReport]:
         rep = cast(TestReport, (yield))
         exc = None if call.excinfo is None else cast(BaseException, call.excinfo.value)
-        before = rep._message  # pyright: ignore[reportPrivateUsage]
+        before = rep._message
         outcome, message, wasxfail = xfail_promotion(
             call.when, exc, xfailed[0], rep.outcome, before
         )
         if outcome == "failed" and exc is None and message != before:
-            rep._longrepr = message  # pyright: ignore[reportPrivateUsage] # `[XPASS(strict)] ...`
-        rep._outcome, rep._message = outcome, message  # pyright: ignore[reportPrivateUsage]
+            rep._longrepr = message  # `[XPASS(strict)] ...`
+        rep._outcome, rep._message = outcome, message
         if wasxfail is not None:
             setattr(rep, "wasxfail", wasxfail)
         return rep
@@ -7535,8 +7574,8 @@ def _hooked_phases(
                 + " outcome and rustest's hook runtime does not support"
             )
         wasxfail = cast("str | None", getattr(report, "wasxfail", None))
-        message = report._message  # pyright: ignore[reportPrivateUsage]
-        if wasxfail is not None and not message:
+        message = report._message
+        if wasxfail is not None and not bool(message):
             message = wasxfail or None
         return PhaseReport(when, report.outcome, message, wasxfail)
 
@@ -7693,7 +7732,7 @@ def _result_for(
         # a `__del__`): the test is an error anyway, and the session is pytest's to run
         # (`handoff`) unless `--no-pytest-fallback` keeps it here.
         status = "error"
-        message = "\n".join([*([message] if message else []), *handoff])
+        message = "\n".join([*([message] if message is not None and message else []), *handoff])
     result: ResultResponse = {
         "op": "test_result",
         "id": plan.id,
@@ -7701,7 +7740,7 @@ def _result_for(
         "duration_s": duration,
         "call_s": call_s,
     }
-    if message:
+    if message is not None and message:
         result["message"] = message
     if handoff:
         result["handoff"] = handoff
@@ -8037,7 +8076,7 @@ def _fs_location(record: warnings.WarningMessage) -> str:
 @contextlib.contextmanager
 def warnings_window(
     location: str | None, marks: Sequence[MarkSpec], out: list[RecordedWarningDict]
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """Port of `_pytest/warnings.py::catch_warnings_for_item`, recording into *out*.
 
     *location* is the node id the warnings belong to, or ``None`` during collection, where
@@ -8081,7 +8120,7 @@ def _install_mark_registry(
 
     strict = bool(message.get("strict_markers", False))
     lines = [str(line) for line in cast("Sequence[object]", message.get("markers") or ())]
-    from ._hookshim import _PLUGIN_MARKER_LINES, plugin_marker_lines  # pyright: ignore[reportPrivateUsage]
+    from ._hookshim import _PLUGIN_MARKER_LINES, plugin_marker_lines
 
     if any(name not in _PLUGIN_MARKER_LINES for name, _ in plugins):
         set_mark_registry(None, strict=strict)
@@ -8285,7 +8324,7 @@ def handle_init(message: Mapping[str, object]) -> ReadyResponse:
         [str(name) for name in cast("list[object]", blocked)] if isinstance(blocked, list) else []
     )
     plugins = _loaded_plugins(blocked_names)
-    from ._hookshim import _PLUGIN_USES  # pyright: ignore[reportPrivateUsage]
+    from ._hookshim import _PLUGIN_USES
 
     _loaded_plugin_uses.update(
         (name, _PLUGIN_USES[name]) for name, _ in plugins if name in _PLUGIN_USES
@@ -8317,7 +8356,7 @@ def handle_init(message: Mapping[str, object]) -> ReadyResponse:
     no_cache = sys.dont_write_bytecode or _builtins.cache_provider_off
     _builtins.cache_root = Path(str(message["cache_dir"])) if message.get("cache_dir") else None
     _ = _assertion_rewrite.install_hook(
-        None if no_cache else str(_builtins._cache_dir(rootdir) / "assert")  # pyright: ignore[reportPrivateUsage]
+        None if no_cache else str(_builtins._cache_dir(rootdir) / "assert")
     )
 
     # Coverage starts **here**, before the first `collect_file`, because a module's
@@ -8439,7 +8478,7 @@ def _loaded_plugins(blocked: Sequence[str]) -> list[tuple[str, str]]:
     """``(entry point, distribution)`` for the ``pytest11`` plugins pytest would load here: none
     under ``PYTEST_DISABLE_PLUGIN_AUTOLOAD``, and not the ones ``-p no:NAME`` blocks (by ``NAME``
     or ``pytest_NAME``, as ``_fallback.autoload_reasons`` reads it)."""
-    if os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD"):
+    if os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD", ""):
         return []
     from ._fallback import installed_plugins
 
@@ -9105,7 +9144,7 @@ _window_owner: _Sink | None = None
 
 #: This batch's ``batch_done`` extras: how many tests overlapped, and each ``concurrent``
 #: test that ran alone with why.
-_overlapped = 0
+_overlapped: int = 0
 _serial_notes: list[tuple[str, str]] = []
 _blockers: dict[str, str | None] = {}
 
@@ -9149,7 +9188,7 @@ def _show_routed(record: warnings.WarningMessage) -> None:
 
 
 @contextlib.contextmanager
-def _window_io(capture: _Capture, owner: _Sink) -> Iterator[None]:
+def _window_io(capture: _Capture, owner: _Sink) -> Generator[None, None, None]:
     """A window's capture and warnings, on the main thread around the pool.
 
     One fd capture and one ``catch_warnings`` for all of it, because both are process-global;
@@ -9283,7 +9322,7 @@ def _blocker(plan: ExecutionPlan, runner: FixtureRunner) -> str | None:
     ):
         return "a conftest hook runs per test"
     found = _body_blocker(func)
-    return f"its body uses {found}" if found else None
+    return f"its body uses {found}" if bool(found) else None
 
 
 @functools.lru_cache(maxsize=None)
@@ -9337,7 +9376,7 @@ def _concurrent_results(ids: Sequence[str], k: int) -> Iterator[ResultResponse]:
             continue
         plan = _execution_plans.get(ids[index])
         reason = _concurrency_blocker(plan, runner) if plan is not None else None
-        if reason:
+        if reason is not None and reason:
             _serial_notes.append((ids[index], reason))
         yield execute_test(ids[index])
         index += 1
@@ -9561,7 +9600,7 @@ def execute_batch(
         if isinstance(results, Generator):
             results.close()  # what an overlapped window ran past a stop is discarded
     response: BatchDoneResponse = {"op": "batch_done", "executed": executed, "stopped": stopped}
-    if _overlapped:
+    if _overlapped:  # ty: ignore[redundant-condition-strict] - counted by `results` as it runs
         response["overlapped"] = _overlapped
     if _serial_notes:
         response["serial"] = list(_serial_notes)
@@ -9932,8 +9971,7 @@ def _protocol_loop(
                 cast("Mapping[str, object] | None", facts) if isinstance(facts, dict) else None,
                 shutdown_failure is not None,
             )
-            bye = handle_shutdown()
-            bye.update(ended)  # pyright: ignore[reportCallIssue,reportArgumentType]
+            bye: ByeResponse = {**handle_shutdown(), **ended}
             if _hookwire_mod is not None and mark is not None:
                 handoff = [
                     *_hookwire_mod.replay_faults,

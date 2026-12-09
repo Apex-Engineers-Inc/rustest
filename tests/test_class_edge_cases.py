@@ -429,7 +429,7 @@ class TestExceptionHandling:
     def test_expecting_exception(self):
         """Test expecting an exception."""
         try:
-            _ = 1 / 0
+            _ = 1 / 0  # ty: ignore[division-by-zero]
             assert False, "Should have raised"
         except ZeroDivisionError:
             assert True  # Expected
@@ -512,7 +512,7 @@ class TestClassMethodFixture:
     def test_data_fresh_each_test(self):
         # Each test gets its own instance, so data should be fresh
         assert self.data == {"key": "value"}
-        self.data["extra"] = True
+        self.data["extra"] = True  # ty: ignore[invalid-assignment]
 
     def test_no_leakage(self):
         # Previous test's modifications should not leak

@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     # second copy would be a second thing to keep in step with the Rust struct. The underscore
     # means "not public API", which this module is not either -- both are private to the
     # package, and `reportPrivateUsage` cannot express "private to the package".
-    from .core import _ReportTest, _RunReport  # pyright: ignore[reportPrivateUsage]
+    from .core import _ReportTest, _RunReport
 
 #: How many lines of a capture survive without ``--llm-full``, counted from the **end**.
 #:
@@ -172,7 +172,7 @@ def _meta(report: _RunReport) -> dict[str, Any]:
         "rootdir": report["rootdir"],
         "total": report["summary"]["total"],
     }
-    if reasons := report.get("pytest_fallback"):
+    if bool(reasons := report.get("pytest_fallback")):
         meta["pytest_fallback"] = reasons  # the session ran under pytest, for these reasons
     return meta
 
@@ -216,7 +216,7 @@ def _attach_captures(obj: dict[str, Any], test: _ReportTest, *, full: bool) -> N
     max_lines = None if full else CAPTURE_MAX_LINES
     for stream in ("stdout", "stderr"):
         raw = test.get(stream)
-        if not raw:
+        if not bool(raw):
             continue
         kept, dropped = truncate_tail(raw, max_lines)
         obj[stream] = kept
@@ -273,7 +273,7 @@ def _summary_object(report: _RunReport) -> dict[str, Any]:
         "duration": round(summary["duration"], 3),
         "exit_code": report["exit_code"],
     }
-    if report.get("stopped_early"):
+    if bool(report.get("stopped_early")):
         # Omitted when false, so an ordinary run's sentinel is byte-identical whether or not
         # `--maxfail` was on the command line -- and present, loudly, exactly when the counts
         # above describe a partial run. An agent that reads `2 failed` off a `-x` run and
@@ -351,7 +351,7 @@ def render(
             if test["status"] in _SKIP:
                 emit(_skip_object(test))
 
-    if ops := report.get("terminal_summary"):
+    if bool(ops := report.get("terminal_summary")):
         # A `pytest_terminal_summary` hook's output, as the human renderer prints it.
         from .core import terminal_summary_lines
 

@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Callable, Sequence
 
+def static_stdlib_allowlist() -> list[str]:
+    """The stdlib modules Tier S treats as import-safe (``src/engine/static_collect.rs``)."""
+    ...
+
 def resolve_config(invocation_dir: str, args: Sequence[str]) -> str:
     """Resolve the v2 rootdir + ini configuration, returned as a JSON object string.
 

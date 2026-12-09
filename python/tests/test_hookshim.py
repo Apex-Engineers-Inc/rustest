@@ -169,7 +169,7 @@ def test_attrs_configure_runs_and_touches_nothing_on_config(tmp_path: Path) -> N
     runner.configure()
 
     assert runner.reasons == []
-    assert module.settings.calls == [("register", "patience"), ("load", "patience")]  # pyright: ignore
+    assert module.settings.calls == [("register", "patience"), ("load", "patience")]
 
 
 # --------------------------------------------------------------------------------------
@@ -474,7 +474,7 @@ def test_user_attributes_round_trip_and_workerinput_is_absent(tmp_path: Path) ->
     runner.configure()
     runner.sessionstart()
     assert runner.reasons == []
-    assert module.got == {"has_workerinput": False, "workeroutput": "absent", "backend": "nx"}  # pyright: ignore
+    assert module.got == {"has_workerinput": False, "workeroutput": "absent", "backend": "nx"}
 
 
 # --------------------------------------------------------------------------------------
@@ -623,7 +623,7 @@ def test_registering_a_name_or_an_object_twice_is_pluggys_value_error() -> None:
                 _ = config.pluginmanager.register(*again)
 
     module = types.ModuleType("dupes")
-    module.pytest_configure = configure  # pyright: ignore[reportAttributeAccessIssue]
+    module.pytest_configure = configure  # ty: ignore[missing-attribute]
     runner.register("conftest.py", module)
     runner.configure()
 
@@ -731,7 +731,7 @@ def test_a_registered_plugin_with_a_hook_the_runtime_does_not_run_hands_off() ->
     def pytest_configure(config: Any) -> None:
         config.pluginmanager.register(Summary())
 
-    module.pytest_configure = pytest_configure  # pyright: ignore[reportAttributeAccessIssue]
+    module.pytest_configure = pytest_configure  # ty: ignore[missing-attribute]
     runner = _runner()
     runner.register("conftest.py", module)
 
@@ -812,7 +812,7 @@ def test_after_a_violation_no_more_hooks_run(tmp_path: Path) -> None:
     runner.register("conftest.py", module)
     runner.configure()
     runner.sessionstart()
-    assert module.calls == ["configure"]  # pyright: ignore[reportAttributeAccessIssue]
+    assert module.calls == ["configure"]
 
 
 _GAPS = {
@@ -949,7 +949,7 @@ def test_declared_defaults_follow_the_argparse_action(tmp_path: Path) -> None:
     runner.configure()
 
     assert runner.reasons == []
-    assert probe.seen == {  # pyright: ignore[reportAttributeAccessIssue]
+    assert probe.seen == {
         "--flag": False,
         "--noflag": True,
         "--plain": None,
@@ -1037,7 +1037,7 @@ def test_builtin_options_the_worker_supplies_are_readable(tmp_path: Path) -> Non
     runner.register("conftest.py", module)
     runner.configure()
     assert runner.reasons == []
-    assert module.got == {"verbose": 1, "maxfail": 2, "option": 1}  # pyright: ignore
+    assert module.got == {"verbose": 1, "maxfail": 2, "option": 1}
 
 
 def test_an_option_declared_after_argparse_without_a_default_has_no_value(tmp_path: Path) -> None:
@@ -1081,7 +1081,7 @@ def test_ini_declarations_and_types(tmp_path: Path) -> None:
     runner.register("conftest.py", module)
     runner.configure()
     assert runner.reasons == []
-    assert module.got == {  # pyright: ignore
+    assert module.got == {
         "plain": "",
         "flag": True,
         "lines": ["a", "b"],
@@ -1155,7 +1155,7 @@ def test_markers_are_looked_up_closest_first_and_add_marker_orders_like_pytest(
     effects = _modify(runner, [record])
 
     assert runner.reasons == []
-    assert module.seen == [  # pyright: ignore[reportAttributeAccessIssue]
+    assert module.seen == [
         [("own",), ("class",), ("module",)],
         ("own",),
         [("front",), ("own",), (), ("class",), ("module",)],
@@ -1421,7 +1421,7 @@ def test_a_shim_kept_past_its_hook_goes_stale_instead_of_working(
     runner.register("conftest.py", module)
     runner.configure()
     _ = _modify(runner, [_record("a.py::t", Mark("m", (), {"k": 0}))])
-    saved: dict[str, Any] = module.saved  # pyright: ignore[reportAttributeAccessIssue]
+    saved: dict[str, Any] = module.saved
     assert runner.reasons == [] and runner.user_attributes == {"backend": "nx"}
 
     uses = {
@@ -1600,7 +1600,7 @@ def test_config_and_session_are_the_same_objects_in_every_hook(tmp_path: Path) -
     runner.register("conftest.py", module)
     runner.configure()
     runner.sessionstart()
-    assert runner.reasons == [] and len(set(module.ids)) == 1  # pyright: ignore
+    assert runner.reasons == [] and len(set(module.ids)) == 1
 
 
 def test_marks_from_an_earlier_run_of_stage_one_are_not_applied_twice(tmp_path: Path) -> None:
@@ -1621,7 +1621,7 @@ def test_marks_from_an_earlier_run_of_stage_one_are_not_applied_twice(tmp_path: 
     second = runner.modify_collection_before_selection(records)  # a replan
     stage_two = runner.modify_collection_after_selection(records)
     assert len(second.marks) == 1 and stage_two.marks == []
-    assert len(runner._st.added["a.py::t"]) == 1  # pyright: ignore[reportPrivateUsage]
+    assert len(runner._st.added["a.py::t"]) == 1
 
 
 def test_the_runners_option_lookups_answer_as_pytest_does_for_the_workers_config(
@@ -1676,7 +1676,7 @@ def test_the_runners_option_lookups_answer_as_pytest_does_for_the_workers_config
 def test_every_option_string_pytests_core_registers_is_a_conflict(tmp_path: Path) -> None:
     """The literal was frozen from pytest 8.4.2 with plugin autoload disabled; this fails (on
     purpose) when the installed pytest registers a name the literal lacks."""
-    from rustest._hookshim import (  # pyright: ignore[reportPrivateUsage]
+    from rustest._hookshim import (
         _PYTEST_CORE_DESTS,
         _PYTEST_CORE_FLAGS,
     )
@@ -1715,7 +1715,7 @@ def test_every_option_string_an_allowed_plugin_registers_is_a_conflict(tmp_path:
     """The allowed plugins installed here, loaded by real pytest, register exactly the option
     strings :data:`_PLUGIN_FLAGS` lists for them, and declaring one is refused."""
     from rustest._fallback import SAFE_PLUGINS, installed_plugins
-    from rustest._hookshim import (  # pyright: ignore[reportPrivateUsage]
+    from rustest._hookshim import (
         _PLUGIN_FLAGS,
         _PYTEST_CORE_FLAGS,
     )
@@ -1821,7 +1821,7 @@ def test_invocation_dir_is_offered_only_when_the_worker_supplied_it(tmp_path: Pa
     runner = _runner(invocation_dir=tmp_path)
     runner.register("conftest.py", module)
     runner.configure()
-    assert runner.reasons == [] and module.got == [tmp_path]  # pyright: ignore
+    assert runner.reasons == [] and module.got == [tmp_path]
 
     bare = _runner()
     bare.register("conftest.py", module)
@@ -1913,7 +1913,7 @@ def test_declarations_and_marks_are_rejected_exactly_when_pytest_rejects_them(
         },
     )
     _ = _real_pytest(tree, ["-q", "-p", "no:warnings"], {"OUT": str(out)})
-    real: dict[str, str] = json.loads(out.read_text(encoding="utf-8"))
+    real = json.loads(out.read_text(encoding="utf-8"))
     assert set(real) == set(_DECLARATIONS) | set(_ITEM_ATTEMPTS)
     assert "ok" in real.values() and any(v != "ok" for v in real.values())
 
@@ -1995,7 +1995,7 @@ def test_a_mark_a_hook_reads_cannot_be_mutated(tmp_path: Path, body: str, named:
 def test_every_public_name_of_pytests_config_is_reserved(tmp_path: Path) -> None:
     """The literal in ``_hookshim`` was taken from pytest 8.4.2; this fails (loudly, on purpose)
     when the installed pytest has a public ``Config`` name the literal lacks."""
-    from rustest._hookshim import _RESERVED_CONFIG  # pyright: ignore[reportPrivateUsage]
+    from rustest._hookshim import _RESERVED_CONFIG
 
     out = tmp_path / "names.json"
     source = """
@@ -2116,7 +2116,7 @@ def test_the_item_is_also_a_node_of_the_nodes_stub() -> None:
         )
 
     module = ModuleType("nodes_probe")
-    module.pytest_collection_modifyitems = hook  # pyright: ignore[reportAttributeAccessIssue]
+    module.pytest_collection_modifyitems = hook  # ty: ignore[missing-attribute]
     runner = _runner()
     runner.register("conftest.py", module)
     _ = _modify(runner, [_record("a.py::t")])
@@ -2617,7 +2617,7 @@ def test_a_parametrized_tests_parametrize_mark_gives_its_name_only(tmp_path: Pat
     runner.register("conftest.py", module)
     _ = _modify(runner, [_record("a.py::t[1]", Mark("slow"), parametrized=True)])
     assert runner.reasons == []
-    assert module.seen[:2] == [["parametrize", "slow"], True]  # pyright: ignore[reportAttributeAccessIssue]
+    assert module.seen[:2] == [["parametrize", "slow"], True]
 
     module = _module(
         tmp_path,
@@ -2649,7 +2649,7 @@ def test_config_inicfg_and_stash_carry_a_plugins_state_between_hooks(tmp_path: P
     runner.configure()
     _ = _modify(runner, [_record("a.py::t")])
     assert runner.reasons == []
-    assert module.seen[0] == ["no_jupyter: x"]  # pyright: ignore[reportAttributeAccessIssue]
+    assert module.seen[0] == ["no_jupyter: x"]
 
 
 def test_a_loaded_plugins_options_answer_with_their_defaults(tmp_path: Path) -> None:
@@ -2684,7 +2684,7 @@ def test_the_plugin_tables_cannot_drift_apart() -> None:
     import re
 
     from rustest._fallback import SAFE_PLUGINS
-    from rustest._hookshim import (  # pyright: ignore[reportPrivateUsage]
+    from rustest._hookshim import (
         _PLUGIN_FLAGS,
         _PLUGIN_MARKER_LINES,
         _PLUGIN_USES,

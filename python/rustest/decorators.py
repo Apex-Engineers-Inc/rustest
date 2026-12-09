@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Callable, Mapping, Sequence
 import functools
 import inspect
 from types import GenericAlias
-from typing import TYPE_CHECKING, Any, Final, ParamSpec, TypeVar, overload, cast
+from typing import Any, Final, ParamSpec, TYPE_CHECKING, TypeVar, cast, overload, override
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -19,7 +20,7 @@ VALID_SCOPES = frozenset(["function", "class", "module", "package", "session"])
 
 #: Set by the worker when hypothesis's pytest plugin would load: like that plugin, a fixture
 #: decorator applied to a ``@given`` test raises (``_hypothesis.ban_fixture``).
-ban_given_fixtures = False
+ban_given_fixtures: bool = False
 
 
 def _normalize_param_marks(marks: Any) -> tuple[Any, ...]:
@@ -83,6 +84,7 @@ class ParameterSet:
         #: as `failed` where pytest reports `xfailed`.
         self.marks: tuple[Any, ...] = _normalize_param_marks(marks)
 
+    @override
     def __repr__(self) -> str:
         return f"ParameterSet(values={self.values!r}, id={self.id!r})"
 
@@ -465,9 +467,9 @@ def _cross_product_cases(
     for existing_case in existing:
         for new_case in new:
             # Merge the parameter values from both cases
-            combined_values = {}
-            combined_values.update(existing_case["values"])  # type: ignore[arg-type]
-            combined_values.update(new_case["values"])  # type: ignore[arg-type]
+            combined_values: dict[str, object] = {}
+            combined_values.update(cast("Mapping[str, object]", existing_case["values"]))
+            combined_values.update(cast("Mapping[str, object]", new_case["values"]))
 
             # Combine the IDs with a hyphen separator
             combined_id = f"{existing_case['id']}-{new_case['id']}"
@@ -489,10 +491,10 @@ def _cross_product_cases(
 
 def parametrize(
     arg_names: str | Sequence[str] | None = None,
-    values: Sequence[Sequence[object] | Mapping[str, object] | ParameterSet] | None = None,
+    values: Sequence[object] | None = None,
     *,
     argnames: str | Sequence[str] | None = None,
-    argvalues: Sequence[Sequence[object] | Mapping[str, object] | ParameterSet] | None = None,
+    argvalues: Sequence[object] | None = None,
     ids: Sequence[str] | Callable[[Any], str | None] | None = None,
     indirect: bool | Sequence[str] | str = False,
 ) -> Callable[[Callable[Q, S]], Callable[Q, S]]:
@@ -635,12 +637,12 @@ def _normalize_indirect(
     # The annotation says `Sequence[str] | str`, so the type checker calls this branch
     # unreachable; it is not, because `indirect` is user input and pytest's own `else:` is
     # the message a caller who passed `indirect=3` gets.
-    if not isinstance(indirect, Sequence):  # pyright: ignore[reportUnnecessaryIsInstance]
+    if not isinstance(indirect, Sequence):
         msg = (
             f"In {func_name}: expected Sequence or boolean"
-            + f" for indirect, got {type(indirect).__name__}"  # pyright: ignore[reportUnreachable]
+            + f" for indirect, got {type(indirect).__name__}"
         )
-        raise ValueError(msg)  # pyright: ignore[reportUnreachable]
+        raise ValueError(msg)
     routed: list[str] = []
     for arg in indirect:
         if arg not in param_names:
@@ -707,7 +709,7 @@ def _unique_parameterset_ids(ids: list[str]) -> list[str]:
 
 def _build_cases(
     names: tuple[str, ...],
-    values: Sequence[Sequence[object] | Mapping[str, object] | ParameterSet],
+    values: Sequence[object],
     ids: Sequence[str] | Callable[[Any], str | None] | None,
     *,
     force_tuple: bool,
@@ -819,6 +821,7 @@ class MarkDecorator:
         setattr(func, "__rustest_marks__", existing_marks)
         return func
 
+    @override
     def __repr__(self) -> str:
         return f"Mark({self.name!r}, {self.args!r}, {self.kwargs!r})"
 
@@ -834,6 +837,7 @@ class AsyncioMarkDecorator(MarkDecorator):
     reads ``.name``/``.args``/``.kwargs`` off it, and a closure answers none of them.
     """
 
+    @override
     def __call__(self, func: TFunc) -> TFunc:
         marked = super().__call__(func)
         if not inspect.isclass(marked):
@@ -871,6 +875,7 @@ class SkipMarkDecorator(MarkDecorator):
     it.
     """
 
+    @override
     def __call__(self, func: TFunc) -> TFunc:
         # `__rustest_skip__` **only** -- deliberately not `MarkDecorator.__call__`'s
         # `__rustest_marks__` entry as well. `_worker::_mark_specs` reads both sources and
@@ -931,7 +936,7 @@ def _mark_decoration_target(
         unwrapped = cast(Any, original).__func__
     is_testfunc = callable(unwrapped) and getattr(unwrapped, "__name__", "<lambda>") != "<lambda>"
     if is_testfunc or is_class:
-        return unwrapped, cast(Any, original)
+        return unwrapped, original
     return None
 
 
@@ -976,6 +981,7 @@ class BareOrFactoryMark:
         _ = self._bare(unwrapped)
         return original
 
+    @override
     def __repr__(self) -> str:
         return f"<mark.{self.name} (bare or factory)>"
 
@@ -1009,6 +1015,7 @@ if TYPE_CHECKING:
             *conditions: bool | str,
             reason: str | None = ...,
         ) -> MarkDecorator: ...
+        @override
         def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
 
     class _XfailMark(BareOrFactoryMark):
@@ -1024,6 +1031,7 @@ if TYPE_CHECKING:
             run: bool = ...,
             strict: bool = ...,
         ) -> MarkDecorator: ...
+        @override
         def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
 
     class _UsefixturesMark(BareOrFactoryMark):
@@ -1031,6 +1039,17 @@ if TYPE_CHECKING:
         def __call__(self, arg: TFunc, /) -> TFunc: ...
         @overload
         def __call__(self, *names: str) -> MarkDecorator: ...
+        @override
+        def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
+
+    class _CustomMark(BareOrFactoryMark):
+        """``mark.<anything>``: bare, it returns what it decorates; called, a mark."""
+
+        @overload
+        def __call__(self, arg: TFunc, /) -> TFunc: ...
+        @overload
+        def __call__(self, *args: object, **kwargs: object) -> MarkDecorator: ...
+        @override
         def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
 
     class _AsyncioMark(BareOrFactoryMark):
@@ -1044,6 +1063,7 @@ if TYPE_CHECKING:
             scope: str | None = ...,
             timeout: float | None = ...,
         ) -> MarkDecorator: ...
+        @override
         def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
 
 
@@ -1083,6 +1103,9 @@ class MarkGenerator:
         xfail: _XfailMark
         usefixtures: _UsefixturesMark
         asyncio: _AsyncioMark
+        # The module-level `parametrize`'s own signature; at runtime `__getattr__` serves a
+        # wrapper that also refuses the bare form.
+        parametrize = staticmethod(parametrize)
 
     def __init__(self) -> None:
         super().__init__()
@@ -1194,7 +1217,7 @@ class MarkGenerator:
         # Validate timeout
         if timeout is not None:
             # Runtime check for invalid types (e.g., user passes string)
-            if not isinstance(timeout, (int, float)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            if not isinstance(timeout, (int, float)):
                 msg = f"timeout must be a number, got {type(timeout).__name__}"
                 raise TypeError(msg)
             if timeout <= 0:
@@ -1308,14 +1331,14 @@ class MarkGenerator:
         """
         return MarkDecorator("usefixtures", names, {})
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> _CustomMark:
         """Create a mark decorator for the given name."""
         # Return a callable that can be used as @mark.name or @mark.name(args)
         if name == "parametrize":
-            return self._create_parametrize_mark()
+            return cast("_CustomMark", self._create_parametrize_mark())
         return self._create_mark(name)
 
-    def _create_mark(self, name: str) -> BareOrFactoryMark:
+    def _create_mark(self, name: str) -> _CustomMark:
         """A custom mark usable as ``@mark.name`` or ``@mark.name(args)``.
 
         Custom marks always handled the bare form; what changed with #136/#137 is that the
@@ -1326,7 +1349,10 @@ class MarkGenerator:
         as a mark argument the way pytest does. It also missed ``staticmethod``/
         ``classmethod`` unwrapping and bare classes without ``__name__`` lookups.
         """
-        return BareOrFactoryMark(name, lambda *args, **kwargs: MarkDecorator(name, args, kwargs))
+        return cast(
+            "_CustomMark",
+            BareOrFactoryMark(name, lambda *args, **kwargs: MarkDecorator(name, args, kwargs)),
+        )
 
     def _create_parametrize_mark(self) -> Callable[..., Any]:
         """Create a decorator matching top-level parametrize behaviour."""
@@ -1369,7 +1395,7 @@ def _match_pattern(match: Any) -> Any:
         pattern = cast("re.Pattern[str]", match)
         if pattern.flags == re.compile(r"").flags:
             return pattern.pattern
-    return cast(Any, match)
+    return match
 
 
 class ExceptionInfo:
@@ -1407,7 +1433,7 @@ class ExceptionInfo:
 
     def __init__(
         self,
-        exc_type: type[BaseException] | None = None,
+        exc_type: builtins.type[BaseException] | None = None,
         exc_value: BaseException | None = None,
         exc_tb: Any = None,
     ) -> None:
@@ -1423,13 +1449,15 @@ class ExceptionInfo:
         """An unfilled instance — pytest's `ExceptionInfo.for_later` (l. 586-589)."""
         return cls()
 
-    def fill_unfilled(self, exc_info: tuple[type[BaseException], BaseException, Any]) -> None:
+    def fill_unfilled(
+        self, exc_info: tuple[builtins.type[BaseException], BaseException, Any]
+    ) -> None:
         """Fill an instance made by :meth:`for_later` (pytest l. 591-594)."""
         assert self._excinfo is None, "ExceptionInfo was already filled"
         self._excinfo = exc_info
 
     @property
-    def type(self) -> type[BaseException]:
+    def type(self) -> builtins.type[BaseException]:
         """The exception class."""
         assert self._excinfo is not None, ".type can only be used after the context manager exits"
         return self._excinfo[0]
@@ -1487,7 +1515,9 @@ class ExceptionInfo:
         _ = tryshort
         return "".join(_traceback.format_exception_only(self.type, self.value)).rstrip()
 
-    def errisinstance(self, exc: type[BaseException] | tuple[type[BaseException], ...]) -> bool:
+    def errisinstance(
+        self, exc: builtins.type[BaseException] | tuple[builtins.type[BaseException], ...]
+    ) -> bool:
         """``isinstance(excinfo.value, exc)`` (pytest l. 677-682)."""
         return isinstance(self.value, exc)
 
@@ -1508,6 +1538,7 @@ class ExceptionInfo:
         assert re.search(regexp, value), msg
         return True
 
+    @override
     def __repr__(self) -> str:
         """Port of `_pytest/_code/code.py::ExceptionInfo.__repr__` (l. 639-642).
 
@@ -1585,7 +1616,9 @@ class RaisesContext:
 
     def __init__(
         self,
-        exc_type: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+        exc_type: builtins.type[BaseException]
+        | tuple[builtins.type[BaseException], ...]
+        | None = None,
         *,
         match: Any = None,
         check: Callable[[BaseException], bool] | None = None,
@@ -1618,6 +1651,7 @@ class RaisesContext:
         self.check = check
         self.excinfo: ExceptionInfo | None = None
 
+    @override
     def __repr__(self) -> str:
         """pytest's `RaisesExc.__repr__` shape (l. 677-689), under rustest's class name."""
         parameters: list[str] = []
@@ -1639,7 +1673,7 @@ class RaisesContext:
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
+        exc_type: builtins.type[BaseException] | None,
         exc_val: BaseException | None,
         exc_tb: Any,
     ) -> bool:
@@ -1705,7 +1739,7 @@ class RaisesContext:
             raise AttributeError("No exception was caught") from None
 
     @property
-    def type(self) -> type[BaseException]:
+    def type(self) -> builtins.type[BaseException]:
         """Access the caught exception type — see :attr:`value`."""
         excinfo = self.excinfo
         if excinfo is None:
@@ -1791,7 +1825,7 @@ def raises(
             return RaisesContext(**kwargs)
         return RaisesContext(expected_exception, **kwargs)
 
-    if not expected_exception:
+    if expected_exception is None or not expected_exception:
         raise ValueError(
             "Expected an exception type or a tuple of exception types, but got "
             + f"`{expected_exception!r}`. Raising exceptions is already understood as "
@@ -1837,7 +1871,7 @@ class OutcomeException(BaseException):
     def __init__(self, msg: str | None = None, pytrace: bool = True) -> None:
         # Annotated `str | None`, checked anyway: the argument comes from user test code
         # and `pytest.skip(some_mark)` is precisely the mistake the message names.
-        if msg is not None and not isinstance(msg, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+        if msg is not None and not isinstance(msg, str):
             error_msg = (
                 "{} expected string as 'msg' parameter, got '{}' instead.\n"
                 "Perhaps you meant to use a mark?"
@@ -1847,6 +1881,7 @@ class OutcomeException(BaseException):
         self.msg = msg
         self.pytrace = pytrace
 
+    @override
     def __repr__(self) -> str:
         if self.msg is not None:
             return self.msg
@@ -1876,7 +1911,7 @@ class Failed(OutcomeException):
 
 # `_pytest/raises.py` l. 303-311 sets the same alias: what `raises` raises when the block did
 # not, so a plugin (or a test) can name it without importing the outcome module.
-raises.Exception = Failed  # type: ignore[attr-defined]
+raises.Exception = Failed  # ty: ignore[missing-attribute]  # pytest hangs the class off the function
 
 
 def fail(reason: str = "", pytrace: bool = True) -> None:
@@ -2064,6 +2099,6 @@ def xfail(reason: str = "") -> None:
 #
 # `exit.Exception` is set on `rustest.compat.pytest.exit`, next to that function, because
 # `Exit` is defined there; the four together are pytest's complete set.
-fail.Exception = Failed  # type: ignore[attr-defined]
-skip.Exception = Skipped  # type: ignore[attr-defined]
-xfail.Exception = XFailed  # type: ignore[attr-defined]
+fail.Exception = Failed  # ty: ignore[missing-attribute]  # pytest hangs the class off the function
+skip.Exception = Skipped  # ty: ignore[missing-attribute]  # pytest hangs the class off the function
+xfail.Exception = XFailed  # ty: ignore[missing-attribute]  # pytest hangs the class off the function

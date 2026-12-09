@@ -16,7 +16,7 @@ import time
 import traceback
 from collections.abc import Callable, Mapping
 from types import TracebackType
-from typing import Any, Generic, NoReturn, TypeVar, cast
+from typing import Any, Generic, NoReturn, TypeVar, cast, override
 
 __all__ = ["CallInfo", "ReprFileLocation", "Stash", "StashKey", "TestReport", "set_violate"]
 
@@ -152,6 +152,7 @@ class FailureRepr:
     def __getattr__(self, name: str) -> NoReturn:
         _refuse(f"reads report.longrepr.{name}")
 
+    @override
     def __str__(self) -> str:
         _refuse("reads the text of report.longrepr")
 
@@ -206,6 +207,7 @@ class CallInfo(Generic[T]):
         duration = time.perf_counter() - precise_start
         return cls(result, excinfo, start, time.time(), duration, when)
 
+    @override
     def __repr__(self) -> str:
         if self.excinfo is None:
             return f"<CallInfo when={self.when!r} result: {self._result!r}>"
@@ -317,6 +319,7 @@ class TestReport:
     def toterminal(self, out: object) -> NoReturn:
         _refuse("calls report.toterminal")
 
+    @override
     def __repr__(self) -> str:
         return f"<TestReport {self.nodeid!r} when={self.when!r} outcome={self._outcome!r}>"
 
@@ -347,7 +350,7 @@ def record_of(report: TestReport) -> dict[str, object]:
                 f"puts {value!r} in report.user_properties, which the wire cannot carry exactly"
             )
         properties.append([name, value])
-    longrepr = report._longrepr  # pyright: ignore[reportPrivateUsage]
+    longrepr = report._longrepr
     if longrepr is None:
         wire: object = None
     elif isinstance(longrepr, tuple):

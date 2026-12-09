@@ -361,7 +361,7 @@ def test_bare_parametrize_is_still_a_loud_typeerror() -> None:
         pass
 
     try:
-        _ = native_mark.parametrize(victim)
+        _ = native_mark.parametrize(victim)  # ty: ignore[invalid-argument-type]
     except TypeError as exc:
         assert "must be called with arguments" in str(exc)
     else:  # pragma: no cover - the assertion below is the failure report
