@@ -333,13 +333,16 @@ CLI is needed.
   there renders as literal text.
 - Nav: `site/nav.toml` sets the sidebar order and labels.
 - Home page: `site/templates/home.html` only, with as little text as possible: the hero (with
-  the `uv run --with "rustest==1.0.0rc1" rustest` try-it command), the speed tiles, the
-  built-in plugins, and the three "no code changes" steps. `user_guide/index.md` is not
-  rendered there; it feeds search and `llms.txt`.
-- Speed tiles: read from `conformance/real/timings.json`, which
-  `python -m conformance.bench.real_timings [--wheel PATH]` writes (each suite timed from cold,
-  then after one test file is edited). Re-run it on an idle machine when the engine changes;
-  the 13/3/0 line under "Compare" is read from the table in `user_guide/performance.md`.
+  the `uv run --with "rustest==1.0.0rc1" rustest` try-it command and the race), the speed
+  chart, the built-in plugins as a `pyproject.toml` diff (pytest itself stays in it: a session
+  rustest hands over needs pytest installed), and the three "no code changes" steps.
+  `user_guide/index.md` is not rendered there; it feeds search and `llms.txt`.
+- Race and speed chart: read from `conformance/real/timings.json`, which
+  `python -m conformance.bench.real_timings [--wheels DIR]` writes (each suite timed from cold,
+  then after one test file is edited). The hero races the suite with the median first-run
+  ratio, at its real times, one square per test. Re-run the timings on an idle machine when
+  the engine changes; the 13/3/0 line under "Compare" is read from the table in
+  `user_guide/performance.md`.
 - API reference: **generated on every build** by `scripts/api_json.py`. griffe reads
   `python/rustest` statically (no import, so the Rust extension need not be built), walks
   `rustest.__all__`, and parses Google-style docstrings; the build writes one page per

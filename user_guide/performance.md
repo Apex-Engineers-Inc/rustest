@@ -153,7 +153,7 @@ are in
 
 ## The home page timings
 
-The home page tiles come from `python -m conformance.bench.real_timings`, which writes
+The home page's race and speed chart come from `python -m conformance.bench.real_timings`, which writes
 `conformance/real/timings.json`. For each suite:
 
 - **Same workers.** Both runners get the same `-n`: the CPU count, which is what `-n auto`
@@ -164,7 +164,7 @@ The home page tiles come from `python -m conformance.bench.real_timings`, which 
 - **After one edit.** A comment is appended to one test file and the same runner runs again
   with its caches in place.
 - Each runner does both runs before the other starts. Each figure is a single wall-clock
-  reading on the machine named under the tiles.
+  reading on the machine named under the chart.
 
 ## Measuring conditions
 

@@ -12,111 +12,112 @@
 
   var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Home hero: the field of node ids. Layers drift at their own depth as the page scrolls and
-  // the pointer moves; a green copy sweeps across once ("the run"), then follows the pointer.
-  var hero = document.querySelector("[data-hero]");
-  var field = hero && hero.querySelector("[data-field]");
-  if (field && !still) {
-    var base = field.querySelector("[data-layers]");
-    var passed = function () {
-      var c = base.cloneNode(true);
-      c.removeAttribute("data-layers");
-      c.querySelectorAll("p").forEach(function (p) {
-        p.style.color = "#4fd1bb";
-        p.style.textShadow = "0 0 10px rgb(79 209 187 / 0.7)";
-      });
-      field.appendChild(c);
-      return c;
-    };
-    var setMask = function (el, mask) { el.style.maskImage = mask; el.style.webkitMaskImage = mask; };
-
-    var sweep = passed();
-    var t0 = performance.now();
-    (function frame(now) {
-      var t = Math.min(1, (now - t0) / 2800), s = -15 + 135 * t * t * (3 - 2 * t);
-      setMask(sweep, "linear-gradient(105deg, #000 " + s + "%, transparent " + (s + 12) + "%)");
-      if (t < 1) return requestAnimationFrame(frame);
-      sweep.style.transition = "opacity 1.6s ease";
-      sweep.style.opacity = "0";
-      setTimeout(function () { sweep.remove(); }, 1700);
-    })(t0);
-
-    var lens = passed();
-    lens.style.transition = "opacity .4s ease";
-    lens.style.opacity = "0";
-    setMask(lens, "radial-gradient(240px circle at var(--lx) var(--ly), #000 25%, transparent)");
-
-    var px = 0, py = 0, queued = false;
-    var place = function () {
-      queued = false;
-      field.querySelectorAll("[data-depth]").forEach(function (p) {
-        var d = +p.dataset.depth;
-        p.style.transform = "translate3d(" + px * d * -40 + "px," + (scrollY * (0.6 - d) + py * d * -30) + "px,0)";
-      });
-    };
-    var queue = function () { if (!queued) { queued = true; requestAnimationFrame(place); } };
-    addEventListener("scroll", queue, { passive: true });
-    hero.addEventListener("pointermove", function (e) {
-      var r = hero.getBoundingClientRect();
-      px = (e.clientX - r.left) / r.width - 0.5;
-      py = (e.clientY - r.top) / r.height - 0.5;
-      lens.style.setProperty("--lx", e.clientX - r.left + "px");
-      lens.style.setProperty("--ly", e.clientY - r.top + "px");
-      lens.style.opacity = "1";
-      queue();
-    });
-    hero.addEventListener("pointerleave", function () { lens.style.opacity = "0"; });
-    place();
-  }
-
-  // Cards that lean toward the pointer, with a glow under it.
-  document.querySelectorAll("[data-tilt]").forEach(function (el) {
-    el.addEventListener("pointermove", function (e) {
-      var r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-      el.style.setProperty("--mx", x * 100 + "%");
-      el.style.setProperty("--my", y * 100 + "%");
-      if (!still) {
-        el.style.setProperty("--rx", (0.5 - y) * 8 + "deg");
-        el.style.setProperty("--ry", (x - 0.5) * 10 + "deg");
-      }
-    });
-    el.addEventListener("pointerleave", function () {
-      el.style.setProperty("--rx", "0deg");
-      el.style.setProperty("--ry", "0deg");
-    });
-  });
-
   // Run something once, when an element first scrolls into view.
   function onSight(el, fn) {
     if (!el) return;
-    if (still || !("IntersectionObserver" in window)) return fn(true);
+    if (!("IntersectionObserver" in window)) return fn();
     var io = new IntersectionObserver(function (entries) {
-      if (entries[0].isIntersecting) { io.disconnect(); fn(false); }
+      if (entries[0].isIntersecting) { io.disconnect(); fn(); }
     }, { threshold: 0.3 });
     io.observe(el);
   }
 
-  // Speed tiles: the bars start empty and fill when the grid is reached (home.html).
-  var race = document.querySelector("[data-race]");
-  if (race && !still) {
-    race.dataset.state = "armed";
-    onSight(race.querySelector("ol"), function () {
-      requestAnimationFrame(function () { race.dataset.state = "run"; });
+  // Home hero: one suite, both runners, at their real wall-clock times. Each square is one
+  // test; both lanes fill in the same (seeded, illustrative) order.
+  var duel = document.querySelector("[data-duel]");
+  if (duel) {
+    var n = +duel.dataset.tests, order = [], seed = 7, raf = 0;
+    for (var i = 0; i < n; i++) order.push(i);
+    for (i = n - 1; i > 0; i--) {
+      seed = (seed * 16807) % 2147483647;
+      var j = seed % (i + 1), swap = order[i];
+      order[i] = order[j]; order[j] = swap;
+    }
+    var lanes = [].map.call(duel.querySelectorAll("[data-lane]"), function (el) {
+      return { el: el, secs: +el.dataset.secs, color: el.dataset.color, canvas: el.querySelector("canvas"), clock: el.querySelector("[data-clock]"), shown: still ? n : 0 };
     });
+    var cell = function (l, k) {
+      l.g.fillRect(l.x + (k % l.cols) * l.pitch, l.y + Math.floor(k / l.cols) * l.pitch, l.size, l.size);
+    };
+    // Whole-pixel squares, the largest that fill the lane's width within its CSS height; the
+    // canvas then shrinks to the rows it needs.
+    var draw = function (l) {
+      var c = l.canvas, dpr = devicePixelRatio || 1;
+      c.style.height = "";
+      var w = c.clientWidth, h = c.clientHeight, rows = n;
+      for (l.pitch = Math.max(2, Math.floor(Math.sqrt((w * h) / n))); l.pitch > 2; l.pitch--) {
+        l.cols = Math.floor(w / l.pitch);
+        rows = Math.ceil(n / l.cols);
+        if (rows * l.pitch <= h) break;
+      }
+      l.cols = Math.floor(w / l.pitch);
+      rows = Math.ceil(n / l.cols);
+      h = rows * l.pitch;
+      c.style.height = h + "px";
+      l.size = l.pitch - Math.max(1, Math.round(l.pitch / 4));
+      l.x = Math.floor((w - l.cols * l.pitch) / 2);
+      l.y = 0;
+      c.width = w * dpr; c.height = h * dpr;
+      l.g = c.getContext("2d");
+      l.g.scale(dpr, dpr);
+      l.g.fillStyle = "rgba(255,255,255,0.07)";
+      for (var k = 0; k < n; k++) cell(l, k);
+      l.g.fillStyle = l.color;
+      for (k = 0; k < l.shown; k++) cell(l, order[k]);
+    };
+    var tick = function (t0) {
+      return function frame(now) {
+        var t = (now - t0) / 1000, going = false;
+        lanes.forEach(function (l) {
+          var p = Math.min(1, t / l.secs), k = Math.round(n * p);
+          l.g.fillStyle = l.color;
+          while (l.shown < k) cell(l, order[l.shown++]);
+          l.clock.textContent = (p < 1 ? t : l.secs).toFixed(1) + "s";
+          l.el.toggleAttribute("data-done", p >= 1);
+          going = going || p < 1;
+        });
+        if (going) raf = requestAnimationFrame(frame);
+      };
+    };
+    var run = function () {
+      cancelAnimationFrame(raf);
+      lanes.forEach(function (l) { l.shown = 0; l.el.removeAttribute("data-done"); draw(l); });
+      raf = requestAnimationFrame(tick(performance.now()));
+    };
+    lanes.forEach(function (l) {
+      if (still) l.el.setAttribute("data-done", "");
+      else l.clock.textContent = "0.0s";
+      draw(l);
+    });
+    addEventListener("resize", function () { lanes.forEach(draw); });
+    duel.querySelector("[data-replay]").addEventListener("click", run);
+    if (!still) onSight(duel, function () { setTimeout(run, 500); });
   }
 
-  // Built-in plugins: each pytest plugin is struck through as its rustest equivalent checks in.
-  var stack = document.querySelector("[data-stack]");
-  if (stack) {
-    var checks = stack.querySelectorAll("[data-check]");
-    if (!still) checks.forEach(function (c) { c.dataset.pending = ""; });
-    onSight(stack, function (now) {
-      checks.forEach(function (c, i) {
-        setTimeout(function () {
-          c.removeAttribute("data-pending");
-          stack.querySelector('[data-step="' + c.dataset.check + '"]').dataset.on = "";
-        }, now ? 0 : 400 + i * 450);
+  // Speed chart: the toggle flips data-run (both runs' widths are in the markup), and the
+  // bars grow in once, when the chart is reached.
+  var chart = document.querySelector("[data-chart]");
+  if (chart) {
+    var picks = chart.querySelectorAll("[data-run-pick]");
+    picks.forEach(function (b) {
+      b.addEventListener("click", function () {
+        chart.dataset.run = b.dataset.runPick;
+        picks.forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
       });
+    });
+    if (!still) {
+      chart.dataset.armed = "";
+      onSight(chart.querySelector("ol"), function () { requestAnimationFrame(function () { delete chart.dataset.armed; }); });
+    }
+  }
+
+  // Built-in plugins: the pyproject diff plays once, line by line, when it is reached.
+  var diff = document.querySelector("[data-diff]");
+  if (diff && !still) {
+    var lines = diff.querySelectorAll("[data-on]");
+    lines.forEach(function (l) { l.removeAttribute("data-on"); });
+    onSight(diff.querySelector("pre"), function () {
+      lines.forEach(function (l, i) { setTimeout(function () { l.setAttribute("data-on", ""); }, 300 + i * 380); });
     });
   }
 

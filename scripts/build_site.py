@@ -19,11 +19,9 @@ Markdown beyond CommonMark that the pages use, and what it becomes here:
 
 from __future__ import annotations
 
-import ast
 import html
 import json
 import os
-import random
 import re
 import shutil
 import subprocess
@@ -353,53 +351,29 @@ TIMINGS = ROOT / "conformance" / "real" / "timings.json"
 
 
 def timings() -> dict[str, Any]:
-    """The home page's speed tiles, from ``python -m conformance.bench.real_timings``.
+    """The home page's race and speed chart, from ``python -m conformance.bench.real_timings``.
 
-    Each tile scales its four bars to its own slowest run, and each bar's fill time is
-    proportional to its length, so on the page the faster runner finishes first.
+    Rows run by rustest come first, fastest first-run ratio at the top; a suite handed to
+    pytest comes last. The hero races the median row, so it is neither the best case nor
+    the worst. ``scale`` is how far past pytest's time the chart reaches: the longest
+    rustest bar, capped so one slow outlier cannot squeeze every other row. A bar past the
+    cap runs to the edge and fades out; its row's text gives the true figure.
     """
     if not TIMINGS.exists():
         return {"suites": []}
     data = json.loads(TIMINGS.read_text(encoding="utf-8"))
+    runs = ("first", "second")
     for row in data["suites"]:
-        slowest = max(row[r][k] for r in ("pytest", "rustest") for k in ("first", "second"))
-        row["runs"] = [
-            {
-                "label": label,
-                "ratio": row["pytest"][key] / row["rustest"][key],
-                "bars": [
-                    {
-                        "runner": runner,
-                        "seconds": row[runner][key],
-                        "width": round(100 * row[runner][key] / slowest, 1),
-                    }
-                    for runner in ("pytest", "rustest")
-                ],
-            }
-            for key, label in (("first", "First run"), ("second", "After one edit"))
-        ]
+        row["ratio"] = {k: row["pytest"][k] / row["rustest"][k] for k in runs}
+    ran = sorted(
+        (r for r in data["suites"] if not r["handed_to_pytest"]),
+        key=lambda r: r["ratio"]["first"],
+        reverse=True,
+    )
+    data["scale"] = min(1.25, max(1.0, *(1 / r["ratio"][k] for r in ran for k in runs)))
+    data["hero"] = ran[len(ran) // 2]
+    data["suites"] = ran + [r for r in data["suites"] if r["handed_to_pytest"]]
     return data
-
-
-def node_ids(limit: int = 330) -> list[str]:
-    """Real node ids from this repository's own test suite, for the home page backdrop."""
-    ids: list[str] = []
-    for path in sorted((ROOT / "tests").rglob("test_*.py")):
-        rel = path.relative_to(ROOT).as_posix()
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith(
-                "test"
-            ):
-                ids.append(f"{rel}::{node.name}")
-            elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-                ids += [
-                    f"{rel}::{node.name}::{m.name}"
-                    for m in node.body
-                    if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
-                    and m.name.startswith("test")
-                ]
-    random.Random(7).shuffle(ids)
-    return ids[:limit]
 
 
 def _tailwind(dest: Path) -> None:
@@ -483,7 +457,6 @@ def build() -> None:
                 section="home",
                 timings=timings(),
                 suites=suites(),
-                node_ids=node_ids(),
             )
             (tmp / "index.html").write_text(out_html, encoding="utf-8")
         else:
