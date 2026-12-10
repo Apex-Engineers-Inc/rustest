@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0rc1] - 2026-12-05
+## [1.0.0rc1] - 2026-12-09
 
-> **This is a release candidate, not the 1.0.0 release.** It is published to PyPI so the v2
+> **This is a release candidate, not the 1.0.0 release.** It is published to PyPI so the new
 > engine can be tried against real suites, and it is deliberately not what a plain install
 > gives you: pip and uv both skip pre-releases by default, so `pip install rustest` and
 > `uv add rustest` keep resolving `0.18.0`. To get this one, name it:
@@ -59,7 +59,7 @@ Ten, in rough order of how likely they are to reach you.
 
 4. **`rustest.run()` changed both its arguments and its return type.** It is now
    **keyword-only** and returns pytest's **exit code as an `int`**, where it used to
-   return a `rustest.reporting.RunReport`. It is an alias for the v2 entry point rather
+   return a `rustest.reporting.RunReport`. It is an alias for the engine's entry point rather
    than a translating wrapper, deliberately: a shim would have accepted
    `pytest_compat=False` and silently done the opposite, and would have returned an
    integer where the old type hint promised a report object. An old call raises
@@ -202,9 +202,9 @@ full mechanism. Nine breaking changes fall out of that fix:
    `def test_*` a block defines is unaffected — that function still runs at execute, under
    capture, like any other test.
 
-### Changed: the v2 engine is the default (the flip)
+### Changed: the new engine is the default (the flip)
 
-`rustest <paths>` with no mode flag runs the **v2 engine**: a Rust orchestrator, process
+`rustest <paths>` with no mode flag runs the **new engine**: a Rust orchestrator, process
 workers, pytest's config resolution and node ids, pytest's exit codes, and the pytest
 compatibility shim installed unconditionally. Every run is now a compat run.
 
@@ -914,10 +914,10 @@ for a later release. Full method, per-suite table and caveats in
 This branch forked before 0.17.0 and does **not** carry those tags, so this section exists so
 that nothing shipped on the release line looks dropped when the two histories meet. Every
 user-facing fix in 0.17.0 and 0.18.0 was checked against this engine, one at a time. 36
-items: **19 moot under v2, 8 ported, 9 deferred**. The full evidence table is in
+items: **19 moot under the new engine, 8 ported, 9 deferred**. The full evidence table is in
 `RELEASE-CHECKLIST.md`.
 
-- **0.18.0's `--llm` (#128) is ported**, flag surface intact, payload rebuilt on the v2 report
+- **0.18.0's `--llm` (#128) is ported**, flag surface intact, payload rebuilt on the new report
   at schema version 2. See the entry under **Added** above.
 - **0.17.0's twelve pytest-compat fixes (#124, closing #118/#120/#121) are all covered**, and
   most of them by code that goes further than the fix did. Indirect parametrization, class-level

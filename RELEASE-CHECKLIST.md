@@ -25,7 +25,7 @@ Everything below was verified against the tree and against GitHub, not inferred 
 
 ### What is left for you
 
-**Only the merge.** The `1.0.0rc1` changelog is dated `2026-12-05` with all post-August work
+**Only the merge.** The `1.0.0rc1` changelog is dated `2026-12-09` with all post-August work
 folded in, and CI on PR #141 is green. `1.0.0rc1` was never published to PyPI. Run, as the
 maintainer:
 
@@ -177,7 +177,7 @@ semver discipline.
 
 Applied on this branch: `pyproject.toml` → `1.0.0rc1`, `Cargo.toml` → `1.0.0-rc.1`, and
 `CHANGELOG.md`'s `## [Unreleased]` renamed to `## [1.0.0rc1]`; since then every later
-entry has been folded into it, and it is now dated `2026-12-05` (the rc was never published).
+entry has been folded into it, and it is now dated `2026-12-09` (the rc was never published).
 
 ---
 
@@ -339,7 +339,7 @@ be separate, deliberate acts.
    > deliberate, accepted trade for the candidate — not an oversight. If it ever needs
    > fixing, the gate belongs on `deploy-docs`, not on `publish`.
 2. [x] Version decided and set in `pyproject.toml` and `Cargo.toml` — `1.0.0rc1` (§2).
-3. [x] `CHANGELOG.md`'s `## [1.0.0rc1]` is dated `2026-12-05` with all post-August work
+3. [x] `CHANGELOG.md`'s `## [1.0.0rc1]` is dated `2026-12-09` with all post-August work
        folded in, and synced to `user_guide/changelog.md` by the pre-commit hook.
 4. [ ] `gh pr merge 141 --merge` (PR #141 CI is green). The merge push **is** the candidate's release — there is no separate
        bump commit left to make for it.
