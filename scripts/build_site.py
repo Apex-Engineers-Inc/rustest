@@ -53,6 +53,31 @@ SITE = ROOT / "site"
 DEMOS = ROOT / "demos"
 OUT = SITE / "_site"
 
+# The previous site's addresses (0.18 and earlier), each answered by a page that redirects to
+# where its content lives now, so links to the old site keep working.
+OLD_URLS: dict[str, str] = {
+    "getting-started/installation": "user-guide/installation.html",
+    "getting-started/quickstart": "user-guide/quickstart.html",
+    **{
+        f"guide/{name}": f"user-guide/{name}.html"
+        for name in (
+            "writing-tests project-structure fixtures parametrization marks async-testing"
+            " test-classes assertions markdown-testing cli llm-output python-api"
+        ).split()
+    },
+    **{
+        f"api/{name}": "reference/index.html"
+        for name in ("overview decorators core reporting").split()
+    },
+    "api/approx": "reference/approx.html",
+    **{
+        f"advanced/{name}": f"user-guide/{name}.html"
+        for name in ("performance comparison development").split()
+    },
+    "CHANGELOG": "user-guide/changelog.html",
+    "migration-guide": "user-guide/migration-guide.html",
+}
+
 # The Tailwind release pytailwindcss downloads. Bump it here to update Tailwind.
 TAILWIND_VERSION = "v4.3.5"
 CODE_STYLE = "github-dark"
@@ -574,6 +599,17 @@ def build() -> None:
     llms += [f"- [{labels.get(p, p)}](user-guide/{Path(p).stem}.html)" for p in pages]
     (tmp / "llms.txt").write_text("\n".join(llms) + "\n", encoding="utf-8")
     (tmp / "llms-full.txt").write_text("\n\n".join(full_text), encoding="utf-8")
+    for old, new in OLD_URLS.items():
+        stub = tmp / old / "index.html"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        target = "../" * old.count("/") + new
+        stub.write_text(
+            f'<!DOCTYPE html><meta charset="utf-8"><title>Moved</title>'
+            f'<link rel="canonical" href="{target}">'
+            f'<meta http-equiv="refresh" content="0; url={target}">'
+            f'<p>This page moved to <a href="{target}">{target}</a>.</p>\n',
+            encoding="utf-8",
+        )
     _tailwind(tmp / "site.css")
 
     # Sync rather than swap directories: on Windows a directory the dev server has files
