@@ -1,0 +1,27 @@
+# pyjwt -- JSON Web Tokens; `filterwarnings = error` with one ignore, `-ra`, and
+# tests that skip without cryptography (installed here, as the `dev` group does).
+
+[repo]
+kind = "oss"
+url = "https://github.com/jpadilla/pyjwt.git"
+tag = "2.15.1"
+rev = "7d5ef55e42ce42221f58dc49943e92ccad1fa66a"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "cryptography>=3.4.0"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

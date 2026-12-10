@@ -38,14 +38,14 @@ def fixture_with_dependency(simple_fixture):
     return f"{simple_fixture}_world"
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_basic(request):
     """Test basic getfixturevalue functionality."""
     value = request.getfixturevalue("simple_fixture")
     assert value == "hello"
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_multiple(request):
     """Test calling getfixturevalue multiple times."""
     value1 = request.getfixturevalue("simple_fixture")
@@ -54,7 +54,7 @@ def test_getfixturevalue_multiple(request):
     assert value2 == 42
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_cached(request):
     """Test that getfixturevalue caches results."""
     value1 = request.getfixturevalue("simple_fixture")
@@ -63,14 +63,14 @@ def test_getfixturevalue_cached(request):
     assert value1 is value2
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_with_dependency(request):
     """Test getfixturevalue with fixtures that have dependencies."""
     value = request.getfixturevalue("fixture_with_dependency")
     assert value == "hello_world"
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_unknown_fixture(request):
     """Test that requesting an unknown fixture raises an error."""
     # Different error types for pytest vs rustest
@@ -84,7 +84,7 @@ async def async_generator_fixture():
     yield "async_value"
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_async_generator(request):
     """Test that getfixturevalue works with async generator fixtures."""
     # Async fixtures should be resolvable via getfixturevalue
@@ -100,7 +100,7 @@ MODEL_FIXTURES = [
 
 
 @pytest.mark.parametrize("fixture_name,expected", MODEL_FIXTURES)
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_parametrized_getfixturevalue(request, fixture_name, expected):
     """Test using getfixturevalue in parametrized tests."""
     value = request.getfixturevalue(fixture_name)
@@ -126,15 +126,15 @@ def model_c():
     return {"type": "C", "value": 3}
 
 
-MODEL_CONFIGS = [
+TYPE_CASES = [
     ("model_a", "A", 1),
     ("model_b", "B", 2),
     ("model_c", "C", 3),
 ]
 
 
-@pytest.mark.parametrize("fixture_name,expected_type,expected_value", MODEL_CONFIGS)
-@_skip_if_native_mode
+@pytest.mark.parametrize("fixture_name,expected_type,expected_value", TYPE_CASES)
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_model_types(request, fixture_name, expected_type, expected_value):
     """Test multiple model types using getfixturevalue.
 
@@ -156,7 +156,7 @@ def generator_fixture():
     resource["initialized"] = False
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_generator(request):
     """Test that getfixturevalue works with generator fixtures."""
     value = request.getfixturevalue("generator_fixture")
@@ -206,7 +206,7 @@ def generator_teardown_fixture():
         _generator_teardowns.append("done")
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_nested_deps(request):
     """Test getfixturevalue with deeply nested dependencies."""
     value = request.getfixturevalue("level3")
@@ -214,7 +214,7 @@ def test_getfixturevalue_nested_deps(request):
 
 
 # Test combining normal fixture injection with getfixturevalue
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_mixed_fixture_usage(request, simple_fixture):
     """Test using both normal fixture injection and getfixturevalue."""
     # simple_fixture is injected normally
@@ -229,21 +229,21 @@ def test_mixed_fixture_usage(request, simple_fixture):
 class TestGetFixtureValueInClass:
     """Test getfixturevalue in class-based tests."""
 
-    @_skip_if_native_mode
+    @_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
     def test_in_class(self, request):
         """Test getfixturevalue works in class methods."""
         value = request.getfixturevalue("simple_fixture")
         assert value == "hello"
 
     @pytest.mark.parametrize("fixture_name", ["simple_fixture", "another_fixture"])
-    @_skip_if_native_mode
+    @_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
     def test_parametrized_in_class(self, request, fixture_name):
         """Test parametrized getfixturevalue in class methods."""
         value = request.getfixturevalue(fixture_name)
         assert value is not None
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_passes_request_object(request):
     """request.getfixturevalue should provide the same request object to fixtures."""
     value = request.getfixturevalue("request_aware_fixture")
@@ -251,7 +251,7 @@ def test_getfixturevalue_passes_request_object(request):
     assert value["node"].startswith("test_getfixturevalue_passes_request_object")
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_session_scope_single_instance(request):
     """Session-scoped fixtures fetched dynamically should not be recreated."""
     first = request.getfixturevalue("tracked_session_fixture")
@@ -259,7 +259,7 @@ def test_getfixturevalue_session_scope_single_instance(request):
     assert first is second
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_session_scope_shared_between_tests(request):
     """Subsequent tests should reuse the same session fixture instance."""
     current = request.getfixturevalue("tracked_session_fixture")
@@ -267,7 +267,7 @@ def test_getfixturevalue_session_scope_shared_between_tests(request):
     assert id(current) == _session_instance_ids[0]
 
 
-@_skip_if_native_mode
+@_skip_if_native_mode  # ty: ignore[dynamic-function-decorator-return]
 def test_getfixturevalue_generator_fixture_teardown(request):
     """Generator fixtures fetched dynamically should still execute teardown."""
     value = request.getfixturevalue("generator_teardown_fixture")

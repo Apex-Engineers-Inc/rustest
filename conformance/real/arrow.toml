@@ -1,0 +1,28 @@
+# arrow -- dates and times; class-based tests on `usefixtures` class fixtures and
+# pytest-mock. tox.ini's addopts carry `--cov=arrow --cov-fail-under=99 --junitxml`,
+# so pytest-cov is part of the suite's own invocation. Left out: pre-commit.
+
+[repo]
+kind = "oss"
+url = "https://github.com/arrow-py/arrow.git"
+tag = "1.4.0"
+rev = "2c1f5185ad66bf3b1cf8c0812f4b4fe65ac46656"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "pytest-cov", "pytest-mock", "dateparser==1.*", "pytz==2025.2", "simplejson==3.*"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

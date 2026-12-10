@@ -1,0 +1,62 @@
+# The sidebar, in order. Each page is a file in `user_guide/`; `title` is its label here.
+# A page that is not listed is still built, it just has no sidebar entry.
+
+[[section]]
+title = "Get started"
+pages = [
+  { page = "index.md", title = "Home" },
+  { page = "installation.md", title = "Installation" },
+  { page = "quickstart.md", title = "Quick start" },
+]
+
+[[section]]
+title = "New to testing"
+pages = [
+  { page = "intro-why-test.md", title = "Why test at all?" },
+  { page = "intro-testing-basics.md", title = "Testing basics" },
+  { page = "intro-first-test.md", title = "Your first test" },
+  { page = "intro-fixtures.md", title = "Reusable setup with fixtures" },
+  { page = "intro-organizing.md", title = "Organizing a suite" },
+  { page = "intro-parametrization.md", title = "Many cases, one test" },
+]
+
+[[section]]
+title = "Writing tests"
+pages = [
+  { page = "writing-tests.md", title = "Writing tests" },
+  { page = "fixtures.md", title = "Fixtures" },
+  { page = "parametrization.md", title = "Parametrization" },
+  { page = "marks.md", title = "Marks and skipping" },
+  { page = "test-classes.md", title = "Test classes" },
+  { page = "assertions.md", title = "Assertions" },
+  { page = "async-testing.md", title = "Async tests" },
+]
+
+[[section]]
+title = "Running tests"
+pages = [
+  { page = "cli.md", title = "Command line" },
+  { page = "project-structure.md", title = "Project layout and imports" },
+  { page = "markdown-testing.md", title = "Testing Markdown docs" },
+  { page = "coverage.md", title = "Coverage" },
+  { page = "llm-output.md", title = "Output for LLM agents" },
+  { page = "python-api.md", title = "Python API" },
+]
+
+[[section]]
+title = "Coming from pytest"
+pages = [
+  { page = "pytest-compat.md", title = "pytest compatibility" },
+  { page = "comparison.md", title = "Side-by-side comparison" },
+  { page = "pytest-plugins.md", title = "pytest plugins" },
+  { page = "migration-guide.md", title = "Upgrading rustest" },
+]
+
+[[section]]
+title = "Reference and internals"
+pages = [
+  { page = "performance.md", title = "Performance" },
+  { page = "async-event-loops.md", title = "Async event loops" },
+  { page = "development.md", title = "Contributing" },
+  { page = "changelog.md", title = "Changelog" },
+]

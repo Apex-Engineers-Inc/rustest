@@ -19,7 +19,7 @@ def track_event(event: str) -> None:
 
 def get_events() -> list[str]:
     """Get all tracked lifecycle events."""
-    return _lifecycle_events.copy()
+    return _lifecycle_events.copy()  # ty: ignore[unsound-return]
 
 
 # ============================================================================

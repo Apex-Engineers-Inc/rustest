@@ -1,0 +1,15 @@
+# Recordings for user_guide/migration-guide.md
+
+# The two removed flags. Each is a usage error (exit 4) whose message says what replaced it.
+[[scene]]
+name = "migration-guide-removed-flags"
+title = "rustest --pytest-compat"
+dir = "shop"
+cols = 88
+commands = [["rustest", "--pytest-compat"], ["rustest", "--v1"]]
+
+[scene.files]
+"test_shop.py" = '''
+def test_total():
+    assert 2 * 3 == 6
+'''

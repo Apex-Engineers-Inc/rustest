@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% set rise = "animate-rise motion-reduce:animate-none" %}
+{% set try_it = [("uv", 'uv run --with rustest rustest'), ("pip", 'pip install rustest\nrustest')] %}
+{% set keep_it = [("uv", 'uv add --dev rustest'), ("pip", 'pip install rustest')] %}
+{% set h2 = "text-3xl font-semibold tracking-tight text-zinc-950 sm:text-[2.75rem] sm:leading-[1.1] dark:text-white" %}
+{% set link = "underline decoration-zinc-400/60 underline-offset-4 hover:decoration-current" %}
+
+{# A command box with a uv / pip switch. The choice is shared by every box on the page and
+   remembered (site.js); uv is the default. #}
+{% macro install(cmds, size="text-sm") %}
+<div data-install class="overflow-hidden rounded-lg bg-zinc-900 text-left ring-1 ring-white/10">
+  <div role="tablist" class="flex gap-1 border-b border-white/10 px-2 pt-1.5 font-sans text-xs font-medium">
+    {% for tool, _ in cmds %}
+    <button type="button" role="tab" data-pick="{{ tool }}" aria-selected="{{ 'true' if loop.first else 'false' }}"
+      class="-mb-px border-b-2 border-transparent px-2.5 pb-1.5 pt-1 text-zinc-500 hover:text-zinc-200 aria-selected:border-patina-400 aria-selected:text-white">{{ tool }}</button>
+    {% endfor %}
+  </div>
+  {% for tool, lines in cmds %}
+  <div data-for="{{ tool }}" {{ 'hidden' if not loop.first }} class="flex items-start justify-between gap-3 py-3 pl-4 pr-2">
+    <pre class="whitespace-pre-wrap break-words font-mono {{ size }} leading-relaxed text-zinc-100"><code data-copy-source>{{ lines }}</code></pre>
+    <button type="button" data-copy class="shrink-0 rounded px-2 py-1 font-sans text-xs text-zinc-400 hover:bg-white/10 hover:text-white">Copy</button>
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro ratio(r) -%}
+{% if r >= 1.05 %}{{ "%.1f" | format(r) }}x faster{% elif r <= 0.95 %}{{ "%.1f" | format(1 / r) }}x slower{% else %}about even{% endif %}
+{%- endmacro %}
+
+{% block body %}
+<main id="content">
+
+  {# Hero. The race is one real suite from timings.json -- the median, not the best -- played
+     at its real wall-clock times. Each square is one test; site.js draws and runs it. #}
+  <section class="relative isolate overflow-hidden bg-zinc-950 text-white">
+    <div aria-hidden="true" class="absolute inset-0 -z-10 bg-[radial-gradient(55%_75%_at_78%_45%,rgb(15_122_107/0.22),transparent_70%),radial-gradient(45%_55%_at_8%_0%,rgb(196_69_18/0.16),transparent_70%)]"></div>
+    <div aria-hidden="true" class="absolute inset-x-0 bottom-0 -z-10 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent"></div>
+
+    <div class="mx-auto grid max-w-6xl items-center gap-14 px-4 pb-24 pt-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:pb-32 lg:pt-28">
+      <div>
+        <h1 class="{{ rise }} text-[2.75rem] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-[4.25rem]">
+          Your pytest suite, faster. Change nothing.
+        </h1>
+        <p class="{{ rise }} mt-6 max-w-md text-lg leading-relaxed text-zinc-300 [animation-delay:120ms]">
+          Parallel workers, async, mocking and coverage built in. Same results as pytest.
+        </p>
+        <div class="{{ rise }} mt-9 max-w-md [animation-delay:240ms]">
+          <p class="mb-2 text-sm font-medium text-zinc-400">Try it on your project</p>
+          {{ install(try_it) }}
+        </div>
+        <div class="{{ rise }} mt-6 flex flex-wrap gap-3 text-sm font-semibold [animation-delay:320ms]">
+          <a href="{{ root }}user-guide/quickstart.html" class="rounded-lg bg-oxide-600 px-4 py-2.5 text-white shadow-lg shadow-oxide-600/25 transition hover:-translate-y-0.5 hover:bg-oxide-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide-400">Quick start</a>
+          <a href="{{ root }}user-guide/pytest-compat.html" class="rounded-lg px-4 py-2.5 text-white ring-1 ring-white/20 transition hover:-translate-y-0.5 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Coming from pytest</a>
+        </div>
+      </div>
+
+      {% if timings.hero %}{% set h = timings.hero %}
+      <figure data-duel data-tests="{{ h.tests }}" class="{{ rise }} relative min-w-0 [animation-delay:420ms]">
+        <div class="rounded-2xl bg-zinc-900/70 p-5 shadow-2xl shadow-black/50 ring-1 ring-white/10 backdrop-blur sm:p-7">
+          <div class="flex items-start justify-between gap-4">
+            <p class="text-sm">
+              <span class="font-mono font-semibold text-white">{{ h.suite }}</span>
+              <span class="mt-0.5 block text-zinc-400">{{ "{:,}".format(h.tests) }} tests from cold, {{ h.workers }} workers each</span>
+            </p>
+            <button type="button" data-replay class="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-400 ring-1 ring-white/10 transition hover:bg-white/5 hover:text-white focus-visible:outline-2 focus-visible:outline-patina-400">
+              <svg class="size-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v3h3"/></svg>
+              Replay
+            </button>
+          </div>
+          {% for runner, secs, color in [("pytest", h.pytest.first, "#a1a1aa"), ("rustest", h.rustest.first, "#4fd1bb")] %}
+          <div data-lane data-secs="{{ secs }}" data-color="{{ color }}" class="group/lane mt-6">
+            <div class="flex items-baseline justify-between text-sm">
+              <span class="font-medium {{ 'text-white' if runner == 'rustest' else 'text-zinc-300' }}">{{ runner }}</span>
+              <span class="flex items-baseline gap-3">
+                {% if runner == "rustest" %}<span class="rounded-full bg-patina-400/15 px-2 py-0.5 text-xs font-semibold text-patina-400 opacity-0 transition-opacity duration-500 group-data-[done]/lane:opacity-100">{{ ratio(h.ratio.first) }}</span>{% endif %}
+                <span data-clock class="w-14 text-right font-mono tabular-nums text-zinc-500 transition-colors group-data-[done]/lane:text-white">{{ "%.1f" | format(secs) }}s</span>
+              </span>
+            </div>
+            <canvas aria-hidden="true" class="mt-3 block h-28 w-full sm:h-36"></canvas>
+          </div>
+          {% endfor %}
+          <p class="sr-only">In a cold run of {{ h.suite }}'s {{ h.tests }} tests, pytest took {{ "%.1f" | format(h.pytest.first) }} seconds and rustest took {{ "%.1f" | format(h.rustest.first) }}.</p>
+        </div>
+        <figcaption class="mt-3 text-xs text-zinc-500">Real times, played in real time. One square per test; the order they fill in is illustrative.</figcaption>
+      </figure>
+      {% endif %}
+    </div>
+  </section>
+
+  {# Speed. One row per suite. The grey track is pytest's time, the bar is rustest's, on the
+     same scale for every row, so a shorter bar is a faster run. The toggle only flips
+     data-run; the widths for both runs are in the markup. #}
+  {% if timings.suites %}
+  <section data-chart data-run="first" class="group/chart border-b border-zinc-200 dark:border-zinc-800">
+    <div class="mx-auto max-w-6xl px-4 py-24 sm:px-6">
+      <div class="flex flex-wrap items-end justify-between gap-6">
+        <div>
+          <h2 class="{{ h2 }}">Faster on real suites.</h2>
+          <p class="mt-3 max-w-xl text-zinc-600 dark:text-zinc-400">Sixteen open-source projects, their tests unchanged, the same worker count on both sides.</p>
+        </div>
+        <div role="group" aria-label="Which run to show" class="flex rounded-lg bg-zinc-100 p-1 text-sm font-medium dark:bg-zinc-900">
+          {% for key, label in [("first", "First run"), ("second", "After one edit")] %}
+          <button type="button" data-run-pick="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}"
+            class="rounded-md px-3.5 py-1.5 text-zinc-500 transition hover:text-zinc-900 aria-pressed:bg-white aria-pressed:text-zinc-950 aria-pressed:shadow-sm dark:hover:text-white dark:aria-pressed:bg-zinc-700 dark:aria-pressed:text-white">{{ label }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="mt-10 flex gap-6 text-xs text-zinc-500">
+        <span class="flex items-center gap-2"><span class="h-2.5 w-6 rounded-full bg-zinc-200 dark:bg-zinc-800"></span>pytest</span>
+        <span class="flex items-center gap-2"><span class="h-2.5 w-6 rounded-full bg-patina-600 dark:bg-patina-400"></span>rustest</span>
+        <span>Shorter is faster</span>
+      </div>
+
+      <ol class="mt-3 divide-y divide-zinc-100 dark:divide-zinc-900">
+        {% for t in timings.suites %}
+        <li class="-mx-3 grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 rounded-lg px-3 py-2.5 transition-colors hover:bg-zinc-50 sm:grid-cols-[10.5rem_minmax(0,1fr)_6.5rem_8rem] dark:hover:bg-zinc-900/60">
+          <p class="min-w-0">
+            <span class="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">{{ t.suite }}</span>
+            <span class="ml-2 text-xs tabular-nums text-zinc-500 sm:ml-0 sm:block">{{ "{:,}".format(t.tests) }} tests{% if t.workers == 1 %}, 1 worker{% endif %}</span>
+          </p>
+          {% if t.handed_to_pytest %}
+          <p class="col-span-2 text-sm text-zinc-500 sm:col-span-3">Handed to pytest: it uses a plugin rustest does not run.</p>
+          {% else %}
+          <div class="relative order-last col-span-2 h-2.5 sm:order-none sm:col-span-1" style="--first: {{ '%.1f' | format([100, 100 / t.ratio.first / timings.scale] | min) }}%; --second: {{ '%.1f' | format([100, 100 / t.ratio.second / timings.scale] | min) }}%">
+            <div class="absolute inset-y-0 left-0 rounded-full bg-zinc-200 dark:bg-zinc-800" style="width: {{ '%.1f' | format(100 / timings.scale) }}%"></div>
+            <div style="transition-delay: {{ loop.index0 * 45 }}ms" class="absolute inset-y-0 left-0 w-[var(--first)] origin-left rounded-full bg-patina-600 [transition-duration:.8s] [transition-property:width,transform] [transition-timing-function:cubic-bezier(.2,.7,.2,1)] group-data-[armed]/chart:scale-x-0 group-data-[run=second]/chart:w-[var(--second)] dark:bg-patina-400 {{ 'group-data-[run=first]/chart:[mask-image:linear-gradient(to_right,black_80%,transparent)]' if 1 / t.ratio.first > timings.scale }} {{ 'group-data-[run=second]/chart:[mask-image:linear-gradient(to_right,black_80%,transparent)]' if 1 / t.ratio.second > timings.scale }}"></div>
+          </div>
+          {% for key in ["first", "second"] %}
+          <p class="text-right text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100 {{ 'group-data-[run=second]/chart:hidden' if key == 'first' else 'hidden group-data-[run=second]/chart:block' }}">{{ ratio(t.ratio[key]) }}</p>
+          <p class="hidden text-right font-mono text-xs tabular-nums text-zinc-500 {{ 'sm:block sm:group-data-[run=second]/chart:hidden' if key == 'first' else 'sm:group-data-[run=second]/chart:block' }}">{{ "%.1f" | format(t.pytest[key]) }}s <span class="text-zinc-400 dark:text-zinc-600">vs</span> <span class="text-zinc-900 dark:text-zinc-100">{{ "%.1f" | format(t.rustest[key]) }}s</span></p>
+          {% endfor %}
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      <p class="mt-8 text-xs leading-relaxed text-zinc-500">
+        Measured {{ timings.measured }} on {{ timings.machine }}, {{ timings.suites[0].workers }} workers for each runner (pytest through pytest-xdist) unless marked.
+        First run starts from cold caches; after one edit, one test file has changed.
+        <a class="{{ link }}" href="{{ root }}user-guide/performance.html#the-home-page-timings">Method</a>
+      </p>
+    </div>
+  </section>
+  {% endif %}
+
+  {# Built in: the pyproject diff a pytest suite gets to make. pytest itself stays, because a
+     session rustest hands over needs it. site.js plays the diff once, when it is reached. #}
+  {% set plugins = [("pytest-xdist", "-n 4"), ("pytest-asyncio", "@mark.asyncio"), ("pytest-mock", "mocker"), ("pytest-cov", "--cov")] %}
+  <section data-diff class="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/30">
+    <div class="mx-auto grid max-w-6xl items-center gap-12 px-4 py-24 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div>
+        <h2 class="{{ h2 }}">The plugins are built in.</h2>
+        <p class="mt-4 max-w-md text-zinc-600 dark:text-zinc-400">Parallel workers, async tests, mocking and coverage come with rustest, spelled the way your tests already spell them.</p>
+        <p class="mt-4 max-w-md text-sm text-zinc-500">Already have them installed? rustest runs their features itself. <a class="{{ link }}" href="{{ root }}user-guide/pytest-plugins.html">Other plugins</a></p>
+      </div>
+      <figure class="overflow-hidden rounded-2xl bg-zinc-950 shadow-xl shadow-zinc-950/10 ring-1 ring-zinc-950/5 dark:shadow-black/40 dark:ring-white/10">
+        <figcaption class="border-b border-white/10 px-5 py-3 font-mono text-xs text-zinc-400">pyproject.toml</figcaption>
+        <pre class="overflow-x-auto py-4 font-mono text-[13px] text-zinc-400 sm:text-sm"><code class="leading-7"><span class="block px-5"><span class="select-none text-zinc-600">  </span>[dependency-groups]</span><span class="block px-5"><span class="select-none text-zinc-600">  </span>dev = [</span><span class="block px-5"><span class="select-none text-zinc-600">  </span>    <span class="text-zinc-200">"pytest"</span>,</span>
+{%- for name, spelling in plugins %}<span data-on class="group/line flex items-baseline justify-between gap-6 px-5 transition-colors duration-500 data-[on]:bg-oxide-600/15"><span><span class="select-none text-zinc-600 transition-colors duration-500 group-data-[on]/line:text-oxide-400">- </span>    <span class="text-zinc-200 decoration-oxide-400/70 transition-colors duration-500 group-data-[on]/line:text-zinc-500 group-data-[on]/line:line-through">"{{ name }}"</span>,</span><span class="font-sans text-xs text-zinc-500 opacity-0 transition-opacity duration-500 group-data-[on]/line:opacity-100"><span class="max-sm:hidden">built in: </span><code class="font-mono text-zinc-300">{{ spelling }}</code></span></span>{% endfor -%}
+<span data-on class="block px-5 transition-[background-color,opacity] duration-500 opacity-0 data-[on]:bg-patina-400/10 data-[on]:opacity-100"><span class="select-none text-patina-400">+ </span>    <span class="font-semibold text-patina-400">"rustest"</span>,</span><span class="block px-5"><span class="select-none text-zinc-600">  </span>]</span></code></pre>
+      </figure>
+    </div>
+  </section>
+
+  {# No code changes: the plan, in the order a reader does it. #}
+  <section class="mx-auto max-w-6xl px-4 py-24 sm:px-6">
+    <h2 class="{{ h2 }}">No code changes.</h2>
+    <ol class="relative mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
+      <li aria-hidden="true" class="absolute left-4 right-4 top-4 hidden h-px bg-gradient-to-r from-oxide-600/50 via-zinc-300 to-patina-600/50 md:block dark:via-zinc-700"></li>
+      {% for title, text in [("Run it", "In your project, with nothing added to it."), ("Compare", "Same node ids, outcomes and exit code as pytest."), ("Keep it", "Add it as a dev dependency.")] %}
+      <li class="relative">
+        <span class="grid size-8 place-items-center rounded-full bg-white font-mono text-sm font-semibold text-oxide-700 ring-1 ring-zinc-300 dark:bg-zinc-950 dark:text-oxide-400 dark:ring-zinc-700">{{ loop.index }}</span>
+        <h3 class="mt-5 text-lg font-semibold text-zinc-950 dark:text-white">{{ title }}</h3>
+        <p class="mt-1 text-zinc-600 dark:text-zinc-400">{{ text }}</p>
+        {% if loop.index == 1 %}
+        <div class="mt-5">{{ install(try_it, "text-xs") }}</div>
+        {% elif loop.index == 2 %}
+        <p class="mt-5 font-mono text-sm">
+          <span class="font-bold text-patina-600 dark:text-patina-400">{{ suites | selectattr("verdict", "eq", "MATCH") | list | length }} identical</span><span class="text-zinc-400">,</span>
+          <span class="font-bold text-amber-600 dark:text-amber-400">{{ suites | selectattr("verdict", "eq", "EXPLAINED") | list | length }} explained</span><span class="text-zinc-400">,</span>
+          <span class="font-bold text-zinc-500">{{ suites | selectattr("verdict", "eq", "DIVERGE") | list | length }} wrong</span>
+        </p>
+        <p class="mt-1 text-xs text-zinc-500">across {{ suites | length }} real suites. <a class="{{ link }}" href="{{ root }}user-guide/performance.html#the-sixteen-suite-sweep">Details</a></p>
+        {% else %}
+        <div class="mt-5">{{ install(keep_it, "text-xs") }}</div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+
+    {# The optional last step: a suite rustest runs whole can drop pytest. The diff is
+       illustrative, so it is markup, not a ```python block. #}
+    {% set native = [
+      ("-", "import pytest"), ("+", "from rustest import fixture, raises"), (" ", ""),
+      ("-", "@pytest.fixture"), ("+", "@fixture"), (" ", "def account():"),
+    ] %}
+    <div class="mt-20 grid items-center gap-10 rounded-2xl border border-dashed border-zinc-300 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] dark:border-zinc-700">
+      <div>
+        <h3 class="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">Then, if you like, drop pytest.</h3>
+        <p class="mt-3 max-w-md text-zinc-600 dark:text-zinc-400">Once rustest runs your whole suite itself, with nothing handed to pytest, switch the imports to rustest's and remove pytest and its plugins from your dev dependencies.</p>
+        <a class="mt-4 inline-block text-sm font-medium text-oxide-700 hover:underline dark:text-oxide-400" href="{{ root }}user-guide/pytest-compat.html#dropping-pytest">Dropping pytest</a>
+      </div>
+      <figure class="overflow-hidden rounded-xl bg-zinc-950 ring-1 ring-zinc-950/5 dark:ring-white/10">
+        <figcaption class="border-b border-white/10 px-5 py-2.5 font-mono text-xs text-zinc-400">tests/test_accounts.py</figcaption>
+        <pre class="overflow-x-auto py-3 font-mono text-[13px] text-zinc-300 sm:text-sm"><code class="leading-7">
+{%- for sign, text in native %}<span class="block px-5 {{ 'bg-oxide-600/15' if sign == '-' else 'bg-patina-400/10' if sign == '+' }}"><span class="select-none {{ 'text-oxide-400' if sign == '-' else 'text-patina-400' if sign == '+' else 'text-zinc-600' }}">{{ sign }} </span><span class="{{ 'text-zinc-500 line-through decoration-oxide-400/70' if sign == '-' }}">{{ text }}</span>{% if not text %}&nbsp;{% endif %}</span>{% endfor -%}
+</code></pre>
+      </figure>
+    </div>
+
+    <p class="mt-16 border-t border-zinc-200 pt-6 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
+      Using a plugin rustest doesn't run? It hands that run to pytest and tells you why, so the results are always pytest's.
+      <a class="font-medium text-oxide-700 hover:underline dark:text-oxide-400" href="{{ root }}user-guide/pytest-compat.html#when-rustest-hands-a-session-to-pytest">When that happens</a>
+    </p>
+  </section>
+</main>
+{% endblock %}

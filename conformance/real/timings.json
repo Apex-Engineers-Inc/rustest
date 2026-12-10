@@ -1,0 +1,374 @@
+{
+ "measured": "2026-12-09",
+ "machine": "Windows AMD64, 16 CPUs",
+ "suites": [
+  {
+   "suite": "attrs",
+   "workers": 16,
+   "edited": "tests/test_3rd_party.py",
+   "pytest": {
+    "first": 13.13,
+    "second": 11.09
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 1387,
+   "rustest": {
+    "first": 6.54,
+    "second": 5.22
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "cachetools",
+   "workers": 16,
+   "edited": "tests/test_cache.py",
+   "pytest": {
+    "first": 8.37,
+    "second": 7.49
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 291,
+   "rustest": {
+    "first": 6.17,
+    "second": 2.93
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "click",
+   "workers": 16,
+   "edited": "tests/test_arguments.py",
+   "pytest": {
+    "first": 12.75,
+    "second": 10.09
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 1686,
+   "rustest": {
+    "first": 4.56,
+    "second": 4.09
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "dateutil",
+   "workers": 16,
+   "edited": "tests/property/test_isoparse_prop.py",
+   "pytest": {
+    "first": 10.15,
+    "second": 9.59
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 2095,
+   "rustest": {
+    "first": 5.56,
+    "second": 4.21
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "fastapi",
+   "workers": 16,
+   "edited": "tests/benchmarks/test_general_performance.py",
+   "pytest": {
+    "first": 50.46,
+    "second": 36.15
+   },
+   "pytest_exit": [
+    1,
+    1
+   ],
+   "tests": 3294,
+   "rustest": {
+    "first": 44.83,
+    "second": 33.77
+   },
+   "rustest_exit": [
+    1,
+    1
+   ],
+   "handed_to_pytest": true
+  },
+  {
+   "suite": "humanize",
+   "workers": 16,
+   "edited": "tests/test_benchmarks.py",
+   "pytest": {
+    "first": 7.56,
+    "second": 7.38
+   },
+   "pytest_exit": [
+    1,
+    1
+   ],
+   "tests": 784,
+   "rustest": {
+    "first": 2.8,
+    "second": 2.29
+   },
+   "rustest_exit": [
+    1,
+    1
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "jinja2",
+   "workers": 16,
+   "edited": "tests/test_api.py",
+   "pytest": {
+    "first": 8.13,
+    "second": 7.03
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 909,
+   "rustest": {
+    "first": 5.1,
+    "second": 2.53
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "jsonschema",
+   "workers": 1,
+   "edited": "jsonschema/tests/test_cli.py",
+   "pytest": {
+    "first": 27.6,
+    "second": 21.76
+   },
+   "pytest_exit": [
+    1,
+    1
+   ],
+   "tests": 7815,
+   "rustest": {
+    "first": 9.91,
+    "second": 8.52
+   },
+   "rustest_exit": [
+    1,
+    1
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "marshmallow",
+   "workers": 1,
+   "edited": "tests/mypy_test_cases/test_class_registry.py",
+   "pytest": {
+    "first": 6.7,
+    "second": 5.34
+   },
+   "pytest_exit": [
+    1,
+    1
+   ],
+   "tests": 1178,
+   "rustest": {
+    "first": 3.07,
+    "second": 1.8
+   },
+   "rustest_exit": [
+    1,
+    1
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "more-itertools",
+   "workers": 16,
+   "edited": "tests/test_more.py",
+   "pytest": {
+    "first": 10.57,
+    "second": 10.9
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 722,
+   "rustest": {
+    "first": 8.51,
+    "second": 6.31
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "pillow",
+   "workers": 16,
+   "edited": "Tests/oss-fuzz/test_fuzzers.py",
+   "pytest": {
+    "first": 34.66,
+    "second": 33.23
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 4042,
+   "rustest": {
+    "first": 20.29,
+    "second": 20.39
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "pynite",
+   "workers": 16,
+   "edited": "Testing/test_2D_frames.py",
+   "pytest": {
+    "first": 64.98,
+    "second": 34.87
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 182,
+   "rustest": {
+    "first": 26.94,
+    "second": 26.42
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "rich",
+   "workers": 16,
+   "edited": "tests/test_align.py",
+   "pytest": {
+    "first": 9.84,
+    "second": 9.95
+   },
+   "pytest_exit": [
+    1,
+    1
+   ],
+   "tests": 1007,
+   "rustest": {
+    "first": 5.2,
+    "second": 4.47
+   },
+   "rustest_exit": [
+    1,
+    1
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "sqlparse",
+   "workers": 16,
+   "edited": "tests/test_cli.py",
+   "pytest": {
+    "first": 7.26,
+    "second": 6.91
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 482,
+   "rustest": {
+    "first": 4.18,
+    "second": 2.33
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "werkzeug",
+   "workers": 16,
+   "edited": "tests/middleware/test_dispatcher.py",
+   "pytest": {
+    "first": 10.81,
+    "second": 11.27
+   },
+   "pytest_exit": [
+    0,
+    0
+   ],
+   "tests": 964,
+   "rustest": {
+    "first": 18.97,
+    "second": 6.44
+   },
+   "rustest_exit": [
+    0,
+    0
+   ],
+   "handed_to_pytest": false
+  },
+  {
+   "suite": "psutil",
+   "workers": 16,
+   "edited": "tests/test_aix.py",
+   "pytest": {
+    "first": 671.06,
+    "second": 623.47
+   },
+   "pytest_exit": [
+    1,
+    1
+   ],
+   "tests": 713,
+   "rustest": {
+    "first": 509.13,
+    "second": 498.47
+   },
+   "rustest_exit": [
+    1,
+    1
+   ],
+   "handed_to_pytest": false
+  }
+ ]
+}

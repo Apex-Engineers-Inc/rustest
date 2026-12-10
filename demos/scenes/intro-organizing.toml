@@ -1,0 +1,30 @@
+# Recordings for user_guide/intro-organizing.md
+
+# "Filter by name": -m selects on the mark alone, -k also matches names, so `-k slow`
+# picks up test_slow_import as well as the test marked slow.
+[[scene]]
+name = "intro-organizing-marks"
+title = "rustest -m slow"
+dir = "myproject"
+cols = 72
+commands = [["rustest", "-v", "-m", "slow"], ["rustest", "-v", "-k", "slow"]]
+
+[scene.files]
+"test_reports.py" = '''
+from rustest import mark
+
+
+@mark.slow
+def test_large_dataset():
+    rows = list(range(1_000_000))
+    assert len(rows) == 1_000_000
+
+
+def test_slow_import():
+    import json
+    assert json.loads("[1, 2]") == [1, 2]
+
+
+def test_add():
+    assert 2 + 3 == 5
+'''

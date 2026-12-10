@@ -1,0 +1,27 @@
+# itsdangerous -- signing; `filterwarnings = error`, test classes that inherit one
+# another's tests, freezegun.
+
+[repo]
+kind = "oss"
+url = "https://github.com/pallets/itsdangerous.git"
+tag = "2.2.0"
+rev = "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "freezegun"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

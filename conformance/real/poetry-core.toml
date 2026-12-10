@@ -1,0 +1,28 @@
+# poetry-core -- a build backend; `[tool.pytest] strict = true` (pytest 9's native
+# table), pytest-mock, tests that build packages in temporary directories.
+# Left out: pytest-cov.
+
+[repo]
+kind = "oss"
+url = "https://github.com/python-poetry/poetry-core.git"
+tag = "2.5.0"
+rev = "b52c25c451bbaed9f309d45fc6e6e35c704e55bf"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==9.2.0", "pytest-mock>=3.10", "build>=0.10.0", "setuptools>=60", "tomli-w", "virtualenv>=20.21", "trove-classifiers>=2022.5.19"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

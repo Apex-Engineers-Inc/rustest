@@ -1,0 +1,29 @@
+# tomlkit -- a style-preserving TOML library; data-driven tests over example files.
+# The dev group pins `pytest~=7.2`, which predates Python 3.14; the corpus pytest is
+# used instead. Left out: pytest-cov, pre-commit, mypy, Sphinx, furo.
+
+[repo]
+kind = "oss"
+url = "https://github.com/python-poetry/tomlkit.git"
+tag = "0.15.2"
+rev = "a0b15ebb09167ede584fc36ad5362fc3039b0530"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["git", "-C", "{repo}", "submodule", "update", "--init", "--depth", "1"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "PyYAML"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

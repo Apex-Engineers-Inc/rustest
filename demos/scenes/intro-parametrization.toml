@@ -1,0 +1,85 @@
+# Recordings for user_guide/intro-parametrization.md
+
+# "How it works": two parameter sets are two tests, and -v shows the generated ids.
+[[scene]]
+name = "intro-parametrization-run"
+title = "rustest -v"
+dir = "myproject"
+cols = 72
+commands = [["rustest"], ["rustest", "-v"]]
+
+[scene.files]
+"test_add.py" = '''
+from rustest import parametrize
+
+
+def add(a, b):
+    return a + b
+
+
+@parametrize("a,b,expected", [
+    (1, 2, 3),
+    (10, 20, 30),
+])
+def test_add(a, b, expected):
+    result = add(a, b)
+    assert result == expected
+'''
+
+# "Making tests easier to read": ids= names each case.
+[[scene]]
+name = "intro-parametrization-ids"
+title = "rustest -v"
+dir = "myproject"
+cols = 72
+commands = [["rustest", "-v"]]
+
+[scene.files]
+"test_login.py" = '''
+from types import SimpleNamespace
+
+from rustest import parametrize
+
+
+def login(username, password):
+    correct = username == "alice" and password == "correct_password"
+    return SimpleNamespace(success=correct)
+
+
+@parametrize("username,password,should_succeed", [
+    ("alice", "correct_password", True),
+    ("alice", "wrong_password", False),
+    ("unknown_user", "any_password", False),
+], ids=["valid_credentials", "wrong_password", "unknown_user"])
+def test_login(username, password, should_succeed):
+    result = login(username, password)
+    assert result.success is should_succeed
+'''
+
+# "Debugging parametrized tests": one bad case out of four (5 + 3 is 8, not 7), then the
+# same case selected on its own with -k.
+[[scene]]
+name = "intro-parametrization-failure"
+title = "rustest"
+dir = "myproject"
+cols = 76
+commands = [["rustest"], ["rustest", "-k", "5-3-7"]]
+
+[scene.files]
+"test_math.py" = '''
+from rustest import parametrize
+
+
+def add(a, b):
+    return a + b
+
+
+@parametrize("a,b,expected", [
+    (1, 2, 3),
+    (10, 20, 30),
+    (5, 3, 7),
+    (0, 5, 5),
+])
+def test_add(a, b, expected):
+    assert add(a, b) == expected
+'''

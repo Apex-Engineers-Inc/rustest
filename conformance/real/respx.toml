@@ -1,0 +1,28 @@
+# respx -- httpx mocking; `asyncio_mode = auto` with a session loop scope, and
+# addopts `-p no:respx --cov=respx --cov=tests --cov-fail-under 100` (the package is
+# itself a pytest plugin, switched off for its own suite).
+
+[repo]
+kind = "oss"
+url = "https://github.com/lundberg/respx.git"
+tag = "0.23.1"
+rev = "fc8b43bc74a69d07a6bdccf61522069b12bb8fad"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "pytest-asyncio", "pytest-cov", "trio", "starlette", "flask"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

@@ -1,0 +1,27 @@
+# boltons -- utilities; plain test functions, and `--doctest-modules` over the
+# package (tox.ini's command line) with four doctest option flags.
+
+[repo]
+kind = "oss"
+url = "https://github.com/mahmoud/boltons.git"
+tag = "26.2.0"
+rev = "4332b35a278d694f30c99881faa61cde695c7a96"
+test_paths = ["boltons", "tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = ["--doctest-modules"]
+rustest_args = ["--doctest-modules"]
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

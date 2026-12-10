@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-root="{{ root }}" class="dark:[color-scheme:dark]">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if title and title != "rustest" %}{{ title }} | {% endif %}rustest</title>
+  <meta name="description" content="{{ description or 'rustest runs your existing pytest suite unchanged, and agrees with pytest on node ids, outcomes and exit codes.' }}">
+  <link rel="icon" href="{{ root }}favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="{{ root }}site.css">
+  <link rel="stylesheet" href="{{ root }}pygments.css">
+  <link rel="stylesheet" href="{{ root }}vendor/asciinema-player.css">
+  <script>
+    // Before first paint, so a dark-mode reader never sees a white flash.
+    (function () {
+      var stored = localStorage.getItem("rustest-theme");
+      var dark = stored ? stored === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.classList.toggle("dark", dark);
+    })();
+  </script>
+</head>
+<body class="min-h-screen bg-white font-sans text-zinc-800 antialiased dark:bg-zinc-950 dark:text-zinc-200">
+  <a href="#content" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:text-zinc-900">Skip to content</a>
+
+  <header class="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/85 backdrop-blur dark:border-zinc-800/80 dark:bg-zinc-950/85">
+    <div class="mx-auto flex h-14 max-w-[90rem] items-center gap-6 px-4 sm:px-6">
+      {% if sidebar %}
+      <button type="button" data-nav-toggle class="-ml-1 rounded p-1.5 text-zinc-600 hover:bg-zinc-100 lg:hidden dark:text-zinc-400 dark:hover:bg-zinc-800" aria-label="Open navigation">
+        <svg class="size-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+      </button>
+      {% endif %}
+      <a href="{{ root }}index.html" class="flex items-center gap-2.5 font-semibold tracking-tight text-zinc-950 dark:text-white">
+        <img src="{{ root }}logo-icon.svg" alt="" class="size-7">
+        <span class="text-lg">rustest</span>
+      </a>
+      <nav class="hidden items-center gap-5 text-sm font-medium text-zinc-600 sm:flex dark:text-zinc-400">
+        <a href="{{ root }}user-guide/quickstart.html" class="hover:text-zinc-950 dark:hover:text-white {{ 'text-zinc-950 dark:text-white' if section == 'guide' }}">Guide</a>
+        <a href="{{ root }}reference/index.html" class="hover:text-zinc-950 dark:hover:text-white {{ 'text-zinc-950 dark:text-white' if section == 'reference' }}">Reference</a>
+        <a href="{{ root }}user-guide/changelog.html" class="hover:text-zinc-950 dark:hover:text-white">Changelog</a>
+      </nav>
+      <div class="ml-auto flex items-center gap-1">
+        <button type="button" data-search-open class="hidden items-center gap-8 rounded-md border border-zinc-200 px-3 py-1.5 text-sm text-zinc-500 hover:border-zinc-300 md:flex dark:border-zinc-800 dark:hover:border-zinc-700">
+          <span>Search the docs</span>
+          <kbd class="font-mono text-xs text-zinc-400">Ctrl K</kbd>
+        </button>
+        <button type="button" data-search-open class="rounded p-2 text-zinc-600 hover:bg-zinc-100 md:hidden dark:text-zinc-400 dark:hover:bg-zinc-800" aria-label="Search">
+          <svg class="size-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
+        </button>
+        <button type="button" data-theme-toggle class="rounded p-2 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800" aria-label="Switch light or dark">
+          <svg class="size-5 dark:hidden" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7Z"/></svg>
+          <svg class="hidden size-5 dark:block" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="3.5"/><path d="M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6 16 16M4 16l1.4-1.4M14.6 5.4 16 4"/></svg>
+        </button>
+        <a href="https://github.com/Apex-Engineers-Inc/rustest" class="rounded p-2 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800" aria-label="rustest on GitHub">
+          <svg class="size-5" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  {% block body %}{% endblock %}
+
+  <footer class="border-t border-zinc-200 dark:border-zinc-800">
+    <div class="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-4 px-4 py-8 text-sm text-zinc-500 sm:px-6">
+      <p>rustest is MIT licensed. Every Python example on this site runs as a test in CI.</p>
+      <p class="flex gap-5">
+        <a class="hover:text-zinc-900 dark:hover:text-zinc-200" href="https://github.com/Apex-Engineers-Inc/rustest">GitHub</a>
+        <a class="hover:text-zinc-900 dark:hover:text-zinc-200" href="https://pypi.org/project/rustest/">PyPI</a>
+        <a class="hover:text-zinc-900 dark:hover:text-zinc-200" href="https://github.com/Apex-Engineers-Inc/rustest/issues">Issues</a>
+      </p>
+    </div>
+  </footer>
+
+  <dialog data-search class="m-auto mt-[12vh] w-[min(40rem,calc(100%-2rem))] rounded-xl border border-zinc-200 bg-white p-0 text-zinc-800 shadow-2xl backdrop:bg-zinc-950/40 backdrop:backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+    <input data-search-input type="search" placeholder="Search pages, sections and API names" class="w-full border-b border-zinc-200 bg-transparent px-5 py-4 text-base outline-none placeholder:text-zinc-400 dark:border-zinc-800">
+    <ul data-search-results class="max-h-[60vh] overflow-y-auto p-2"></ul>
+  </dialog>
+
+  <script src="{{ root }}vendor/asciinema-player.min.js"></script>
+  <script src="{{ root }}site.js"></script>
+</body>
+</html>

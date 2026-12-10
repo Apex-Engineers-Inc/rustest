@@ -1,0 +1,45 @@
+/* Tailwind's entry point. Everything visual lives as utility classes in `templates/` and in
+ * the HTML that `scripts/build_site.py` emits; this file only says where to look for them
+ * and names the theme. Code colours come from Pygments, written at build time. */
+
+@import "tailwindcss" source(none);
+@plugin "@tailwindcss/typography";
+
+@source "./templates";
+@source "./static/site.js";
+@source "../scripts/build_site.py";
+
+/* Dark mode follows a class on <html>, set before first paint by the inline script in
+ * `base.html` (stored choice, else the OS preference). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+
+  /* The logo's two colours: oxide (the bolt) and patina (the check). */
+  --color-oxide-400: #f2814a;
+  --color-oxide-600: #c44512;
+  --color-oxide-700: #a8380b;
+  --color-patina-400: #4fd1bb;
+  --color-patina-600: #0f7a6b;
+
+  --animate-rise: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-progress: progress linear both;
+  --animate-pulse-dot: pulse-dot 1s ease-in-out infinite;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(18px); }
+  }
+  @keyframes progress {
+    from { transform: scaleX(0); }
+  }
+  @keyframes pulse-dot {
+    50% { opacity: 0.25; }
+  }
+}
+
+/* Moving between pages cross-fades instead of flashing. Browsers without it navigate as usual. */
+@view-transition {
+  navigation: auto;
+}

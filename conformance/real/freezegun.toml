@@ -1,0 +1,28 @@
+# freezegun -- time freezing; tests that patch the clock under the runner itself.
+# requirements.txt is pytest, pytest-cov, coveralls, python-dateutil (maya only
+# before 3.12). Left out: pytest-cov, coveralls.
+
+[repo]
+kind = "oss"
+url = "https://github.com/spulec/freezegun.git"
+tag = "1.5.5"
+rev = "c9bf52c5aa12ea1b5b8647a136a92504ea071f2f"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "python-dateutil>=2.7"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

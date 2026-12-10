@@ -11,36 +11,45 @@
 #   - Skip hooks for a commit: git commit --no-verify
 
 repos:
-  # Python formatting and linting with ruff
+  # Python formatting and linting with ruff.
+  #
+  # `rev` MUST match the version `[project.optional-dependencies] dev` resolves in
+  # `uv.lock` (#134). They were v0.8.4 here against 0.14.x there -- six minor releases
+  # apart -- and the two disagree about real formatting decisions, so a file that
+  # satisfied `pre-commit run` was reformatted by the CI `ruff format` step and vice
+  # versa. The lock pins one version; this pins the same one; `pyproject.toml`'s
+  # `ruff>=0.14.3,<0.15` keeps a `uv lock --upgrade` from silently walking away from it.
+  #
+  # To bump: change the floor in `pyproject.toml`, run `uv lock --upgrade-package ruff`,
+  # then set `rev` to whatever the lock now says. All three in one commit.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.4
+    rev: v0.14.3
     hooks:
       # Run the formatter
       - id: ruff-format
         name: ruff format
-        files: ^python/
+        files: ^(python|conformance)/
 
       # Run the linter
       - id: ruff
         name: ruff check
         args: [--fix]
-        files: ^python/
+        files: ^(python|conformance)/
 
-  # Python type checking with basedpyright
-  - repo: https://github.com/RobertCraigie/pyright-python
-    rev: v1.1.390
+  # Python type checking with ty, strict (`[tool.ty.rules] all = "error"`).
+  #
+  # A local hook running the project's own `.venv` copy, so there is exactly one ty
+  # version -- the one `uv.lock` resolves, which is the one CI runs -- and no second pin
+  # to keep in step. What it checks -- the whole repository, tests included -- is
+  # `[tool.ty.src]`.
+  - repo: local
     hooks:
-      - id: pyright
-        name: basedpyright
-        entry: basedpyright
-        args: [python]
-        language: python
+      - id: ty
+        name: ty check
+        entry: uv run --no-sync ty check
+        language: system
         types: [python]
         pass_filenames: false
-        additional_dependencies:
-          - basedpyright>=1.19
-          - packaging>=20.0
-          - py>=1.11
 
   # Rust formatting with cargo fmt
   - repo: local
@@ -63,12 +72,16 @@ repos:
         types: [rust]
         pass_filenames: false
 
-  # Sync root CHANGELOG.md to docs/
+  # Sync root CHANGELOG.md into the documentation site.
+  #
+  # The changelog page is `user_guide/changelog.md`, copied from `CHANGELOG.md` by this
+  # hook. Nothing scrapes GitHub Releases to generate it, so the root file stays the single
+  # authored source.
   - repo: local
     hooks:
       - id: sync-changelog
         name: sync changelog to docs
-        entry: bash -c 'cp CHANGELOG.md docs/CHANGELOG.md && git add docs/CHANGELOG.md'
+        entry: bash -c 'cp CHANGELOG.md user_guide/changelog.md && git add user_guide/changelog.md'
         language: system
         files: ^CHANGELOG\.md$
         pass_filenames: false

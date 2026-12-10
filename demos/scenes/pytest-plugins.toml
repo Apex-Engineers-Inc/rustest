@@ -1,0 +1,20 @@
+# Recordings for user_guide/pytest-plugins.md
+
+# A conftest hook rustest does not run. By default the session goes to pytest; with
+# --no-pytest-fallback rustest runs it anyway and says which hook it skipped.
+[[scene]]
+name = "pytest-plugins-unrun-hook"
+title = "rustest --no-pytest-fallback -q"
+dir = "shop"
+cols = 100
+commands = [["rustest", "--no-pytest-fallback", "-q"]]
+
+[scene.files]
+"conftest.py" = '''
+def pytest_collect_file(parent, file_path):
+    return None
+'''
+"test_shop.py" = '''
+def test_total():
+    assert 2 * 3 == 6
+'''

@@ -1,0 +1,161 @@
+# Recordings for user_guide/markdown-testing.md
+
+# Code block collection is off until a flag or config turns it on.
+[[scene]]
+name = "markdown-testing-enable"
+title = "rustest example.md"
+cols = 72
+dir = "docs"
+commands = [["rustest", "example.md"], ["rustest", "example.md", "--codeblocks", "-v"]]
+
+[scene.files]
+"example.md" = '''
+# Example
+
+```python
+x = 1 + 1
+assert x == 2
+```
+
+```python
+text = "hello world"
+assert text.startswith("hello")
+```
+
+```python
+from datetime import datetime
+
+assert isinstance(datetime.now(), datetime)
+```
+'''
+
+# A directory argument collects no markdown; naming the file does.
+[[scene]]
+name = "markdown-testing-naming"
+title = "rustest guide/"
+cols = 72
+dir = "docs"
+commands = [["rustest", "guide/"], ["rustest", "guide/intro.md"]]
+
+[scene.files]
+"pyproject.toml" = '''
+[tool.rustest]
+codeblocks = true
+'''
+"guide/intro.md" = '''
+```python
+assert "hello".upper() == "HELLO"
+```
+'''
+
+# The two node shapes: one node per test in a block, one node for a block with none.
+[[scene]]
+name = "markdown-testing-nodes"
+title = "rustest page.md -v"
+cols = 72
+dir = "docs"
+commands = [["rustest", "page.md", "-v"], ["rustest", "page.md", "-v", "-k", "test_upper"]]
+
+[scene.files]
+"pyproject.toml" = '''
+[tool.rustest]
+codeblocks = true
+'''
+"page.md" = '''
+# Page
+
+```python
+def double(x):
+    return x * 2
+
+assert double(21) == 42
+```
+
+```python
+def test_upper():
+    assert "a".upper() == "A"
+
+
+def test_lower():
+    assert "A".lower() == "a"
+```
+'''
+
+# A broken block fails by itself; its sibling still runs.
+[[scene]]
+name = "markdown-testing-failing"
+title = "rustest broken.md -v"
+cols = 72
+dir = "docs"
+commands = [["rustest", "broken.md", "-v"]]
+
+[scene.files]
+"pyproject.toml" = '''
+[tool.rustest]
+codeblocks = true
+'''
+"broken.md" = '''
+```python
+import no_such_module
+```
+
+```python
+def test_sibling():
+    assert True
+```
+'''
+
+# A block that raises after defining a test: the test runs, the block node carries the error.
+[[scene]]
+name = "markdown-testing-raises-late"
+title = "rustest late.md -v"
+cols = 72
+dir = "docs"
+commands = [["rustest", "late.md", "-v"]]
+
+[scene.files]
+"pyproject.toml" = '''
+[tool.rustest]
+codeblocks = true
+'''
+"late.md" = '''
+```python
+def test_reached():
+    assert True
+
+
+raise RuntimeError("boom")
+
+
+def test_never_defined():
+    assert True
+```
+'''
+
+# Skip marker and shared state: a skipped block, and a second block that cannot see the first.
+[[scene]]
+name = "markdown-testing-skip"
+title = "rustest notes.md -v"
+cols = 72
+dir = "docs"
+commands = [["rustest", "notes.md", "-v"]]
+
+[scene.files]
+"pyproject.toml" = '''
+[tool.rustest]
+codeblocks = true
+'''
+"notes.md" = '''
+<!--rustest.mark.skip-->
+```python
+result = some_external_api()
+```
+
+```python
+x = 10
+```
+
+```python
+assert x == 10
+```
+'''

@@ -1,0 +1,28 @@
+# structlog -- structured logging; `--import-mode=importlib`, `--strict-markers`,
+# `--strict-config`, `xfail_strict`, `asyncio_mode = auto`, and pytest-randomly in
+# the `tests` group.
+
+[repo]
+kind = "oss"
+url = "https://github.com/hynek/structlog.git"
+tag = "26.1.0"
+rev = "8174a86a2f14b5bd295eded733ff5fffc12aa173"
+test_paths = ["tests"]
+
+[env]
+setup = [
+  ["uv", "venv", "--python", "3.14", "{venv}"],
+  ["uv", "pip", "install", "--python", "{py}", "pytest==8.4.2", "pytest-asyncio", "pytest-randomly", "simplejson", "time-machine>=2.14.1"],
+  ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
+]
+pythonpath = []
+
+[run]
+pytest_args = []
+rustest_args = []
+timeout_s = 1800
+id_policy = "exact"
+
+[divergence.ids]
+[divergence.global]

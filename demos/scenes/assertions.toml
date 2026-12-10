@@ -1,0 +1,28 @@
+# Assertions page: three failures, to show the rewritten assert, approx's own message and
+# raises' DID NOT RAISE.
+[[scene]]
+name = "assertions-failures"
+title = "rustest"
+dir = "checks"
+cols = 76
+commands = [["rustest"]]
+
+[scene.files]
+"test_checks.py" = '''
+from rustest import approx, raises
+
+
+def test_rewritten_assert() -> None:
+    expected = {"name": "Alice", "age": 30}
+    actual = {"name": "Alice", "age": 31}
+    assert actual == expected
+
+
+def test_approx_miss() -> None:
+    assert 1.0 == approx(1.1, abs=0.01)
+
+
+def test_did_not_raise() -> None:
+    with raises(ZeroDivisionError):
+        10 / 2
+'''

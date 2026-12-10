@@ -1,0 +1,40 @@
+# Parametrization page: what the generated and the custom ids look like under -v.
+[[scene]]
+name = "parametrization-basic"
+title = "rustest -v"
+cols = 72
+commands = [["rustest", "-v"]]
+
+[scene.files]
+"test_double.py" = '''
+from rustest import parametrize
+
+
+@parametrize("input,expected", [
+    (1, 2),
+    (2, 4),
+    (3, 6),
+])
+def test_double(input: int, expected: int) -> None:
+    assert input * 2 == expected
+'''
+
+[[scene]]
+name = "parametrization-ids"
+title = "rustest -v"
+cols = 72
+commands = [["rustest", "-v"]]
+
+[scene.files]
+"test_square.py" = '''
+from rustest import parametrize
+
+
+@parametrize("value,expected", [
+    (2, 4),
+    (3, 9),
+    (4, 16),
+], ids=["two", "three", "four"])
+def test_square(value: int, expected: int) -> None:
+    assert value ** 2 == expected
+'''

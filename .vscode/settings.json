@@ -2,7 +2,6 @@
   "cSpell.words": [
     "addopts",
     "asyncio",
-    "basedpyright",
     "manylinux",
     "maturin",
     "poethepoet",
@@ -11,7 +10,9 @@
     "pytest",
     "pytests",
     "rankdir",
-    "rustest",
-    "zensical"
+    "griffe",
+    "asciinema",
+    "pytailwindcss",
+    "rustest"
 ]
 }
