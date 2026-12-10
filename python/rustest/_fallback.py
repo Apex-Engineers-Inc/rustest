@@ -201,18 +201,26 @@ def installed_plugins() -> list[tuple[str, str]]:
     return list(found.items())
 
 
-def autoload_reasons(blocked: Sequence[str], ini: Mapping[str, object] | None = None) -> list[str]:
+def autoload_reasons(
+    blocked: Sequence[str], ini: Mapping[str, object] | None = None, rootdir: str | None = None
+) -> list[str]:
     """Hand-off reasons for auto-loaded plugins rustest does not run.
 
     pytest's own switches apply: nothing auto-loads under ``PYTEST_DISABLE_PLUGIN_AUTOLOAD``,
     and ``-p no:NAME`` blocks the entry point called ``NAME`` or ``pytest_NAME``. *ini* is the
-    ini file's section: what switches an otherwise inert plugin on.
+    ini file's section and *rootdir* the project's: what switches an otherwise inert plugin on.
     """
     if bool(os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD")):
         return []
     from ._hypothesis import VERIFIED, supported
 
     ini = ini or {}
+    loaded = [
+        (name, dist)
+        for name, dist in installed_plugins()
+        if name not in blocked and not (name.startswith("pytest_") and name[7:] in blocked)
+    ]
+    dists = dict(loaded)
     switched_on = {
         "timeout": [
             # `timeout`, `timeout_method` and PYTEST_TIMEOUT are honoured (`_worker._timeout`)
@@ -229,13 +237,14 @@ def autoload_reasons(blocked: Sequence[str], ini: Mapping[str, object] | None = 
             if ini.get(key)
         ],
         "typeguard": [f"the {key} ini option" for key in ini if key.startswith("typeguard-")],
+        "env": _pytest_env_beyond_port(rootdir, ini) if "env" in dists else [],
+        "syrupy": (
+            _syrupy_snapshot_dirs(rootdir)
+            if rootdir is not None and _dist_major(dists.get("syrupy", "")) >= 7
+            else []
+        ),
     }
     low, high = (".".join(map(str, bound)) for bound in VERIFIED)
-    loaded = [
-        (name, dist)
-        for name, dist in installed_plugins()
-        if name not in blocked and not (name.startswith("pytest_") and name[7:] in blocked)
-    ]
     on = [
         f"the pytest plugin {name} ({dist}) acts on {why}, and rustest does not run it"
         for name, dist in loaded
@@ -254,6 +263,69 @@ def autoload_reasons(blocked: Sequence[str], ini: Mapping[str, object] | None = 
     ]
 
 
+def _dist_major(dist: str) -> int:
+    """``7`` for ``syrupy-7.0.4`` (a dist-info stem, as :func:`installed_plugins` gives it)."""
+    head = dist.rpartition("-")[2].split(".")[0]
+    return int(head) if head.isdigit() else 0
+
+
+def _pytest_env_table(rootdir: str) -> object:
+    """``[tool.pytest_env]`` of the nearest ``pyproject.toml`` at or above *rootdir*."""
+    directory = os.path.abspath(rootdir)
+    while True:
+        candidate = os.path.join(directory, "pyproject.toml")
+        if os.path.exists(candidate):
+            import tomllib
+
+            with open(candidate, "rb") as handle:
+                return tomllib.load(handle).get("tool", {}).get("pytest_env")
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
+#: What :func:`apply_pytest_env` ports: pytest-env 1.2.0's ``[tool.pytest_env]`` entry keys.
+_PYTEST_ENV_ENTRY_KEYS: Final = frozenset({"value", "transform", "skip_if_set"})
+
+
+def _pytest_env_beyond_port(rootdir: str | None, ini: Mapping[str, object]) -> list[str]:
+    """What a project asks of pytest-env that :func:`apply_pytest_env` (1.2.0) does not do:
+    later releases' ``.env`` files (``env_files``) and entry shapes (``unset``, ...)."""
+    reasons = [
+        f"the {key} ini option" for key in ("env_files", "env_files_skip_if_set") if ini.get(key)
+    ]
+    table = _pytest_env_table(rootdir) if rootdir is not None else None
+    if isinstance(table, dict):
+        for key, entry in cast("dict[str, object]", table).items():
+            if key in ("env_files", "env_files_skip_if_set"):
+                reasons.append(f"[tool.pytest_env] {key}")
+            elif isinstance(entry, dict) and (
+                "value" not in entry
+                or set(cast("dict[str, object]", entry)) - _PYTEST_ENV_ENTRY_KEYS
+            ):
+                reasons.append(f"[tool.pytest_env] {key} = {{{', '.join(sorted(entry))}}}")
+    return reasons
+
+
+#: Directories never holding a project's snapshots: :func:`_syrupy_snapshot_dirs` skips them.
+_NOT_PROJECT_DIRS: Final = frozenset({"node_modules", "__pycache__", "site-packages", "venv"})
+
+
+def _syrupy_snapshot_dirs(rootdir: str) -> list[str]:
+    """syrupy 7+ checks every session for unused snapshots (its ``pytest_sessionfinish`` fails
+    one with a stale ``__snapshots__`` entry, though no selected test uses ``snapshot``), which
+    rustest does not do: the first ``__snapshots__`` directory under *rootdir*, if any."""
+    # ponytail: a walk of the project per run with syrupy 7+ installed, stopping at the first hit;
+    # walk only the collection roots if a large tree makes it measurable.
+    for directory, subdirs, _ in os.walk(rootdir):
+        if "__snapshots__" in subdirs:
+            path = os.path.relpath(os.path.join(directory, "__snapshots__"), rootdir)
+            return [f"the snapshot directory {path.replace(os.sep, '/')}"]
+        subdirs[:] = [d for d in subdirs if not d.startswith(".") and d not in _NOT_PROJECT_DIRS]
+    return []
+
+
 def apply_pytest_env(rootdir: str, ini: Mapping[str, object], blocked: Sequence[str]) -> None:
     """pytest-env 1.2.0's ``pytest_load_initial_conftests``, when the plugin is installed: set
     the environment variables the project configures, before any worker starts.
@@ -267,20 +339,7 @@ def apply_pytest_env(rootdir: str, ini: Mapping[str, object], blocked: Sequence[
     if not any(name == "env" for name, _ in installed_plugins()):
         return
     entries: list[tuple[str, str, bool, bool]] = []  # key, value, transform, skip_if_set
-    table: object = None
-    directory = os.path.abspath(rootdir)
-    while True:
-        candidate = os.path.join(directory, "pyproject.toml")
-        if os.path.exists(candidate):
-            import tomllib
-
-            with open(candidate, "rb") as handle:
-                table = tomllib.load(handle).get("tool", {}).get("pytest_env")
-            break
-        parent = os.path.dirname(directory)
-        if parent == directory:
-            break
-        directory = parent
+    table = _pytest_env_table(rootdir)
     if isinstance(table, dict):
         for key, entry in cast("dict[str, object]", table).items():
             if isinstance(entry, dict):

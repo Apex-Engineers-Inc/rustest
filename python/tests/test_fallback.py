@@ -1200,6 +1200,58 @@ def test_an_unknown_plugin_is_a_reason_and_pytests_own_switches_remove_it(
     assert _fallback.autoload_reasons([]) == []
 
 
+def test_pytest_env_beyond_the_ported_release_hands_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """`apply_pytest_env` ports pytest-env 1.2.0: a later release's `env_files` (`.env` files)
+    or a newer entry shape (`unset`) would be silently ignored, so it goes to pytest."""
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setattr(_fallback, "installed_plugins", lambda: [("env", "pytest_env-1.9.1")])
+    pyproject = tmp_path / "pyproject.toml"
+    root = str(tmp_path)
+
+    pyproject.write_text('[tool.pytest_env]\nA = "1"\nB = {value = "2", skip_if_set = true}\n')
+    assert _fallback.autoload_reasons([], {}, root) == []
+
+    pyproject.write_text('[tool.pytest_env]\nenv_files = [".env"]\nC = {unset = true}\n')
+    reasons = _fallback.autoload_reasons([], {}, root)
+    assert [r.split(" acts on ")[1].split(", and")[0] for r in reasons] == [
+        "[tool.pytest_env] env_files",
+        "[tool.pytest_env] C = {unset}",
+    ]
+
+    pyproject.write_text("")
+    assert _fallback.autoload_reasons([], {"env_files": [".env"]}, root) == [
+        "the pytest plugin env (pytest_env-1.9.1) acts on the env_files ini option, and rustest "
+        + "does not run it"
+    ]
+
+
+@pytest.mark.parametrize(("dist", "hands_off"), [("syrupy-7.0.4", True), ("syrupy-6.0.0", False)])
+def test_syrupy_7_with_a_snapshot_directory_hands_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, dist: str, hands_off: bool
+):
+    """syrupy 7's `pytest_sessionfinish` fails a session that leaves a snapshot unused, even
+    with no selected test using `snapshot`; rustest does not, so a project with snapshots goes
+    to pytest. Before 7, and without a `__snapshots__` directory, it stays native."""
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setattr(_fallback, "installed_plugins", lambda: [("syrupy", dist)])
+    root = str(tmp_path)
+    (tmp_path / ".venv" / "__snapshots__").mkdir(parents=True)  # not the project's
+    assert _fallback.autoload_reasons([], {}, root) == []
+
+    (tmp_path / "tests" / "__snapshots__").mkdir(parents=True)
+    reasons = _fallback.autoload_reasons([], {}, root)
+    assert reasons == (
+        [
+            f"the pytest plugin syrupy ({dist}) acts on the snapshot directory "
+            + "tests/__snapshots__, and rustest does not run it"
+        ]
+        if hands_off
+        else []
+    )
+
+
 def test_an_installed_plugin_hands_the_session_over_unless_it_is_blocked(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):

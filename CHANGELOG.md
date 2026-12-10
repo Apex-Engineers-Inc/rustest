@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-10
+
+### Fixed
+
+- **pytest-env's `.env` files are no longer ignored.** rustest runs pytest-env's settings
+  itself, as pytest-env 1.2.0 read them. Later releases also load `.env` files (`env_files`)
+  and accept new entry forms (`unset`); rustest skipped those, so a test relying on them failed
+  under rustest and passed under pytest. A project that uses them now goes to pytest, with one
+  line saying why.
+- **syrupy 7's check for unused snapshots is no longer skipped.** From syrupy 7, a session that
+  leaves a snapshot unused fails (exit 1), even when no selected test uses `snapshot`; rustest
+  exited 0. A project with a `__snapshots__` directory and syrupy 7 or later installed now goes
+  to pytest.
+
 ## [1.0.1] - 2026-12-10
 
 ### Fixed

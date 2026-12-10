@@ -4705,11 +4705,12 @@ def _register_declared_plugins(module: types.ModuleType, registry: FixtureRegist
     below the conftest that named them.  ``baseid=""`` reproduces that ("For other plugins,
     the baseid is the empty string" — `FixtureDef.__init__`).
 
-    This is the *fixture* half of the plugin protocol and nothing else: hooks a named module
-    defines are not called, because the engine has no hook system.  A plugin that only supplies
-    fixtures — the overwhelmingly common shape, and the one rustest's own
-    ``tests/test_pytest_plugins_and_applymarker`` exercises — works; one that implements
-    ``pytest_collection_modifyitems`` is silently inert.
+    This is the *fixture* half of the plugin protocol. The hook half goes through the hook
+    runtime: ``_hookwire.on_module`` registers the module, in import order, so the hooks it
+    defines run natively where ``_hookshim.NATIVE_HOOKS`` has them, and any other hook it
+    defines is a hand-off reason. A plugin that only supplies fixtures — the overwhelmingly
+    common shape, and the one rustest's own ``tests/test_pytest_plugins_and_applymarker``
+    exercises — needs nothing more.
 
     An unimportable plugin raises out of here into :func:`collect_file`, which turns it into a
     collection error entry for the file — the same treatment a broken ``import`` in the

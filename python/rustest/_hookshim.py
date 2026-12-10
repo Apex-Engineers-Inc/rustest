@@ -16,18 +16,25 @@ table in ``python/tests/test_hookshim.py``.
 What runs, and what does not
 ============================
 
-Natively (:data:`NATIVE_HOOKS`): ``pytest_addoption``, ``pytest_configure``,
-``pytest_sessionstart`` and ``pytest_collection_modifyitems`` -- the hooks whose every effect
-lands **before any test has executed**.  That is the whole reason for the set: a violation is
-answered by handing the session to pytest, which is only free while nothing has run yet.
+Natively (:data:`NATIVE_HOOKS`), in two sets:
 
-Every other ``pytest_*`` name (``pytest_runtest_setup``, ``pytest_sessionfinish``,
-``pytest_generate_tests``, ...) is ignored here: the worker names it as a hook rustest does not
+* :data:`_HOOKS` -- ``pytest_addoption``, ``pytest_configure``, ``pytest_sessionstart`` and
+  ``pytest_collection_modifyitems``, whose every effect lands **before any test has executed**:
+  a violation is answered by handing the session to pytest, which is free while nothing has run.
+  A wrapper, generator or coroutine here is refused, as a violation.
+* :data:`_RUN_HOOKS` -- the per-test ``pytest_runtest_*`` hooks, ``pytest_fixture_setup``,
+  ``pytest_generate_tests`` (called by the collector, once per test function) and the session's
+  end (``pytest_sessionfinish``, ``pytest_terminal_summary``, ``pytest_unconfigure``), run in
+  every worker as an xdist worker runs them, through :meth:`HookRunner.run_hook`; these may be
+  wrappers (``wrapper=True`` / ``hookwrapper=True``).  :data:`CONTROLLER_HOOKS` says which of
+  them also run in xdist's controller.
+
+Every other ``pytest_*`` name is ignored here: the worker names it as a hook rustest does not
 run, which is itself a hand-off reason, and the hooks above still run beside it (so
-``--no-pytest-fallback`` keeps them).  Refused, as violations: a native hook as a hook wrapper,
-generator or coroutine, through ``specname=``, or asking for an argument outside its
-specification (pluggy raises ``PluginValidationError`` for that).  Hooks are called exactly as
-pluggy calls them: only the parameters *without* defaults, positionally.
+``--no-pytest-fallback`` keeps them).  Refused, as violations: a hook through ``specname=``, or
+asking for an argument outside its specification (pluggy raises ``PluginValidationError`` for
+that).  Hooks are called exactly as pluggy calls them: only the parameters *without* defaults,
+positionally.
 
 What the shim objects are
 =========================
