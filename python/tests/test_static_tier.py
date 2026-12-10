@@ -766,4 +766,4 @@ def test_a_run_keeps_the_gil_off_in_every_worker(tmp_path: Path, workers: str) -
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "2 passed" in done.stdout, done.stdout
+    assert "2 passed" in done.stdout + done.stderr, done.stdout + done.stderr

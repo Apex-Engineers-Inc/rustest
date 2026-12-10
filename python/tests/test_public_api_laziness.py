@@ -297,7 +297,10 @@ def test_the_formatter_degrades_instead_of_raising_without_colorize() -> None:
         "import sys\n"
         "sys.modules['_colorize'] = None\n"
         "from rustest.cli import _LazyHelpFormatter, _identity\n"
-        "theme, decolor = _LazyHelpFormatter('rustest', width=80)._colorization()\n"
+        "formatter = _LazyHelpFormatter('rustest', width=80)\n"
+        # As argparse's `_get_formatter` does after construction (colour on: the import path).
+        "formatter._set_color(True)\n"
+        "theme, decolor = formatter._colorization()\n"
         "print(theme is None)\n"
         "print(decolor is _identity)\n"
         "print(decolor('plain text'))\n"

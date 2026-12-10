@@ -116,6 +116,11 @@ class _LazyHelpFormatter(argparse.HelpFormatter):
         ``AttributeError`` joins ``ImportError`` in the guard because 3.13's failure mode is
         the *names*, not the module.
         """
+        colorless = getattr(argparse, "_colorless_theme", None)
+        if self._resolved is None and not self._color and colorless is not None:
+            # 3.15 reads the theme while validating each `add_argument`, colour off, and has a
+            # colourless theme of its own for exactly that: no `_colorize` import.
+            self._resolved = (colorless, _identity)
         if self._resolved is None:
             try:
                 import importlib

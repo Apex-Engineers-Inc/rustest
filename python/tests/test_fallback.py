@@ -1221,6 +1221,8 @@ def test_an_installed_plugin_hands_the_session_over_unless_it_is_blocked(
 def test_a_plugin_that_only_the_environment_installs_is_handed_over_end_to_end(tmp_path: Path):
     files = {
         "fakeplug-1.0.dist-info/entry_points.txt": "[pytest11]\nfakeplug = fakeplug\n",
+        # A real distribution has one; 3.15's `importlib.metadata` raises for a missing name.
+        "fakeplug-1.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: fakeplug\nVersion: 1.0\n",
         "fakeplug.py": "def pytest_report_header():\n    return 'fakeplug loaded'\n",
         "test_a.py": "def test_a():\n    pass\n",
     }
