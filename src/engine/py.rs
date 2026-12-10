@@ -171,6 +171,21 @@ pub fn py_static_stdlib_allowlist() -> Vec<String> {
 fn collect_error_to_py(err: CollectError) -> PyErr {
     let message = err.to_string();
     match err {
+        // Not an error: the user's conftest ended the session before it started. pytest's own
+        // `Exit`, carrying the worker's stderr (its `Exit: <reason>` banner) and the return
+        // code, which `core` prints and exits with.
+        CollectError::Exited {
+            returncode, stderr, ..
+        } => Python::attach(|py| {
+            match py
+                .import("rustest.compat.pytest")
+                .and_then(|module| module.getattr("Exit"))
+                .and_then(|exit| exit.call1((stderr, returncode)))
+            {
+                Ok(exit) => PyErr::from_value(exit),
+                Err(err) => err,
+            }
+        }),
         // A malformed `-k`/`-m` expression joins the usage errors: pytest's
         // `_parse_expression` raises `UsageError` and `wrap_session` maps that to exit 4.
         CollectError::Config(_)

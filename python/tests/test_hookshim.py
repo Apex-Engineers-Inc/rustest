@@ -1364,7 +1364,8 @@ def test_an_outcome_or_exit_raised_by_a_hook_is_a_hand_off(
     tmp_path: Path, hook: str, body: str
 ) -> None:
     """pytest treats ``skip`` / ``fail`` / ``exit`` / ``SystemExit`` out of a hook each its own
-    way (a skip there is not a test's outcome); none is emulated, all are recorded."""
+    way (a skip there is not a test's outcome); none is emulated, all are recorded -- except
+    ``exit`` before the session starts, which ends it (the worker prints pytest's banner)."""
     argument = "config" if hook == "pytest_configure" else "items"
     module = _module(
         tmp_path,
@@ -1374,6 +1375,13 @@ def test_an_outcome_or_exit_raised_by_a_hook_is_a_hand_off(
     runner = _runner()
     runner.register("conftest.py", module)
 
+    if hook == "pytest_configure" and body.startswith("pytest.exit"):
+        from rustest.compat.pytest import Exit
+
+        with pytest.raises(Exit, match="e"):
+            runner.configure()
+        assert runner.reasons == []
+        return
     if hook == "pytest_configure":
         runner.configure()
     else:

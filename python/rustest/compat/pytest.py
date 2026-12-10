@@ -200,7 +200,8 @@ def exit(reason: str = "", returncode: int | None = None) -> NoReturn:  # noqa: 
     yet honoured — the session-stop signal reaches the orchestrator as a worker exit code,
     which cannot carry a payload — so the run exits **2** (pytest's ``INTERRUPTED``, and
     pytest's own answer when ``returncode`` is omitted). Recorded in the
-    ``marks/pytest-exit`` waiver.
+    ``marks/pytest-exit`` waiver. From a ``pytest_configure`` or ``pytest_sessionstart`` it
+    is honoured, as before the session starts the worker can say it (``_hookshim._call``).
     """
     raise Exit(reason, returncode)
 

@@ -115,6 +115,24 @@ _EXIT_USAGE_ERROR = 4
 _EXIT_NO_TESTS_COLLECTED = 5
 
 
+def _ended_before_start(exc: BaseException) -> int | None:
+    """The exit code when *exc* is a ``pytest.exit()`` from a ``pytest_configure`` or
+    ``pytest_sessionstart`` (``CollectError::Exited``), after printing the worker's stderr,
+    its ``Exit: <reason>`` included; ``None`` for anything else.
+
+    pytest's ``wrap_session``: the reason on stderr, the return code (else ``INTERRUPTED``).
+    The compat module is loaded whenever that ``Exit`` was raised, so it is not imported here.
+    """
+    module = sys.modules.get("rustest.compat.pytest")
+    exit_type = getattr(module, "Exit", None)
+    if exit_type is None or not isinstance(exc, exit_type):
+        return None
+    _flush_stdout()
+    print(str(getattr(exc, "msg", "")).rstrip("\n"), file=sys.stderr)
+    returncode = getattr(exc, "returncode", None)
+    return _EXIT_INTERRUPTED if returncode is None else int(returncode)
+
+
 def _summary(collected: int, errors: int, deselected: int = 0) -> str:
     """The one-line stderr summary, in pytest's wording (`N tests collected, M errors`)."""
     line = f"{collected} {'test' if collected == 1 else 'tests'} collected"
@@ -521,6 +539,10 @@ def collect_only(
             # collection.
             print(f"INTERNALERROR: {exc}", file=sys.stderr)
             return _EXIT_INTERNAL_ERROR
+        except Exception as exc:
+            if (code := _ended_before_start(exc)) is None:
+                raise
+            return code
 
         return report_collection(ids, manifest.get("errors", []), deselected)
 
@@ -1161,6 +1183,10 @@ def run(
             _flush_stdout()
             print("Interrupted: KeyboardInterrupt", file=sys.stderr)
             return _EXIT_INTERRUPTED
+        except Exception as exc:
+            if (code := _ended_before_start(exc)) is None:
+                raise
+            return code
 
         report = cast("_RunReport", json.loads(payload))
         if (labels := report.get("pytest_fallback")) is not None and labels:

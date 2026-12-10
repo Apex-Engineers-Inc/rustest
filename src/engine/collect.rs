@@ -153,6 +153,15 @@ pub enum CollectError {
         id: String,
         stderr: String,
     },
+    /// A `pytest_configure` or `pytest_sessionstart` called `pytest.exit()` (a conftest that
+    /// refuses to run unless something is set): the session ends before it starts, as
+    /// pytest's `wrap_session` ends it -- `stderr` carries the worker's `Exit: <reason>`, and
+    /// the run exits with `returncode` (else 2).  Nothing to hand to pytest.
+    Exited {
+        worker: usize,
+        returncode: Option<i32>,
+        stderr: String,
+    },
     /// A dispatch thread panicked — a bug in this module, never a worker's doing.
     WorkerPanicked { worker: usize },
     /// Unreachable by construction, loud rather than silent: a dispatched file that no
@@ -264,6 +273,11 @@ impl std::fmt::Display for CollectError {
             CollectError::SessionExit { worker, id, stderr } => write!(
                 f,
                 "worker {worker} ended the session from {id} (pytest.exit){}",
+                stderr_block(stderr)
+            ),
+            CollectError::Exited { worker, stderr, .. } => write!(
+                f,
+                "worker {worker} ended the session before it started (pytest.exit){}",
                 stderr_block(stderr)
             ),
             CollectError::WorkerPanicked { worker } => {
@@ -3218,6 +3232,19 @@ impl Worker {
             } => Err(self.handshake_error(format!(
                 "the worker speaks protocol {protocol_version}, this build requires {PROTOCOL_VERSION}"
             ))),
+            // `pytest.exit()` in `pytest_configure` / `pytest_sessionstart`; the worker exits
+            // next, so its stderr (the `Exit: <reason>` banner) is complete once it is reaped.
+            WorkerResponse::SessionExit { returncode, .. } => {
+                if !self.reaped {
+                    let _ = self.child.wait();
+                    self.reaped = true;
+                }
+                Err(CollectError::Exited {
+                    worker: self.index,
+                    returncode,
+                    stderr: self.diagnostics(),
+                })
+            }
             other => Err(self.handshake_error(format!(
                 "expected `ready`, got `{}`",
                 response_op(&other)

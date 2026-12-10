@@ -2029,6 +2029,33 @@ def test_a_session_that_needed_pytest_goes_straight_there_next_time(tmp_path: Pa
     assert third.returncode == 0 and "handing" not in third.stderr
 
 
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_a_conftest_that_exits_at_configure_ends_the_session_as_pytest_does(
+    tmp_path: Path, workers: str
+):
+    """`pytest.exit()` in `pytest_configure` ("refuse to run unless PYTHON_GIL=1"): pytest
+    prints `Exit: <reason>` once and exits with the return code. Nothing to hand off, and one
+    banner however many workers ran the conftest."""
+    tree = make_tree(
+        tmp_path,
+        "exit_configure",
+        {
+            "conftest.py": (
+                "import pytest\n\n\n"
+                "def pytest_configure(config):\n"
+                "    pytest.exit('refusing to run', returncode=3)\n"
+            ),
+            "test_a.py": "def test_a():\n    pass\n",
+            "test_b.py": "def test_b():\n    pass\n",
+        },
+    )
+    result = _rustest(tree, "-n", workers)
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert (result.stdout + result.stderr).count("Exit: refusing to run") == 1, result.stderr
+    assert "handing" not in result.stderr
+    assert "INTERNALERROR" not in result.stdout + result.stderr
+
+
 def test_a_remembered_hand_off_is_forgotten_when_the_environment_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
