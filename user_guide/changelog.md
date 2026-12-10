@@ -519,6 +519,14 @@ compatibility shim installed unconditionally. Every run is now a compat run.
 
 ### Fixed
 
+- **`--cov=mypkg` measures the package**, resolved to the directory it imports from as
+  pytest-cov does, instead of exiting 4. A suite with `--cov=mypkg` in `addopts` now runs
+  unchanged.
+- **On a free-threaded build, conftest hooks run in rustest** rather than handing the
+  session to pytest, and an exception raised in a thread a test started is reported on
+  that test.
+- **On Python 3.15, a usage error prints the usage** instead of crashing in `argparse`.
+
 Several of these were real, shipped defects that reported **green** on a broken test,
 which is the worst answer a test runner can give.
 
