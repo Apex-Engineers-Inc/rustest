@@ -2795,6 +2795,34 @@ pub(crate) fn cut_slices(costs: &[u64], classes: &[Option<&str>], count: usize) 
 #[cfg(windows)]
 struct JobObject(std::os::windows::io::RawHandle);
 
+/// Every open worker job's handle, so [`terminate_workers`] can end the pool from the thread
+/// that waits on it: a worker stuck in a long C call never sees its own Ctrl-C.  A handle is
+/// added by [`JobObject::adopt`] and removed by [`JobObject::close`] *under the lock, before
+/// it is closed*, so nothing here is ever a closed (or reused) handle.
+#[cfg(windows)]
+static LIVE_JOBS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// End every worker and everything it started, now: the run's answer to a Ctrl-C the workers
+/// did not act on.  Each worker thread then reads EOF and ends as it would for a dead worker.
+#[cfg(windows)]
+pub(crate) fn terminate_workers() {
+    use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+    let jobs = LIVE_JOBS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for &job in jobs.iter() {
+        // SAFETY: the handle is open while it is in `LIVE_JOBS` (see the static's docs), and
+        // the lock is held for the call.
+        unsafe {
+            TerminateJobObject(job as _, 2);
+        }
+    }
+}
+
+/// The stand-in elsewhere, as for [`JobObject`]: a terminal's Ctrl-\ ends the whole group.
+#[cfg(not(windows))]
+pub(crate) fn terminate_workers() {}
+
 /// SAFETY: a Win32 `HANDLE` is a process-wide token, not a thread-affine resource, and
 /// this one is owned exclusively by the [`Worker`] that holds it — which `execute` moves
 /// into a scoped thread.  Only `Send` is claimed: the handle is never shared by reference.
@@ -2837,6 +2865,10 @@ impl JobObject {
                 windows_sys::Win32::Foundation::CloseHandle(job);
                 return None;
             }
+            LIVE_JOBS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(job as usize);
             Some(Self(job as _))
         }
     }
@@ -2844,8 +2876,13 @@ impl JobObject {
     /// Close the handle, which is what terminates the job's processes.
     fn close(&mut self) {
         if !self.0.is_null() {
+            let mut live = LIVE_JOBS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            live.retain(|&job| job != self.0 as usize);
             // SAFETY: the handle came from `CreateJobObjectW` above, is owned here, and is
-            // nulled immediately so it can never be closed twice.
+            // nulled immediately so it can never be closed twice. It left `LIVE_JOBS` above,
+            // under the lock still held, so `terminate_workers` cannot be using it.
             unsafe {
                 windows_sys::Win32::Foundation::CloseHandle(self.0 as _);
             }

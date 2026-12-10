@@ -34,7 +34,7 @@ use serde::Serialize;
 use super::cache::LastFailedMode;
 use super::collect::{collect, CollectError, CollectOptions, TierMode};
 use super::config::{normpath, resolve_config, ResolvedConfig};
-use super::execute::{run, HandFiles, LiveEvent, RunError, RunOptions};
+use super::execute::{run, HandFiles, LiveEvent, Probe, RunError, RunOptions};
 use super::protocol::CoverageWire;
 use super::static_collect::CacheMode;
 use super::to_posix;
@@ -478,7 +478,31 @@ pub fn py_run(
             interrupted,
         }
     });
+    // Ctrl-C while the pool is waited on (`execute::Interrupts`). The probe takes a pending
+    // one and keeps it here, to be raised once the run returns; `observer_interrupted` is one
+    // the progress callback raised (it took the signal, so the probe would not see it).
+    let interrupt_raised: Arc<std::sync::Mutex<Option<PyErr>>> = Arc::default();
+    let observer_interrupted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let interrupted = {
+        let slot = Arc::clone(&interrupt_raised);
+        let from_observer = Arc::clone(&observer_interrupted);
+        Probe(Arc::new(move || {
+            if from_observer.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                return true;
+            }
+            Python::attach(|py| match py.check_signals() {
+                Ok(()) => false,
+                Err(err) => {
+                    if let Ok(mut slot) = slot.lock() {
+                        slot.get_or_insert(err);
+                    }
+                    true
+                }
+            })
+        }))
+    };
     let options = RunOptions {
+        interrupted: Some(interrupted),
         fail_fast,
         max_fail,
         last_failed: parse_last_failed(last_failed_mode)?,
@@ -503,6 +527,7 @@ pub fn py_run(
         // back here keeps every Python call on the thread that called `rust.run`.
         let mut forward = on_event.as_ref().map(|callback| {
             let raised = &mut raised;
+            let observer_interrupted = &observer_interrupted;
             move |event: LiveEvent| -> bool {
                 Python::attach(|py| {
                     let called = match event {
@@ -520,7 +545,15 @@ pub fn py_run(
                         }
                         LiveEvent::Done { stopped } => callback.call1(py, ("done", stopped)),
                     };
-                    called.map_err(|err| *raised = Some(err)).is_ok()
+                    called
+                        .map_err(|err| {
+                            if err.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
+                                observer_interrupted
+                                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                            }
+                            *raised = Some(err);
+                        })
+                        .is_ok()
                 })
             }
         });
@@ -538,6 +571,15 @@ pub fn py_run(
     // A Ctrl-C the callback never got to see (there is none, or it came before `collected`)
     // is only pending; it outranks both the callback's own error and the run's.
     py.check_signals()?;
+    // A Ctrl-C the probe took: it outranks the run's own error too, which after the workers
+    // were ended (`execute::Interrupts`) is their death.
+    if let Some(err) = interrupt_raised
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+    {
+        return Err(err);
+    }
     if let Some(err) = raised {
         return Err(err);
     }

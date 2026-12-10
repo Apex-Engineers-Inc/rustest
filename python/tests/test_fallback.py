@@ -2018,8 +2018,6 @@ def test_a_session_that_needed_pytest_goes_straight_there_next_time(tmp_path: Pa
     first = _rustest(tree)
     assert first.returncode == 0, first.stdout + first.stderr
     assert memo.is_file()
-    root, argv = str(tree), list[str]()
-    assert _fallback.recall(str(memo), root, argv, [])
 
     second = _rustest(tree)
     assert second.returncode == 0 and "1 passed" in second.stdout
@@ -2027,9 +2025,23 @@ def test_a_session_that_needed_pytest_goes_straight_there_next_time(tmp_path: Pa
     assert "discarding" not in second.stderr
 
     _ = (tree / "test_pm.py").write_text("def test_pm():\n    pass\n", encoding="utf-8")
-    assert _fallback.recall(str(memo), root, argv, []) == []
     third = _rustest(tree)
     assert third.returncode == 0 and "handing" not in third.stderr
+
+
+def test_a_remembered_hand_off_is_forgotten_when_the_environment_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A conftest that refuses to run unless `PYTHON_GIL=1` is set hands off without it; set
+    it and rustest must look again, not replay the reason the old environment gave."""
+    tree = make_tree(tmp_path, "memo_env", {"test_pm.py": _NEEDS_PYTEST})
+    memo = str(tree / ".rustest_cache" / "handoff.json")
+    root, argv = str(tree), list[str]()
+    monkeypatch.delenv("RUSTEST_MEMO_PROBE", raising=False)
+    _fallback.remember(memo, root, argv, [], ["why"])
+    assert _fallback.recall(memo, root, argv, []) == ["why"]
+    monkeypatch.setenv("RUSTEST_MEMO_PROBE", "1")
+    assert _fallback.recall(memo, root, argv, []) == []
 
 
 def test_deselect_runs_natively_and_counts_as_pytest_counts(tmp_path: Path):

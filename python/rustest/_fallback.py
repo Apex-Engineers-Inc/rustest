@@ -38,16 +38,24 @@ _DROPPED = {
 _EXIT_USAGE_ERROR = 4
 
 
-def _memo_key(rootdir: str, argv: Sequence[str], paths: Sequence[str]) -> str:
-    """What a remembered hand-off is good for: these arguments, this rustest and Python, and
-    every ``.py`` and config file under the rootdir exactly as it is now."""
+def _memo_key(
+    rootdir: str, argv: Sequence[str], paths: Sequence[str], environ: Mapping[str, str]
+) -> str:
+    """What a remembered hand-off is good for: these arguments, this rustest and Python, the
+    environment, and every ``.py`` and config file under the rootdir exactly as it is now.
+
+    The environment is in it because a hook can decide on it: a conftest that exits unless
+    ``PYTHON_GIL=1`` hands off without it and runs with it.
+    """
     import hashlib
 
     from ._version import package_version
     from ._watch import choose_roots, scan
 
+    # ponytail: the whole environment, so a new terminal tab (WT_SESSION) re-checks once;
+    # an allowlist would miss the variable a suite actually reads.
     files = sorted(scan(choose_roots(rootdir, paths, os.getcwd())).items())
-    blob = repr((package_version(), sys.version, list(argv), files))
+    blob = repr((package_version(), sys.version, list(argv), sorted(environ.items()), files))
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
@@ -59,7 +67,7 @@ def recall(memo: str, rootdir: str, argv: Sequence[str], paths: Sequence[str]) -
     try:
         with open(memo, encoding="utf-8") as handle:
             saved = json.load(handle)
-        if saved["key"] == _memo_key(rootdir, argv, paths):
+        if saved["key"] == _memo_key(rootdir, argv, paths, os.environ):
             return [str(reason) for reason in saved["reasons"]]
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -67,18 +75,28 @@ def recall(memo: str, rootdir: str, argv: Sequence[str], paths: Sequence[str]) -
 
 
 def remember(
-    memo: str, rootdir: str, argv: Sequence[str], paths: Sequence[str], reasons: Sequence[str]
+    memo: str,
+    rootdir: str,
+    argv: Sequence[str],
+    paths: Sequence[str],
+    reasons: Sequence[str],
+    environ: Mapping[str, str] | None = None,
 ) -> None:
     """Record that this session needs pytest, so the next identical one starts there instead
-    of collecting (or half running) under rustest first. Best effort."""
+    of collecting (or half running) under rustest first. Best effort.
+
+    *environ* is the environment as :func:`recall` saw it, before the run set anything of its
+    own; ``None`` is the environment now.
+    """
     import json
 
     # ponytail: one entry, the last session's; a second argv overwrites it. Keep several
     # if alternating invocations ever matter.
+    key = _memo_key(rootdir, argv, paths, os.environ if environ is None else environ)
     try:
         os.makedirs(os.path.dirname(memo), exist_ok=True)
         with open(memo, "w", encoding="utf-8") as handle:
-            json.dump({"key": _memo_key(rootdir, argv, paths), "reasons": list(reasons)}, handle)
+            json.dump({"key": key, "reasons": list(reasons)}, handle)
     except OSError:
         pass
 
