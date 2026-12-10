@@ -383,6 +383,17 @@ class CollectionEffects:
 _NOTSET: Final = object()
 _MISSING: Final = object()
 
+#: The hooks that run before the session starts, where a `pytest.exit()` ends it as pytest's
+#: `wrap_session` does: `Exit: <reason>` on stderr and its return code (else 2).
+_SESSION_START_HOOKS: Final = frozenset({"pytest_configure", "pytest_sessionstart"})
+
+
+def _is_exit(exc: BaseException) -> bool:
+    from .compat.pytest import Exit
+
+    return isinstance(exc, Exit)
+
+
 #: The hooks this module runs, and the arguments each is offered (pluggy's specification).
 _HOOKS: Final = {
     "pytest_addoption": ("parser", "pluginmanager"),
@@ -2705,6 +2716,11 @@ class HookRunner:
         except KeyboardInterrupt:
             raise
         except BaseException as exc:  # noqa: BLE001 - `pytest.skip`/`exit`, SystemExit, errors:
+            # `pytest.exit()` before the session starts ("refuse to run unless ..."): pytest
+            # prints `Exit: <reason>` and exits with its return code, and so does the worker
+            # (`_worker.main`). Anywhere later pytest's handling differs: hand off, below.
+            if impl.hook in _SESSION_START_HOOKS and _is_exit(exc):
+                raise
             # pytest treats each differently (a skip here is not a test's outcome); hand off
             self._violate_quietly(f"raised {type(exc).__name__}: {exc}")
             return

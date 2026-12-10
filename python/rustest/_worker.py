@@ -7021,6 +7021,13 @@ def _run_body(plan: ExecutionPlan, runner: FixtureRunner, kwargs: Mapping[str, o
     func = plan.func
     if func is None:  # pragma: no cover - collection always supplies one of the two
         raise RuntimeError(f"collected test {plan.id!r} has no function and no unittest case")
+    # pytest calls `getattr(instance, name)`: a `@staticmethod` test gets no `self`, though
+    # its fixtures still see `request.instance`.
+    this = runner.instance
+    if plan.owner is not None and isinstance(
+        inspect.getattr_static(plan.owner, plan.parts[-1], None), staticmethod
+    ):
+        this = None
     if (
         _anyio_mod is not None
         and "anyio_backend" in plan.closure.names
@@ -7029,20 +7036,18 @@ def _run_body(plan: ExecutionPlan, runner: FixtureRunner, kwargs: Mapping[str, o
         # anyio's `pytest_pyfunc_call`: the body runs on the backend the fixture names.
         backend = kwargs.get("anyio_backend") or runner.fixture_value("anyio_backend", plan)
         if backend:
-            bound = func.__get__(runner.instance) if runner.instance is not None else func
+            bound = func.__get__(this) if this is not None else func
             _anyio_mod.run_test(bound, kwargs, backend)
             return
     if _hypothesis_mod is not None:
-        obj = func.__get__(runner.instance) if runner.instance is not None else func
+        obj = func.__get__(this) if this is not None else func
         with (
             _hypothesis_mod.around_call(obj, plan.id, plan.closure.arg2defs, plan.parametrized),
             _async_given(func, plan, runner),
         ):
-            result = (
-                func(runner.instance, **kwargs) if runner.instance is not None else func(**kwargs)
-            )
-    elif runner.instance is not None:
-        result = func(runner.instance, **kwargs)
+            result = func(this, **kwargs) if this is not None else func(**kwargs)
+    elif this is not None:
+        result = func(this, **kwargs)
     else:
         result = func(**kwargs)
     _consume_test_result(plan, runner, result)

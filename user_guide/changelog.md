@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-10
+
+### Fixed
+
+- **Ctrl-C stops a run whose tests are stuck in C code.** A worker inside one long call
+  into C (numpy, or a thread pool's `result()`) does not see Ctrl-C until the call returns,
+  and rustest waited for it, so the run went on through any number of Ctrl-Cs. The workers
+  still get the first Ctrl-C and stop as pytest does, running their teardowns; any still
+  running five seconds later are ended, with everything they started. A second Ctrl-C ends
+  them at once. Ending them is Windows-only; on Linux and macOS, Ctrl-\ ends the run.
+- **A session that went to pytest is checked again when the environment changes.** rustest
+  remembers a session it had to hand to pytest, so the next identical run starts there. The
+  environment is now part of "identical": a conftest that refuses to run until a variable is
+  set (`PYTHON_GIL=1`, say) no longer keeps going to pytest, with the old reason, after it is.
+- **`pytest.exit()` in a conftest's `pytest_configure` ends the session, as in pytest.**
+  rustest printed the `Exit:` line once per worker, then handed the whole session to pytest,
+  which said it again. It now prints it once and exits with the return code given (else 2).
+- **`@staticmethod` tests in a class run.** rustest passed them the instance as well, so
+  each failed with `got multiple values for argument`; and a mark written above
+  `@staticmethod` was not seen.
+
 ## [1.0.0] - 2026-12-09
 
 > **1.0.0 is the first stable release**, and from here rustest follows semantic versioning.

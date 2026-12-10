@@ -141,6 +141,34 @@ class TestClassWithClassMethods:
         assert self.class_method() == "class_method_result"
 
 
+class TestStaticMethodTests:
+    """A ``@staticmethod`` test takes no ``self`` (pytest calls ``getattr(instance, name)``),
+    and a mark above ``@staticmethod`` reaches it as one below does."""
+
+    @staticmethod
+    def test_plain():
+        pass
+
+    @staticmethod
+    @parametrize("x", [1, 2])
+    def test_parametrized(x):
+        assert x in (1, 2)
+
+    @parametrize("x", [3])
+    @staticmethod
+    def test_parametrized_above(x):
+        assert x == 3
+
+    @mark.skip(reason="a mark above @staticmethod")
+    @staticmethod
+    def test_skipped_above():
+        raise AssertionError("not skipped")
+
+    @staticmethod
+    def test_with_fixture(func_fixture):
+        assert func_fixture == "test"
+
+
 # ============================================================================
 # INHERITANCE (single level)
 # ============================================================================

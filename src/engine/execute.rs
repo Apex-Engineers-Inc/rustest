@@ -43,7 +43,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -158,7 +158,60 @@ pub struct RunOptions {
     /// Runs test files that use pytest's own `pytester` under one pytest subprocess, before the
     /// native run (B-lite). `None`: such a file hands the whole session to pytest.
     pub hand_files: Option<HandFiles>,
+    /// Has the user pressed Ctrl-C since the last call? Asked while the pool is waited on, so
+    /// a run whose workers are all stuck in C code still stops ([`Interrupts`]).
+    pub interrupted: Option<Probe>,
 }
+
+/// A yes/no question the run asks the caller; see [`RunOptions::interrupted`].
+#[derive(Clone)]
+pub struct Probe(pub Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl std::fmt::Debug for Probe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Probe")
+    }
+}
+
+/// How long the workers get, after a Ctrl-C, to stop on their own and run their teardowns
+/// (each got the Ctrl-C too) before they are ended.
+const INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Ctrl-C while the pool is waited on.  The workers share the console, so the first one
+/// reaches them too and they stop as pytest does: the test raises, teardowns run, results are
+/// kept.  A worker inside a long C call (numpy, a thread pool's `result()`) does not see it
+/// until the call returns, so after [`INTERRUPT_GRACE`], or at a second Ctrl-C, every worker
+/// and everything it started is ended ([`crate::engine::collect::terminate_workers`]).
+struct Interrupts {
+    probe: Option<Probe>,
+    first: Option<std::time::Instant>,
+}
+
+impl Interrupts {
+    fn new(probe: Option<Probe>) -> Self {
+        Self { probe, first: None }
+    }
+
+    /// Ask, and act on the answer: `true` once the user has interrupted the run.
+    fn poll(&mut self) -> bool {
+        if self.probe.as_ref().is_some_and(|probe| (probe.0)()) {
+            if self.first.is_some() {
+                crate::engine::collect::terminate_workers();
+            }
+            self.first.get_or_insert_with(std::time::Instant::now);
+        }
+        if self
+            .first
+            .is_some_and(|first| first.elapsed() >= INTERRUPT_GRACE)
+        {
+            crate::engine::collect::terminate_workers();
+        }
+        self.first.is_some()
+    }
+}
+
+/// How often a wait on the pool looks up from its channel to ask [`Interrupts::poll`].
+const INTERRUPT_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The CLI's runner for the files only pytest can run (`_fallback.run_files`): given their
 /// absolute paths and the cache directory, it runs them under one pytest subprocess and answers
@@ -361,6 +414,7 @@ impl RunOptions {
             strict_markers: false,
             conftest_args: Vec::new(),
             hand_files: None,
+            interrupted: None,
         }
     }
 }
@@ -1564,6 +1618,8 @@ fn run_attempt(
     };
 
     let (live_tx, live_rx) = observer.is_some().then(channel::<LiveResult>).unzip();
+    let mut interrupts = Interrupts::new(options.interrupted.clone());
+    let (finished_tx, finished_rx) = channel::<()>();
 
     std::thread::scope(|scope| {
         let handles: Vec<_> = pool
@@ -1577,12 +1633,15 @@ fn run_attempt(
             .enumerate()
             .map(|(index, (((worker, files), exec_rx), live_tx))| {
                 let collect_tx = collect_tx.clone();
+                let finished_tx = finished_tx.clone();
                 let keys = &dispatch.assert_keys;
                 let late = &dispatch.late_conftests;
                 scope.spawn(move || {
-                    worker_life(
+                    let life = worker_life(
                         index, worker, files, keys, late, collect_tx, exec_rx, live_tx, signals,
-                    )
+                    );
+                    let _ = finished_tx.send(());
+                    life
                 })
             })
             .collect();
@@ -1596,7 +1655,14 @@ fn run_attempt(
             // `Err` means every sender is gone, i.e. a thread ended without reporting — a
             // panic. `join` below turns that into `WorkerPanicked`, a better diagnosis than
             // anything that could be invented here.
-            let Ok((index, result)) = collect_rx.recv() else {
+            let received = loop {
+                match collect_rx.recv_timeout(INTERRUPT_POLL) {
+                    Ok(message) => break Some(message),
+                    Err(RecvTimeoutError::Timeout) => _ = interrupts.poll(),
+                    Err(RecvTimeoutError::Disconnected) => break None,
+                }
+            };
+            let Some((index, result)) = received else {
                 break;
             };
             inbox[index] = Some(result);
@@ -1965,6 +2031,10 @@ fn run_attempt(
             }
         }
 
+        // A Ctrl-C during collection: nothing is dispatched (the caller raises it).
+        if interrupts.poll() {
+            quit = true;
+        }
         // Hand out the work — or drop every sender, which unblocks the workers to shut
         // down — *before* joining, or the join deadlocks on threads still at the barrier.
         if let (Ok(staged), false) = (&staged, quit) {
@@ -1993,7 +2063,18 @@ fn run_attempt(
         if let (Ok(_), Some(watch), Some(live_rx), false) =
             (&staged, observer.as_deref_mut(), live_rx, quit)
         {
-            while let Ok(first) = live_rx.recv() {
+            loop {
+                let first = match live_rx.recv_timeout(INTERRUPT_POLL) {
+                    Ok(first) => first,
+                    // No result for a while (a slow test, or every worker stuck in C): ask.
+                    Err(RecvTimeoutError::Timeout) if !interrupts.poll() => continue,
+                    Err(RecvTimeoutError::Timeout) => {
+                        quit = true;
+                        session_over.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
                 let mut burst = vec![first];
                 burst.extend(live_rx.try_iter());
                 delivered += burst.len();
@@ -2006,6 +2087,8 @@ fn run_attempt(
                     quit = true;
                     // Read by every worker before each batch, whether or not `-x` was given.
                     session_over.store(true, Ordering::SeqCst);
+                    // A Ctrl-C the observer raised starts the grace period (`Interrupts`).
+                    let _ = interrupts.poll();
                     break;
                 }
             }
@@ -2013,6 +2096,21 @@ fn run_attempt(
             // channel, which it ignores.
         }
 
+        // Every worker thread says when it ends, so this wait wakes at once in a normal run
+        // and still looks up for a Ctrl-C while one is stuck (`Interrupts`).
+        drop(finished_tx);
+        let mut ended = 0;
+        while ended < pool_size {
+            match finished_rx.recv_timeout(INTERRUPT_POLL) {
+                Ok(()) => ended += 1,
+                Err(RecvTimeoutError::Timeout) => {
+                    if interrupts.poll() {
+                        session_over.store(true, Ordering::SeqCst);
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break, // a panicked thread: `join` says so
+            }
+        }
         let runs: Vec<Result<WorkerRun, CollectError>> = handles
             .into_iter()
             .enumerate()
@@ -3768,6 +3866,50 @@ def test_d():
             None,
         )
         .expect("the run completes")
+    }
+
+    /// A Ctrl-C while every worker is inside one long C call (numpy, a thread pool's
+    /// `result()`): the worker cannot see it, so the run ends it after the grace period
+    /// rather than waiting for the call to return (here, about a minute).
+    #[cfg(windows)]
+    #[test]
+    fn a_ctrl_c_ends_a_worker_stuck_in_c_after_the_grace_period() {
+        let tmp = tree(&[]);
+        // Absolute: the worker's working directory is not the tree.
+        let started = tmp.path().join("started");
+        write_file(
+            &tmp.path().join("test_stuck.py"),
+            &format!(
+                "import pathlib\n\n\ndef test_stuck():\n    pathlib.Path({:?}).touch()\n    sum(range(4 * 10**9))\n",
+                started.to_string_lossy()
+            ),
+        );
+        let asked = Arc::new(AtomicBool::new(false));
+        let pressed = Arc::clone(&asked);
+        // Ctrl-C once the test is running, and only once.
+        let probe = Probe(Arc::new(move || {
+            started.exists() && !pressed.swap(true, Ordering::SeqCst)
+        }));
+        let began = Instant::now();
+        let _ = run_with_launcher(
+            tmp.path(),
+            &[],
+            &real_worker(),
+            1,
+            None,
+            None,
+            RunOptions {
+                interrupted: Some(probe),
+                ..RunOptions::defaults()
+            },
+            None,
+        );
+        assert!(asked.load(Ordering::SeqCst), "the probe was never asked");
+        assert!(
+            began.elapsed() < INTERRUPT_GRACE * 3,
+            "the run waited for the stuck worker: {:?}",
+            began.elapsed()
+        );
     }
 
     #[test]

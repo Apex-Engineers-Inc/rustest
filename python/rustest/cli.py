@@ -1799,6 +1799,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if remembered := _fallback.recall(memo, rootdir, user_argv, paths):
             return _hand_to_pytest(parser, raw, user_argv, remembered)
+    environ = dict(os.environ)  # as `recall` saw it: the run sets variables of its own
 
     try:
         args.hand_files = _hand_files(args, user_argv, parser, resolved)
@@ -1807,7 +1808,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if memo:
             from . import _fallback
 
-            _fallback.remember(memo, rootdir, user_argv, paths, needs.reasons)
+            _fallback.remember(memo, rootdir, user_argv, paths, needs.reasons, environ)
         if needs.discarded:
             sys.stdout.flush()
             print(

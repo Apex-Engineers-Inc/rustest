@@ -430,7 +430,9 @@ def skip_decorator(reason: str | None = None) -> Callable[[Callable[P, R]], Call
     """
 
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
-        setattr(func, "__rustest_skip__", "unconditional skip" if reason is None else reason)
+        setattr(
+            _holder(func), "__rustest_skip__", "unconditional skip" if reason is None else reason
+        )
         return func
 
     return decorator
@@ -578,21 +580,22 @@ def parametrize(
             case["id"] = unique
 
         # Check if there are already parametrizations from previous decorators
-        existing_cases = getattr(func, "__rustest_parametrization__", None)
+        holder = _holder(func)
+        existing_cases = getattr(holder, "__rustest_parametrization__", None)
 
         if existing_cases:
             # Create cross-product of existing and new cases
             combined_cases = _cross_product_cases(existing_cases, new_cases)
-            setattr(func, "__rustest_parametrization__", combined_cases)
+            setattr(holder, "__rustest_parametrization__", combined_cases)
         else:
             # First parametrize decorator
-            setattr(func, "__rustest_parametrization__", new_cases)
+            setattr(holder, "__rustest_parametrization__", new_cases)
 
         # Handle indirect params - merge with existing
         if normalized_indirect:
-            existing_indirect = getattr(func, "__rustest_parametrization_indirect__", [])
+            existing_indirect = getattr(holder, "__rustest_parametrization_indirect__", [])
             combined_indirect = list(existing_indirect) + normalized_indirect
-            setattr(func, "__rustest_parametrization_indirect__", combined_indirect)
+            setattr(holder, "__rustest_parametrization_indirect__", combined_indirect)
 
         return func
 
@@ -807,7 +810,8 @@ class MarkDecorator:
     def __call__(self, func: TFunc) -> TFunc:
         """Apply this mark to the given function."""
         # Get existing marks or create a new list
-        existing_marks: list[dict[str, Any]] = getattr(func, "__rustest_marks__", [])
+        holder = _holder(func)
+        existing_marks: list[dict[str, Any]] = getattr(holder, "__rustest_marks__", [])
 
         # Add this mark to the list
         mark_data = {
@@ -818,7 +822,7 @@ class MarkDecorator:
         existing_marks.append(mark_data)
 
         # Store the marks list on the function
-        setattr(func, "__rustest_marks__", existing_marks)
+        setattr(holder, "__rustest_marks__", existing_marks)
         return func
 
     @override
@@ -887,8 +891,14 @@ class SkipMarkDecorator(MarkDecorator):
         decorated = skip_decorator(None if reason is None else str(reason))(func)
         # The mark exactly as written (pytest stores `skip("x")` as args, a bare skip as no
         # kwargs at all): what a `pytest_collection_modifyitems` hook reads back.
-        setattr(decorated, "__rustest_skip_mark__", (args, kwargs))
+        setattr(_holder(decorated), "__rustest_skip_mark__", (args, kwargs))
         return cast(TFunc, decorated)
+
+
+def _holder(obj: object) -> object:
+    """Where a decorator stores on *obj*: a ``staticmethod``'s or ``classmethod``'s function,
+    as pytest's ``store_mark`` does, so ``@mark.x`` written above ``@staticmethod`` is seen."""
+    return obj.__func__ if isinstance(obj, (staticmethod, classmethod)) else obj
 
 
 def _mark_decoration_target(
