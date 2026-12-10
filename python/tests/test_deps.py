@@ -506,8 +506,8 @@ def test_importlib_import_module_of_a_present_module_is_seen_as_its_file(
 
 
 def test_hole_importlib_import_module_of_an_absent_module_is_invisible(project: Project) -> None:
-    """No ``import`` event from ``importlib.import_module``: a module that was not there, and
-    then is, is not noticed."""
+    """No ``import`` event from ``importlib.import_module`` before 3.15: a module that was not
+    there, and then is, is not noticed. From 3.15 the event is raised and the hole is closed."""
 
     project.write("primes_the_finder_cache.py", "")
     _ = project.load("primes_the_finder_cache")  # the directory is listed once, here
@@ -523,6 +523,11 @@ def test_hole_importlib_import_module_of_an_absent_module_is_invisible(project: 
     def appear() -> None:
         project.write("absent_via_importlib_zz.py", "X = 1\n")
 
+    if sys.version_info >= (3, 15):
+        assert "absent_via_importlib_zz" in import_names(rec)
+        changed = stale_after(rec, appear)
+        assert [d for d in changed.get("t", []) if d[0] == "import"]
+        return
     assert "absent_via_importlib_zz" not in import_names(rec)
     # (the import system's own directory listing may still catch it, incidentally; the
     # `import` dependency is what is missing)

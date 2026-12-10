@@ -9,7 +9,7 @@ rustest tests/test_auth.py --llm
 ```
 
 ```json
-{"t":"meta","schema_version":5,"tool":"rustest","version":"1.0.0rc1","rootdir":"C:/tmp/llm-repo","total":2}
+{"t":"meta","schema_version":5,"tool":"rustest","version":"1.0.0","rootdir":"C:/tmp/llm-repo","total":2}
 {"t":"fail","id":"tests/test_auth.py::test_login","file":"tests/test_auth.py","line":13,"status":"failed","msg":"Traceback (most recent call last):\n  File \"C:\\tmp\\llm-repo\\tests\\test_auth.py\", line 13, in test_login\n    assert response.status == 200\nAssertionError: assert 401 == 200\n +  where 401 = <test_auth.Response object at 0x00000195FA4A7A10>.status","stdout":"POST /login user=admin"}
 {"t":"summary","total":2,"passed":1,"failed":1,"skipped":0,"xfailed":0,"xpassed":0,"error":0,"deselected":0,"collection_errors":0,"duration":0.439,"exit_code":1}
 ```
@@ -45,7 +45,7 @@ interrupted.
 ### `meta`
 
 ```json
-{"t":"meta","schema_version":5,"tool":"rustest","version":"1.0.0rc1","rootdir":"C:/tmp/llm-repo","total":8}
+{"t":"meta","schema_version":5,"tool":"rustest","version":"1.0.0","rootdir":"C:/tmp/llm-repo","total":8}
 ```
 
 | Field | Meaning |

@@ -8,12 +8,12 @@ This page lists what works, where rustest differs, and what each difference cost
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv add --dev "rustest==1.0.0rc1"
+uv add --dev rustest
 uv run rustest tests/
 ```
 #### pip
 ```bash
-pip install "rustest==1.0.0rc1"
+pip install rustest
 rustest tests/
 ```
 :::
@@ -429,12 +429,12 @@ coverage.py, which the `cov` extra installs.
 #### uv
 ```bash
 uv remove --dev pytest pytest-xdist pytest-asyncio pytest-mock pytest-cov
-uv add --dev "rustest[cov]==1.0.0rc1"
+uv add --dev "rustest[cov]"
 ```
 #### pip
 ```bash
 pip uninstall pytest pytest-xdist pytest-asyncio pytest-mock pytest-cov
-pip install "rustest[cov]==1.0.0rc1"
+pip install "rustest[cov]"
 ```
 :::
 
@@ -446,7 +446,7 @@ pip install "rustest[cov]==1.0.0rc1"
 -    "pytest-asyncio",
 -    "pytest-mock",
 -    "pytest-cov",
-+    "rustest[cov]==1.0.0rc1",
++    "rustest[cov]",
  ]
 ```
 

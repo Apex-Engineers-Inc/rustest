@@ -388,6 +388,10 @@ def test_an_unraisable_exception_is_attributed_to_the_test_that_raised_it(
     # build): its exception is still reported, if not necessarily on this test.
     everything = json.dumps(report)
     assert "from thread" in everything
+    # A thread that inherits its starter's context (the free-threaded default) is routed by it,
+    # even though `threading` calls `excepthook` outside that context.
+    if getattr(sys.flags, "thread_inherit_context", 0):
+        assert "from thread" in warned["test_u.py::test_thread"]
 
 
 _TMP = (

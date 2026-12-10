@@ -7973,11 +7973,21 @@ def _record_thread_exception(args: threading.ExceptHookArgs, /) -> None:
             traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)
         )
         tail = "\n" + _tracemalloc_message(args.thread)
-        found = _routed("thread_exceptions")
+        found = _routed("thread_exceptions", _thread_context(args.thread))
         found.append(_Unraised(summary + trace + tail, summary + tail, args.exc_value))
     except BaseException as exc:
-        _routed("thread_exceptions").append(exc)
+        _routed("thread_exceptions", _thread_context(args.thread)).append(exc)
         raise
+
+
+def _thread_context(thread: threading.Thread | None) -> contextvars.Context | None:
+    """The context *thread* ran its target in, when it has one of its own.
+
+    A thread that inherits its starter's context (the default on a free-threaded build,
+    ``sys.flags.thread_inherit_context``) runs its target in a copy of it, but ``threading``
+    calls ``excepthook`` after leaving that copy, so the hook sees none of the test's routing.
+    """
+    return cast("contextvars.Context | None", getattr(thread, "_context", None))
 
 
 def install_exception_hooks() -> None:
@@ -8032,9 +8042,14 @@ def collect_unraisable_exceptions() -> None:
     _collect(unraisable, PytestUnraisableExceptionWarning, "unraisable exception")
 
 
-def _routed(kind: Literal["unraisable", "thread_exceptions"]) -> list[_Unraised | BaseException]:
-    """Where a hook's record goes: the overlapped test this thread runs, or the session."""
+def _routed(
+    kind: Literal["unraisable", "thread_exceptions"], context: contextvars.Context | None = None
+) -> list[_Unraised | BaseException]:
+    """Where a hook's record goes: the overlapped test this thread runs (or that *context*
+    belongs to), or the session."""
     sink = _route.get()
+    if sink is None and context is not None:
+        sink = context.get(_route)
     if sink is None:
         return _unraisable if kind == "unraisable" else _thread_exceptions
     return sink.unraisable if kind == "unraisable" else sink.thread_exceptions

@@ -2245,14 +2245,6 @@ class HookRunner:
             if all(n in _PLUGIN_FLAGS for n in plugins)
             else None
         )
-        if not getattr(sys, "_is_gil_enabled", lambda: True)():
-            # ponytail: `_kept` and `_items_released` compare `sys.getrefcount`, which deferred
-            # and biased reference counting make unreliable without the GIL; decline rather
-            # than guess. Upgrade: a retention check that does not count references.
-            self._st.violations.append(
-                "this is a free-threaded build, where rustest's hook runtime cannot tell what a"
-                + " hook keeps"
-            )
         lines = _coerce_ini(self._st, "markers", "linelist", (ini or {}).get("markers", []))
         if isinstance(lines, list):
             self._st.markers.extend(str(line) for line in cast("list[object]", lines))

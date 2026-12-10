@@ -52,7 +52,7 @@ engine does not.
 
 - **Languages**: Rust (core engine) + Python (user API/CLI)
 - **Build System**: Maturin (PyO3 bridge for Rust-Python integration)
-- **Python Support**: 3.12 - 3.14
+- **Python Support**: 3.12 - 3.15, plus the free-threaded 3.14t and 3.15t (the GIL stays off through a run)
 - **License**: MIT
 
 ## Project Structure
@@ -341,7 +341,7 @@ CLI is needed.
   there renders as literal text.
 - Nav: `site/nav.toml` sets the sidebar order and labels.
 - Home page: `site/templates/home.html` only, with as little text as possible: the hero (with
-  the `uv run --with "rustest==1.0.0rc1" rustest` try-it command and the race), the speed
+  the `uv run --with rustest rustest` try-it command and the race), the speed
   chart, the built-in plugins as a `pyproject.toml` diff (pytest itself stays in it: a session
   rustest hands over needs pytest installed), and the three "no code changes" steps.
   `user_guide/index.md` is not rendered there; it feeds search and `llms.txt`.

@@ -13,7 +13,7 @@ setup = [
   ["uv", "venv", "--python", "3.14", "{venv}"],
   ["uv", "pip", "install", "--python", "{py}", "pytest==9.2.0", "appdirs==1.4.4", "covdefaults>=2.3", "pytest-cov>=7", "pytest-mock>=3.15.1"],
   ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
-  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
 ]
 pythonpath = []
 

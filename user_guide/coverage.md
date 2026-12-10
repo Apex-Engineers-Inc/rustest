@@ -20,11 +20,11 @@ naming the extra.
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv add --dev "rustest[cov]==1.0.0rc1"
+uv add --dev "rustest[cov]"
 ```
 #### pip
 ```bash
-pip install "rustest[cov]==1.0.0rc1"
+pip install "rustest[cov]"
 ```
 :::
 
@@ -46,13 +46,11 @@ Files the tests never imported appear at 0%, as under `coverage run`.
 
 ### What `--cov` takes
 
-`--cov` takes a **directory**. Two differences from pytest-cov:
-
-- A package name such as `--cov=mypkg` is not resolved; give `--cov=src/mypkg`. A value that is
-  not a directory exits 4.
-- A bare `--cov` measures the rootdir (the directory of the config file rustest resolved, not
-  necessarily the current one). pytest-cov measures everything outside the standard library
-  and installed packages.
+`--cov` takes a directory (`--cov=src`) or a package name (`--cov=mypkg`, the directory it
+imports from), as pytest-cov does. A value that is neither exits 4. One difference from pytest-cov:
+a bare `--cov` measures the rootdir (the directory of the config file rustest resolved, not
+necessarily the current one). pytest-cov measures everything outside the standard library
+and installed packages.
 
 A bare `--cov` swallows the argument after it: `rustest --cov tests/` measures `tests/` and runs
 the tests in the current directory. Write `rustest tests/ --cov` or `rustest --cov=src tests/`.

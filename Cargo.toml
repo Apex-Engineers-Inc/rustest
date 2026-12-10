@@ -1,6 +1,6 @@
 [package]
 name = "rustest-core"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 edition = "2021"
 authors = ["rustest contributors"]
 description = "A pytest-compatible test runner with a Rust core"
@@ -36,7 +36,7 @@ blake3 = "1"
 #
 # `default` keeps maturin's path unchanged (it builds with default features); `cargo test
 # --no-default-features` links libpython and gets a working interpreter.
-pyo3 = "0.27"
+pyo3 = "0.30"
 # Tier S parses files in parallel (`src/engine/static_collect.rs`); nothing else in the engine
 # uses a thread pool -- the run itself is parallelised by the process pool, not by rayon.
 rayon = "1.8"
@@ -70,7 +70,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
-pyo3 = { version = "0.27", features = ["auto-initialize"] }
+pyo3 = { version = "0.30", features = ["auto-initialize"] }
 tempfile = "3"
 
 [profile.release]

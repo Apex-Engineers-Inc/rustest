@@ -1,15 +1,15 @@
 # Installation
 
-rustest needs Python 3.12, 3.13 or 3.14. To try it on an existing project first:
+rustest needs Python 3.12 to 3.15, including the free-threaded builds of 3.14 and 3.15. To try it on an existing project first:
 
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv run --with "rustest==1.0.0rc1" rustest
+uv run --with rustest rustest
 ```
 #### pip
 ```bash
-pip install "rustest==1.0.0rc1"
+pip install rustest
 rustest
 ```
 :::
@@ -23,19 +23,12 @@ Install into the same environment as the project you are testing, so your tests 
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv add --dev "rustest==1.0.0rc1"
+uv add --dev rustest
 ```
 #### pip
 ```bash
-pip install "rustest==1.0.0rc1"
+pip install rustest
 ```
-:::
-
-::: {.callout-warning title="Name the version: the current release is a pre-release"}
-`1.0.0rc1` is a release candidate. pip and uv skip pre-releases unless told otherwise, so a
-plain `pip install rustest` installs the previous stable version. To let them pick a
-pre-release on their own, use `pip install --pre rustest` or
-`uv pip install --prerelease allow rustest`.
 :::
 
 rustest does not depend on pytest. To stop using pytest and its plugins altogether, see
@@ -44,7 +37,8 @@ rustest does not depend on pytest. To stop using pytest and its plugins altogeth
 ## Supported platforms
 
 Prebuilt wheels cover Linux (x86_64 and aarch64, glibc and musl), macOS arm64 and Windows
-x86_64. On any other platform pip builds from the source distribution, which needs a Rust
+x86_64, for CPython 3.12, 3.13, 3.14 and 3.15 and the free-threaded 3.14t and 3.15t. On a
+free-threaded build the GIL stays off while your tests run. On any other platform pip builds from the source distribution, which needs a Rust
 toolchain ([rustup](https://rustup.rs)) and a C compiler.
 
 ## Check the installation

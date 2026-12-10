@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% set rise = "animate-rise motion-reduce:animate-none" %}
-{% set try_it = [("uv", 'uv run --with "rustest==1.0.0rc1" rustest'), ("pip", 'pip install "rustest==1.0.0rc1"\nrustest')] %}
-{% set keep_it = [("uv", 'uv add --dev "rustest==1.0.0rc1"'), ("pip", 'pip install "rustest==1.0.0rc1"')] %}
+{% set try_it = [("uv", 'uv run --with rustest rustest'), ("pip", 'pip install rustest\nrustest')] %}
+{% set keep_it = [("uv", 'uv add --dev rustest'), ("pip", 'pip install rustest')] %}
 {% set h2 = "text-3xl font-semibold tracking-tight text-zinc-950 sm:text-[2.75rem] sm:leading-[1.1] dark:text-white" %}
 {% set link = "underline decoration-zinc-400/60 underline-offset-4 hover:decoration-current" %}
 

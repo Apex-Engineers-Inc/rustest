@@ -121,7 +121,7 @@ Try rustest first: it needs no changes, and the same node ids, outcomes and exit
 whether it fits.
 
 ```bash
-uv run --with "rustest==1.0.0rc1" rustest
+uv run --with rustest rustest
 ```
 
 rustest fits when your suite uses the everyday pytest surface (fixtures, parametrization,
@@ -137,7 +137,7 @@ pytest is the better fit when:
 
 ## Running both side by side
 
-Keeping both installed is the default path: `uv add --dev "rustest==1.0.0rc1"`. Inside a
+Keeping both installed is the default path: `uv add --dev rustest`. Inside a
 rustest run, `import pytest` resolves to rustest's implementation; under pytest it is pytest.
 Both read the same configuration files, so this file, written in pytest's spelling, runs
 unchanged under both:

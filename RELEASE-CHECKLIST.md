@@ -2,6 +2,13 @@
 
 Everything below was verified against the tree and against GitHub, not inferred from notes.
 
+> **Superseded on 2026-12-09: the owner chose to ship `1.0.0` directly.** The candidate was
+> never published. The version is `1.0.0` in `pyproject.toml`, `Cargo.toml` and
+> `CHANGELOG.md`; the release adds Python 3.15 and the free-threaded 3.14t/3.15t (wheels and
+> CI). Merging PR #141 publishes `1.0.0`, which **is** what a plain `pip install rustest`
+> then gets. After it: `gh release create v1.0.0` (not a pre-release) and close the §5
+> issues. The candidate-era steps below are kept as the record.
+
 > **§1's merge has been performed** on `v2/release-candidate` (PR #141), and §§3–5 have
 > moved on accordingly — read §0 for what is left. **No tag was created and no publish was
 > triggered**, and none can be from that branch: `publish.yml` fires only on a push to

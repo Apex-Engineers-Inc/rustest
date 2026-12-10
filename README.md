@@ -24,31 +24,28 @@ pytest, so results are always pytest's.
 
    <!--pytest.mark.skip-->
    ```bash
-   uv run --with "rustest==1.0.0rc1" rustest
+   uv run --with rustest rustest
    ```
 
    With pip:
 
    <!--pytest.mark.skip-->
    ```bash
-   pip install "rustest==1.0.0rc1"
+   pip install rustest
    rustest
    ```
 
 2. **Compare.** Same node ids, outcomes and exit code as pytest (measured below).
-3. **Keep it.** `uv add --dev "rustest==1.0.0rc1"`, or `pip install "rustest==1.0.0rc1"`.
+3. **Keep it.** `uv add --dev rustest`, or `pip install rustest`.
 4. **Go native (optional).** Once rustest runs the whole suite itself, switch `import pytest`
    to `from rustest import ...` and drop pytest and its plugins from your dev dependencies;
    rustest does not depend on pytest. A session that would have been handed to pytest then
    exits 4 with a message instead.
    [How](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html#dropping-pytest).
 
-rustest needs Python 3.12, 3.13 or 3.14, and ships prebuilt wheels for Linux, macOS and
-Windows ([installation](https://apex-engineers-inc.github.io/rustest/user-guide/installation.html)).
-
-> **1.0.0rc1 is a release candidate.** pip and uv skip pre-releases by default, so a plain
-> `pip install rustest` still installs the previous stable release. Name the version, as
-> above, to get this one.
+rustest needs Python 3.12 to 3.15, free-threaded builds included, and ships prebuilt wheels
+for Linux, macOS and Windows
+([installation](https://apex-engineers-inc.github.io/rustest/user-guide/installation.html)).
 
 ## Does it agree with pytest?
 

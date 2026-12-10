@@ -741,3 +741,29 @@ def test_importing_the_extension_leaves_the_gil_off() -> None:
 
     assert rustest.rust is not None
     assert not sys._is_gil_enabled()  # ty: ignore[missing-attribute]
+
+
+@pytest.mark.skipif(
+    getattr(sys, "_is_gil_enabled", lambda: True)(),
+    reason="needs a free-threaded interpreter running with the GIL off",
+)
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_a_run_keeps_the_gil_off_in_every_worker(tmp_path: Path, workers: str) -> None:
+    """The workers are fresh interpreters: each must also finish its tests with the GIL off."""
+    (tmp_path / "test_gil.py").write_text(
+        "import sys\n"
+        "import rustest.rust\n"
+        "def test_a():\n    assert not sys._is_gil_enabled()\n"
+        "def test_b():\n    assert not sys._is_gil_enabled()\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [sys.executable, "-W", "error::RuntimeWarning", "-m", "rustest", "-n", workers, "."],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "2 passed" in done.stdout, done.stdout

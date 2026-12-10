@@ -248,7 +248,7 @@ See [Coverage](coverage.md).
 | `--ff`, `--failed-first` | Run last time's failures first, then everything else |
 | `-x`, `--exitfirst` | Stop after the first failure or error (`--maxfail=1`) |
 | `--report-json PATH` | Write a machine-readable JSON report to `PATH` |
-| `--cov [SOURCE]` | Measure line coverage of the directory `SOURCE`. Repeatable; no value means the rootdir. Needs the `cov` extra |
+| `--cov [SOURCE]` | Measure line coverage of `SOURCE`, a directory or a package name. Repeatable; no value means the rootdir. Needs the `cov` extra |
 | `--cov-report TYPE` | `term` (default), `term-missing`, `html[:DIR]`, `xml[:PATH]`, `json[:PATH]`, `lcov[:PATH]`, `annotate[:DIR]`, `markdown[:PATH]`, `markdown-append[:PATH]`, or empty for none. Repeatable; the last of each type wins |
 | `--cov-fail-under MIN` | Exit 1 when total coverage is below `MIN` percent |
 | `--no-cov` | Switch coverage off, whatever the other `--cov` options say |

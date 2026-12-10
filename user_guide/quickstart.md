@@ -7,11 +7,11 @@ Run rustest on a suite you already have, then write a first test of your own. Th
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv run --with "rustest==1.0.0rc1" rustest
+uv run --with rustest rustest
 ```
 #### pip
 ```bash
-pip install "rustest==1.0.0rc1"
+pip install rustest
 rustest
 ```
 :::
@@ -20,16 +20,14 @@ The uv line runs your suite under rustest in your project's own environment with
 
 ## Keep it
 
-`1.0.0rc1` is a pre-release, which pip and uv skip by default, so name the version:
-
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv add --dev "rustest==1.0.0rc1"
+uv add --dev rustest
 ```
 #### pip
 ```bash
-pip install "rustest==1.0.0rc1"
+pip install rustest
 ```
 :::
 

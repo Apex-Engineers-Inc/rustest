@@ -1259,12 +1259,11 @@ def test_a_hook_it_does_not_run_is_ignored_and_the_native_ones_still_run(tmp_pat
     assert not runner.implements("pytest_report_header")
 
 
-def test_a_free_threaded_build_declines_rather_than_trust_reference_counts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_free_threaded_build_runs_hooks_natively(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reference counts are exact for the shims on a free-threaded build too (the retention
+    tests above run on 3.14t and 3.15t in CI), so the runtime does not decline there."""
     monkeypatch.setattr(sys, "_is_gil_enabled", lambda: False, raising=False)
-    runner = _runner()
-    assert runner.reasons and "free-threaded build" in runner.reasons[0]
+    assert _runner().reasons == []
 
 
 def test_the_native_hooks_are_the_collection_four_the_per_test_ones_and_the_end() -> None:

@@ -15,7 +15,7 @@ setup = [
   ["uv", "venv", "--python", "3.14", "{venv}"],
   ["uv", "pip", "install", "--python", "{py}", "pytest==9.1.1", "colorama==0.4.6", "freezegun==1.5.0"],
   ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}"],
-  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
 ]
 pythonpath = []
 

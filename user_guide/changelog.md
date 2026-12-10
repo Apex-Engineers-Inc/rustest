@@ -7,21 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0rc1] - 2026-12-09
+## [1.0.0] - 2026-12-09
 
-> **This is a release candidate, not the 1.0.0 release.** It is published to PyPI so the new
-> engine can be tried against real suites, and it is deliberately not what a plain install
-> gives you: pip and uv both skip pre-releases by default, so `pip install rustest` and
-> `uv add rustest` keep resolving `0.18.0`. To get this one, name it:
->
-> ```bash
-> uv pip install "rustest==1.0.0rc1"     # or: uv pip install --prerelease allow rustest
-> pip install "rustest==1.0.0rc1"        # or: pip install --pre rustest
-> ```
->
-> The ten breaking changes below are the one-time cleanup taken before committing to
-> semver discipline. They are what this candidate exists to get wrong in public, before
-> 1.0.0 makes them permanent.
+> **1.0.0 is the first stable release**, and from here rustest follows semantic versioning.
+> The ten breaking changes below are the one-time cleanup taken before making that promise.
 
 This entry covers a **ground-up rewrite of rustest's engine**, and it is worth being clear
 about what the rewrite was for: **compatibility, stability and reliability** — running
@@ -217,6 +206,10 @@ compatibility shim installed unconditionally. Every run is now a compat run.
 
 ### Added
 
+- **Python 3.15, and free-threaded 3.14t and 3.15t.** Prebuilt wheels ship for CPython 3.12
+  to 3.15 and for both free-threaded builds, on every platform rustest has wheels for, and
+  CI runs the whole suite on each. On a free-threaded build the GIL stays off in rustest's
+  own process and in every worker for the whole run. The Rust extension moved to PyO3 0.30.
 - **`param`, `warns`, `deprecated_call`, `importorskip` and `NeedsPytest` are exported
   from `rustest`**, so a suite that drops pytest imports every helper it used from one place.
 
@@ -888,7 +881,7 @@ for a later release. Full method, per-suite table and caveats in
   build from `python/rustest`'s docstrings by griffe, replacing five hand-maintained pages that
   had drifted from the signatures. Pages that show a run play a real terminal recording.
 - A new home page: a one-line way to try rustest on your own project
-  (`uv run --with "rustest==1.0.0rc1" rustest`, with pip as the alternative), measured
+  (`uv run --with rustest rustest`, with pip as the alternative), measured
   first-run and after-one-edit times for sixteen real suites with both runners on the same
   worker count, and the plugins rustest makes unnecessary. The guide is roughly a third of
   its former length, and every install command shows uv first.

@@ -266,8 +266,8 @@ class LineMonitor:
 
         # coverage.py's `InOrOut.__init__` (l. 219-226): source dirs are canonicalised, and a
         # `source` entry that is not a directory becomes a source *package* instead.  rustest
-        # resolves `--cov=NAME` to a path before the wire, so only the directory arm exists
-        # here; a non-directory is refused by the CLI with a message that says so.
+        # resolves `--cov=NAME` to its package directory before the wire
+        # (`resolve_sources`), so only the directory arm exists here.
         source_dirs = [canonical_filename(source) for source in self._sources]
         self._in_source = TreeMatcher(source_dirs, "source")
 
@@ -638,22 +638,44 @@ def resolve_sources(raw: Iterable[str], rootdir: str) -> list[str]:
     install that happens to be on ``sys.path``. Pass ``--cov=PATH`` for anything outside the
     rootdir.
 
-    A value that is not an existing directory is refused. coverage.py would treat it as a
-    source *package* name and import it to find its file (`inorout.py` l. 216-220,
-    ``file_and_path_for_module``); rustest does not, because the worker that would have to do
-    the importing is a different process from the one that renders the report, and a name that
-    resolves differently in the two would measure one tree and report another.
+    A value that is not an existing directory is read as pytest-cov reads it, as a package
+    name (`inorout.py` l. 216-220): ``--cov=mypkg`` measures the directory ``mypkg`` is
+    imported from. The name is resolved here, once, and the workers receive the directory, so
+    the tree measured and the tree reported are the same one. Anything else is refused.
     """
     resolved: list[str] = []
     for value in raw:
         candidate = rootdir if not value else os.path.abspath(value)
-        if not os.path.isdir(candidate):
+        candidates = [candidate] if os.path.isdir(candidate) else _package_dirs(value, rootdir)
+        if not candidates:
             raise ValueError(
-                f"--cov={value!r}: not a directory. rustest's --cov takes a path to a source"
-                + " tree (`--cov=src`, `--cov=src/mypkg`) or no value at all, which measures"
-                + f" the rootdir ({rootdir}). Package names such as `--cov=mypkg` are not"
-                + " resolved."
+                f"--cov={value!r}: not a directory or an importable package. --cov takes a"
+                + " path to a source tree (`--cov=src`), a package name (`--cov=mypkg`) or no"
+                + f" value at all, which measures the rootdir ({rootdir})."
             )
-        if candidate not in resolved:
-            resolved.append(candidate)
+        resolved.extend(c for c in candidates if c not in resolved)
     return resolved
+
+
+def _package_dirs(name: str, rootdir: str) -> list[str]:
+    """The directories package ``name`` imports from (several for a namespace package), or
+    none when it is not an importable package.
+
+    Looked up with the rootdir and ``<rootdir>/src`` searched first, so a package that is not
+    installed is still found in the two layouts a project keeps it in. A dotted name imports
+    its parent package to find it, as coverage.py's lookup does.
+    """
+    if not name or not all(part.isidentifier() for part in name.split(".")):
+        return []
+    import importlib.util
+
+    extra = [rootdir, os.path.join(rootdir, "src")]
+    sys.path[:0] = extra
+    try:
+        spec = importlib.util.find_spec(name)
+    except (ImportError, ValueError):
+        return []
+    finally:
+        del sys.path[: len(extra)]
+    locations = list(spec.submodule_search_locations or []) if spec is not None else []
+    return [os.path.abspath(location) for location in locations]

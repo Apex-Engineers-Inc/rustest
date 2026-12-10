@@ -8,16 +8,15 @@ module of your own.
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv add --dev "rustest==1.0.0rc1"
+uv add --dev rustest
 ```
 #### pip
 ```bash
-pip install "rustest==1.0.0rc1"
+pip install rustest
 ```
 :::
 
-The version is named because 1.0.0rc1 is a pre-release, which pip and uv skip unless you
-name one. (To try it without installing: `uv run --with "rustest==1.0.0rc1" rustest`.)
+To try it without installing: `uv run --with rustest rustest`.
 
 ## Step 2: write a test
 

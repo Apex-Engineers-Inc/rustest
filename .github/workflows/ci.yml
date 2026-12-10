@@ -16,7 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.12', '3.13', '3.14']
+        # `t`: the free-threaded build. Those jobs also prove the GIL stays off through a run
+        # (`python/tests/test_static_tier.py`'s free-threaded tests run only there).
+        python-version: ['3.12', '3.13', '3.14', '3.15', '3.14t', '3.15t']
 
     # `setup-uv@v3`'s `python-version` input did not take: every job resolved the runner's
     # system CPython (3.12.3) and this matrix silently tested 3.12 three times. Discovered
@@ -48,7 +50,7 @@ jobs:
       - name: Verify the interpreter really is ${{ matrix.python-version }}
         run: |
           set -euo pipefail
-          ACTUAL="$(uv run python -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+          ACTUAL="$(uv run python -c 'import sys, sysconfig; print("%d.%d" % sys.version_info[:2] + ("t" if sysconfig.get_config_var("Py_GIL_DISABLED") else ""))')"
           echo "matrix asks for ${{ matrix.python-version }}; uv run gives $ACTUAL"
           test "$ACTUAL" = "${{ matrix.python-version }}"
 

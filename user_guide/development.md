@@ -8,7 +8,7 @@ user-facing surface is Python; the Rust core is a small crate in `src/engine/`.
 - **Rust**, via rustup: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`,
   then `source $HOME/.cargo/env`.
 - **uv**: `curl -LsSf https://astral.sh/uv/install.sh | sh`. uv also manages the Python
-  interpreter; any of 3.12, 3.13 or 3.14 works (`uv python list`).
+  interpreter; any of 3.12 to 3.15 works (`uv python list`).
 - **A C compiler**, needed to compile Rust: `build-essential` on Ubuntu/Debian,
   `xcode-select --install` on macOS, Visual Studio C++ Build Tools on Windows.
 

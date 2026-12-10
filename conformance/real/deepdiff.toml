@@ -15,7 +15,7 @@ setup = [
   ["uv", "venv", "--python", "3.14", "{venv}"],
   ["uv", "pip", "install", "--python", "{py}", "pytest~=9.0.2", "pytest-benchmark~=5.2.3", "python-dotenv", "jsonpickle", "ipdb", "numpy", "python-dateutil", "orjson", "tomli", "tomli-w", "pandas", "polars", "uuid6", "pytz", "pydantic"],
   ["uv", "pip", "install", "--python", "{py}", "-e", "{repo}[cli]"],
-  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0rc1-cp314-cp314-win_amd64.whl"],
+  ["uv", "pip", "install", "--python", "{py}", "--reinstall-package", "rustest", "{wheels}/rustest-1.0.0-cp314-cp314-win_amd64.whl"],
 ]
 pythonpath = []
 

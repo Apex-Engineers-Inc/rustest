@@ -5,6 +5,17 @@ on:
     branches:
       - main
   workflow_dispatch:
+  # Build only: a pull request that touches the build builds and smoke-tests every wheel,
+  # so a release push is never the first time a platform or interpreter is built. The
+  # `publish` and `deploy-docs` jobs never run for one (`should_publish` is false).
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "pyproject.toml"
+      - "src/**"
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -29,7 +40,9 @@ jobs:
           VERSION=$(grep '^version = ' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           TMP_FILE=$(mktemp)
-          if curl -fsSL "https://pypi.org/pypi/${PACKAGE_NAME}/json" -o "$TMP_FILE"; then
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif curl -fsSL "https://pypi.org/pypi/${PACKAGE_NAME}/json" -o "$TMP_FILE"; then
             if jq -e --arg ver "$VERSION" '.releases | has($ver)' "$TMP_FILE" > /dev/null; then
               echo "publish=false" >> "$GITHUB_OUTPUT"
             else
@@ -51,21 +64,37 @@ jobs:
   build-wheels:
     name: Build ${{ matrix.name }} wheels
     needs: check-version
-    if: needs.check-version.outputs.should_publish == 'true'
+    if: needs.check-version.outputs.should_publish == 'true' || github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         # aarch64 and musllinux added for #152 (matrix from PR #153): without them an
         # aarch64 Linux container or an Alpine image builds from the sdist and needs Rust.
         include:
-          - {name: linux-x86_64, os: ubuntu-latest, manylinux: auto}
-          - {name: linux-aarch64, os: ubuntu-24.04-arm, manylinux: auto}
-          - {name: musllinux-x86_64, os: ubuntu-latest, manylinux: musllinux_1_2}
-          - {name: musllinux-aarch64, os: ubuntu-24.04-arm, manylinux: musllinux_1_2}
-          - {name: windows, os: windows-latest, manylinux: auto}
-          - {name: macos, os: macos-latest, manylinux: auto}
+          # `smoke`: the runner can install and run what it built (a musl wheel cannot run
+          # on the glibc host).
+          - {name: linux-x86_64, os: ubuntu-latest, manylinux: auto, smoke: true}
+          - {name: linux-aarch64, os: ubuntu-24.04-arm, manylinux: auto, smoke: true}
+          - {name: musllinux-x86_64, os: ubuntu-latest, manylinux: musllinux_1_2, smoke: false}
+          - {name: musllinux-aarch64, os: ubuntu-24.04-arm, manylinux: musllinux_1_2, smoke: false}
+          - {name: windows, os: windows-latest, manylinux: auto, smoke: true}
+          - {name: macos, os: macos-latest, manylinux: auto, smoke: true}
     steps:
       - uses: actions/checkout@v4
+
+      # On Linux the build runs in a manylinux/musllinux container that carries its own
+      # interpreters; on Windows and macOS maturin builds for the ones on the runner.
+      - name: Install the interpreters to build for
+        if: runner.os != 'Linux'
+        uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.12
+            3.13
+            3.14
+            3.14t
+            3.15
+            3.15t
 
       # 3.14 added for #132. `pyproject.toml` declares `requires-python = ">=3.12"` and
       # classifies 3.14, and `ci.yml` tests all three -- but this line stopped at 3.13, so
@@ -74,8 +103,43 @@ jobs:
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
-          args: --release --out dist --interpreter 3.12 3.13 3.14
+          args: --release --out dist --interpreter 3.12 3.13 3.14 3.15 3.14t 3.15t
           manylinux: ${{ matrix.manylinux }}
+
+      # Every wheel, installed from `dist` alone and run: it imports, it runs a test, and on a
+      # free-threaded build the GIL is still off in the worker that ran it.
+      - name: Install uv
+        if: matrix.smoke
+        uses: astral-sh/setup-uv@v6
+
+      - name: Smoke-test each wheel
+        if: matrix.smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Outside the checkout, so the repository's own config and conftest play no part.
+          DIST="$(pwd)/dist"
+          SMOKE="$RUNNER_TEMP/smoke"
+          mkdir -p "$SMOKE" && cd "$SMOKE"
+          cat > test_smoke.py <<'EOF'
+          import sys
+          import sysconfig
+
+
+          def test_gil_stays_off_on_a_free_threaded_build():
+              if sysconfig.get_config_var("Py_GIL_DISABLED"):
+                  assert not sys._is_gil_enabled()
+          EOF
+          for v in 3.12 3.13 3.14 3.15 3.14t 3.15t; do
+            echo "::group::$v"
+            uv venv --python "$v" --managed-python "venv-$v"
+            uv pip install --python "venv-$v" --no-index --find-links "$DIST" rustest --no-deps
+            uv pip install --python "venv-$v" rich
+            PY="venv-$v/bin/python"; [ -x "$PY" ] || PY="venv-$v/Scripts/python.exe"
+            "$PY" -W error::RuntimeWarning -m rustest --version
+            "$PY" -W error::RuntimeWarning -m rustest -n 2 test_smoke.py
+            echo "::endgroup::"
+          done
 
       - name: Upload wheels
         uses: actions/upload-artifact@v4
@@ -86,7 +150,7 @@ jobs:
   build-sdist:
     name: Build source distribution
     needs: check-version
-    if: needs.check-version.outputs.should_publish == 'true'
+    if: needs.check-version.outputs.should_publish == 'true' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

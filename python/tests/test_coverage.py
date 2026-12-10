@@ -334,8 +334,29 @@ def test_sources_resolve_to_directories(tmp_path: Path) -> None:
     # make `_touch_unexecuted` walk it twice.
     assert len(_coverage.resolve_sources([str(tmp_path / "src")] * 2, rootdir)) == 1
 
-    with pytest.raises(ValueError, match="not a directory"):
+    with pytest.raises(ValueError, match="not a directory or an importable package"):
         _ = _coverage.resolve_sources(["nope"], rootdir)
+
+
+def test_a_package_name_resolves_to_its_directory(tmp_path: Path) -> None:
+    """`--cov=mypkg`, pytest-cov's most common spelling, measures the package's directory."""
+    rootdir = str(tmp_path)
+    flat = tmp_path / "flatpkg_cov_probe"
+    nested = tmp_path / "src" / "srcpkg_cov_probe"
+    for package in (flat, nested / "sub"):
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("", encoding="utf-8")
+    (nested / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "lone_module_cov_probe.py").write_text("", encoding="utf-8")
+
+    assert _coverage.resolve_sources(["flatpkg_cov_probe"], rootdir) == [str(flat)]
+    assert _coverage.resolve_sources(["srcpkg_cov_probe.sub"], rootdir) == [str(nested / "sub")]
+    # The lookup leaves `sys.path` as it found it.
+    assert rootdir not in sys.path
+    # A module is not a source tree, and a name that is not an identifier is not looked up.
+    for value in ("lone_module_cov_probe", "no-such-thing"):
+        with pytest.raises(ValueError, match="not a directory or an importable package"):
+            _ = _coverage.resolve_sources([value], rootdir)
 
 
 def test_the_branch_refusal_names_what_it_would_take() -> None:

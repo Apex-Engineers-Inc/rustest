@@ -8,18 +8,18 @@ Try it on your project without adding anything to it:
 ::: {.panel-tabset}
 #### uv
 ```bash
-uv run --with "rustest==1.0.0rc1" rustest
+uv run --with rustest rustest
 ```
 #### pip
 ```bash
-pip install "rustest==1.0.0rc1"
+pip install rustest
 rustest
 ```
 :::
 
 1. **Try it.** The command above, in your project, nothing changed.
 2. **Compare.** Same node ids, outcomes and exit code as pytest. See [Performance](performance.md) for the measured speed.
-3. **Keep it.** `uv add --dev "rustest==1.0.0rc1"` (pip: `pip install "rustest==1.0.0rc1"`).
+3. **Keep it.** `uv add --dev rustest` (pip: `pip install rustest`).
 4. **Go native (optional).** Swap `import pytest` for `from rustest import ...` and drop pytest and its plugins. See [Dropping pytest](pytest-compat.md#dropping-pytest).
 
 - **Built in.** pytest-xdist, pytest-asyncio, pytest-mock and pytest-cov are not needed

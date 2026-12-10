@@ -1,7 +1,7 @@
 # Upgrade guide
 
 What to change when upgrading from an **earlier rustest release**. Coming from pytest? This is
-not your page: you need no code changes. Run `uv run --with "rustest==1.0.0rc1" rustest` in
+not your page: you need no code changes. Run `uv run --with rustest rustest` in
 your project and read [pytest compatibility](pytest-compat.md). Every change below is in the
 [Changelog](changelog.md).
 

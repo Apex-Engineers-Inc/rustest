@@ -71,6 +71,7 @@ class _LazyHelpFormatter(argparse.HelpFormatter):
         #: Assigned before `super().__init__`, which calls `_set_color` on the way through.
         self._resolved: tuple[Any, Any] | None = None
         self._color: bool = color
+        self._file: object = None
         if width is None:
             # argparse's own arithmetic: `get_terminal_size().columns - 2`.
             width = terminal_columns() - 2
@@ -80,14 +81,15 @@ class _LazyHelpFormatter(argparse.HelpFormatter):
         # overrides anyway.
         super().__init__(prog, indent_increment, max_help_position, width)
 
-    def _set_color(self, color: bool) -> None:
-        """Record the flag and resolve nothing.
+    def _set_color(self, color: bool, *, file: object = None) -> None:
+        """Record the flag (and, from 3.15, the stream help is written to) and resolve nothing.
 
         The base class does the ``_colorize`` import here; deferring it is half the point of
         this subclass. ``_get_formatter`` calls this a second time after construction, so a
         formatter that *is* about to render help still gets the parser's real setting.
         """
         self._color = color
+        self._file = file
         self._resolved = None
 
     def _colorization(self) -> tuple[Any, Any]:
@@ -128,7 +130,7 @@ class _LazyHelpFormatter(argparse.HelpFormatter):
                 self._resolved = (None, _identity)
                 return self._resolved
 
-            if self._color and can_colorize():
+            if self._color and can_colorize(file=self._file):
                 self._resolved = (get_theme(force_color=True).argparse, decolor)
             else:
                 self._resolved = (get_theme(force_no_color=True).argparse, _identity)
