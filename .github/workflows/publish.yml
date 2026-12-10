@@ -82,35 +82,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # On Linux the build runs in a manylinux/musllinux container that carries its own
-      # interpreters; on Windows and macOS maturin builds for the ones on the runner.
-      - name: Install the interpreters to build for
-        if: runner.os != 'Linux'
-        uses: actions/setup-python@v5
-        with:
-          python-version: |
-            3.12
-            3.13
-            3.14
-            3.14t
-            3.15
-            3.15t
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
 
-      # 3.14 added for #132. `pyproject.toml` declares `requires-python = ">=3.12"` and
-      # classifies 3.14, and `ci.yml` tests all three -- but this line stopped at 3.13, so
-      # every release shipped a matrix that claimed a version it had no wheel for and
-      # 3.14 users fell back to building from the sdist.
+      # On Linux the build runs in a manylinux/musllinux container that carries its own
+      # interpreters, and `3.14`/`3.14t` name them exactly. On Windows and macOS maturin is
+      # given each interpreter's path: by version alone it matched `3.14` to the
+      # free-threaded build too, and shipped no plain cp314/cp315 wheel.
+      - name: Install the interpreters to build for
+        id: interpreters
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install 3.12 3.13 3.14 3.15 3.14t 3.15t
+          paths=""
+          for v in 3.12 3.13 3.14 3.15 3.14t 3.15t; do
+            paths="$paths $(uv python find --managed-python "$v")"
+          done
+          echo "Building for:$paths"
+          echo "paths=$paths" >> "$GITHUB_OUTPUT"
+
+      # 3.14 added for #132, 3.15 and the free-threaded builds for 1.0.0. The smoke test
+      # below fails the job if any interpreter's wheel is missing.
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
-          args: --release --out dist --interpreter 3.12 3.13 3.14 3.15 3.14t 3.15t
+          args: --release --out dist --interpreter ${{ runner.os == 'Linux' && '3.12 3.13 3.14 3.15 3.14t 3.15t' || steps.interpreters.outputs.paths }}
           manylinux: ${{ matrix.manylinux }}
+
+      # One wheel per interpreter, on every platform, including the two it cannot run here.
+      - name: Check a wheel was built for each interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls dist
+          for tag in cp312-cp312 cp313-cp313 cp314-cp314- cp315-cp315- cp314-cp314t cp315-cp315t; do
+            ls dist | grep -q -- "$tag" || { echo "no $tag wheel"; exit 1; }
+          done
 
       # Every wheel, installed from `dist` alone and run: it imports, it runs a test, and on a
       # free-threaded build the GIL is still off in the worker that ran it.
-      - name: Install uv
-        if: matrix.smoke
-        uses: astral-sh/setup-uv@v6
 
       - name: Smoke-test each wheel
         if: matrix.smoke
