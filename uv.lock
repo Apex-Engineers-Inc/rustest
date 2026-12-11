@@ -654,7 +654,7 @@ wheels = [
 
 [[package]]
 name = "rustest"
-version = "1.0.1"
+version = "1.0.2"
 source = { editable = "." }
 dependencies = [
     { name = "rich" },

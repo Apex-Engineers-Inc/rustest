@@ -1389,7 +1389,7 @@ def _autoloaded_plugins(blocked: Sequence[str], config_file: object, rootdir: st
     os.environ["RUSTEST_TIMEOUT_INI"] = (
         f"{ini.get('timeout') or ''}\n{ini.get('timeout_method') or ''}"
     )
-    reasons = _fallback.autoload_reasons(blocked, ini)
+    reasons = _fallback.autoload_reasons(blocked, ini, rootdir)
     if not reasons:
         _fallback.apply_pytest_env(rootdir, ini, blocked)
     return reasons
