@@ -1,6 +1,6 @@
 <div align="center">
 
-![rustest logo](assets/logo.svg)
+![rustest logo](https://raw.githubusercontent.com/Apex-Engineers-Inc/rustest/main/assets/logo.svg)
 
 </div>
 
@@ -216,7 +216,8 @@ Compatibility is the default, not a mode, but it is not total. rustest does not 
 - **A plugin system**, by design. A conftest's fixtures load, and the hooks most conftests
   define run natively: `pytest_configure`, `pytest_collection_modifyitems`,
   `pytest_generate_tests`, the per-test hooks and the session-end hooks. Any other hook, or
-  an installed plugin that could change outcomes, hands the session to pytest.
+  an installed plugin that could change outcomes, hands the session to pytest. If your tests
+  do not need that plugin, one line in `pyproject.toml` (`ignore_plugins`) keeps it on rustest.
   [Why, and what replaces the popular plugins](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-plugins.html).
 - **Seven built-in fixtures**, including `testdir`, `capfdbinary` and
   `record_xml_attribute`. Requesting one is an error that names it, never a silent skip. A
@@ -262,4 +263,4 @@ covers setup.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/Apex-Engineers-Inc/rustest/blob/main/LICENSE).

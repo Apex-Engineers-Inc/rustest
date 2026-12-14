@@ -129,40 +129,135 @@ _WINDOWS = sys.platform == "win32"
 #: | ``hypothesispytest`` | what it does to outcomes is ported (``_hypothesis``), for the releases checked there and later ones whose plugin is unchanged: another hands off (:func:`autoload_reasons`), as do its ``--hypothesis-*`` flags |
 #:
 #: Judged and **not** allowed, with the evidence: ``inline_snapshot`` (an autouse fixture
-#: that fails a test from recorded snapshot state, and a session report). Unseen plugins (randomly, rerunfailures, env, django, benchmark, ...)
-#: are not on the list, so they hand off: ``-p no:NAME`` or ``PYTEST_DISABLE_PLUGIN_AUTOLOAD``
-#: opts a project out, exactly as it does for pytest.
-SAFE_PLUGINS: Final = frozenset(
-    {
-        "xdist",
-        "xdist.looponfail",
-        "pytest_cov",
-        "asyncio",
-        "pytest_mock",
-        "icdiff",
-        "rich",
-        "codeblocks",
-        "hypothesispytest",
-        "anyio",
-        "timeout",
-        "syrupy",
-        "textual-snapshot",
-        "platformdirs",
-        "hydra_pytest",
-        "faker",
-        "typeguard",
-        "rerunfailures",
-        "benchmark",
-        "sugar",
-        "instafail",
-        "repeat",
-        "pytest_order",
-        "env",
-        "socket",
-        "time_machine",
-        "run-parallel",
-    }
-)
+#: that fails a test from recorded snapshot state, and a session report). Unseen plugins
+#: (randomly, html, django, ...) are not on the list, so they hand off, unless the project
+#: says its tests do not need them (``[tool.rustest] ignore_plugins``, or pytest's own
+#: ``-p no:NAME`` and ``PYTEST_DISABLE_PLUGIN_AUTOLOAD``).
+#:
+#: The judgement holds for the releases it was made on, so each entry carries the newest
+#: release checked and its plugin's code, as :func:`plugin_fingerprint` reads it.
+#: A release up to the newest is accepted, compared at that version's precision (``"3"``
+#: accepts every 3.x: the plugins rustest re-implements change what they do on a major
+#: release); a later one only while its plugin's code matches a fingerprint (a library that
+#: ships a plugin, Faker or typeguard, releases far more often than its plugin changes). Any
+#: other release hands off, with the line that opts out of it: a release nobody has checked
+#: costs speed, never a wrong answer. ``scripts/plugin_fingerprints.py`` writes an entry.
+#: ``hypothesispytest`` is checked by :mod:`rustest._hypothesis` instead.
+CHECKED: Final[Mapping[str, tuple[str, frozenset[str]]]] = {
+    "xdist": ("3", frozenset()),
+    "xdist.looponfail": ("3", frozenset()),
+    "pytest_cov": ("7", frozenset()),
+    "asyncio": ("1", frozenset()),
+    "pytest_mock": ("3", frozenset()),
+    "anyio": ("4", frozenset()),
+    "benchmark": ("5.3.1", frozenset({"388583790fb21104"})),
+    "codeblocks": ("0.18.0", frozenset({"c04df61f8e0d7d6e"})),
+    "env": ("1.11.0", frozenset({"0be366e7917fab9b"})),
+    "faker": ("40.69.0", frozenset({"13d96f879066dc1b"})),
+    "hydra_pytest": ("1.3.8", frozenset({"927207bca79269d6"})),
+    "icdiff": ("0.9", frozenset({"4cba44bdcbf2264e"})),
+    "instafail": ("0.5.0", frozenset({"3eb0830872e1ca5e"})),
+    "platformdirs": ("4.14.10", frozenset({"2664a99df0cc2594"})),
+    "pytest_order": ("1.5.0", frozenset({"c6963beebde47965"})),
+    "repeat": ("0.9.4", frozenset({"0e4ff38cc0405012"})),
+    "rerunfailures": ("16.7", frozenset({"09790473574bb52a"})),
+    "rich": ("0.3.0", frozenset({"99de590ea210c942"})),
+    "run-parallel": ("0.10.0", frozenset({"c42868c9186da785"})),
+    "socket": ("0.8.1", frozenset({"b6b16d600fa83d31"})),
+    "sugar": ("1.1.1", frozenset({"ea9b1e6b40e447f4"})),
+    "syrupy": ("7.0.4", frozenset({"a97dcabf1a91fc53"})),
+    "textual-snapshot": ("1.1.0", frozenset({"6aebee3d58649781"})),
+    "time_machine": ("3.6.0", frozenset({"da04decc0f9d7874"})),
+    "timeout": ("2.4.0", frozenset({"56d0c66794f2bff4"})),
+    "typeguard": ("4.7.0", frozenset({"7bf6b4a8f5d9515d"})),
+}
+SAFE_PLUGINS: Final = frozenset(CHECKED) | {"hypothesispytest"}
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    """``(3, 9, 0)`` for ``3.9.0``, ``(1, 0)`` for ``1.0rc1``: the leading numbers."""
+    key: list[int] = []
+    for part in version.split("."):
+        digits = re.match(r"\d+", part)
+        if digits is None:
+            break
+        key.append(int(digits.group()))
+        if digits.end() < len(part):
+            break
+    return tuple(key)
+
+
+def checked(name: str, dist: str) -> bool:
+    """Is *dist* (``syrupy-7.0.4``, a dist-info stem) a release of plugin *name* rustest
+    checked: no newer than :data:`CHECKED`'s newest, or with a checked release's code?"""
+    newest, fingerprints = CHECKED[name]
+    ceiling = _version_key(newest)
+    key = _version_key(dist.partition("-")[2])
+    if key and key[: len(ceiling)] <= ceiling:
+        return True
+    return bool(fingerprints) and _installed_fingerprint(name, dist) in fingerprints
+
+
+def _installed_fingerprint(name: str, dist: str) -> str | None:
+    """:func:`plugin_fingerprint` of entry point *name* as distribution *dist* installs it."""
+    for entry in sys.path:
+        try:
+            with open(
+                os.path.join(entry or ".", dist + ".dist-info", "entry_points.txt"),
+                encoding="utf-8",
+            ) as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        module = entry_module(text, name)
+        return plugin_fingerprint(entry or ".", module) if module is not None else None
+    return None
+
+
+def entry_module(entry_points: str, name: str) -> str | None:
+    """The module of ``pytest11`` entry point *name* in an ``entry_points.txt``."""
+    in_group = False
+    for line in entry_points.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            in_group = line == "[pytest11]"
+        elif in_group and line.partition("=")[0].strip() == name:
+            return line.partition("=")[2].strip().partition(":")[0].strip()
+    return None
+
+
+def plugin_fingerprint(root: str, module: str) -> str | None:
+    """The code of plugin *module* under *root* (a ``site-packages``), without its words
+    (``_hypothesis.fingerprint``): a top-level module's file, else every ``.py`` file under
+    the package directory holding the module (syrupy's ``syrupy/``, Faker's
+    ``faker/contrib/pytest/``). ``None`` when it is not there, as in an editable install."""
+    import hashlib
+    import tokenize
+
+    from ._hypothesis import fingerprint
+
+    path = os.path.join(root, *module.split("."))
+    if "." not in module and os.path.isfile(path + ".py"):
+        base, files = root, [path + ".py"]
+    else:
+        base = path if os.path.isdir(path) else os.path.dirname(path)
+        if os.path.normcase(os.path.abspath(base)) == os.path.normcase(os.path.abspath(root)):
+            return None
+        files = sorted(
+            os.path.join(directory, file)
+            for directory, _, names in os.walk(base)
+            for file in names
+            if file.endswith(".py")
+        )
+    parts: list[str] = []
+    try:
+        for file in files:
+            with open(file, encoding="utf-8") as handle:
+                relative = os.path.relpath(file, base).replace(os.sep, "/")
+                parts.append(f"{relative}\x00{fingerprint(handle.read())}")
+    except (OSError, UnicodeDecodeError, SyntaxError, tokenize.TokenError):
+        return None
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16] if parts else None
 
 
 def installed_plugins() -> list[tuple[str, str]]:
@@ -202,13 +297,18 @@ def installed_plugins() -> list[tuple[str, str]]:
 
 
 def autoload_reasons(
-    blocked: Sequence[str], ini: Mapping[str, object] | None = None, rootdir: str | None = None
+    blocked: Sequence[str],
+    ini: Mapping[str, object] | None = None,
+    rootdir: str | None = None,
+    ignored: Sequence[str] = (),
 ) -> list[str]:
     """Hand-off reasons for auto-loaded plugins rustest does not run.
 
     pytest's own switches apply: nothing auto-loads under ``PYTEST_DISABLE_PLUGIN_AUTOLOAD``,
     and ``-p no:NAME`` blocks the entry point called ``NAME`` or ``pytest_NAME``. *ini* is the
     ini file's section and *rootdir* the project's: what switches an otherwise inert plugin on.
+    *ignored* (``[tool.rustest] ignore_plugins``, matched as ``-p no:`` is) are plugins the
+    project's tests do not need: being installed is no reason, but acting on something is.
     """
     if bool(os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD")):
         return []
@@ -244,22 +344,40 @@ def autoload_reasons(
             else []
         ),
     }
-    low, high = (".".join(map(str, bound)) for bound in VERIFIED)
     on = [
         f"the pytest plugin {name} ({dist}) acts on {why}, and rustest does not run it"
         for name, dist in loaded
         for why in switched_on.get(name, ())
     ]
-    return on + [
-        (
-            f"hypothesis's pytest plugin ({dist}) is installed, and rustest emulates it only"
-            + f" for hypothesis {low} to {high}.x and later releases whose plugin is unchanged"
-            if name == "hypothesispytest"
-            else f"the pytest plugin {name} ({dist}) is installed and rustest does not run it"
-            + f" (`-p no:{name}` disables it)"
-        )
+    low, high = (".".join(map(str, bound)) for bound in VERIFIED)
+    unchecked = [
+        (name, dist)
         for name, dist in loaded
-        if name not in SAFE_PLUGINS or (name == "hypothesispytest" and not supported(dist))
+        if not (name in ignored or (name.startswith("pytest_") and name[7:] in ignored))
+        and not (
+            supported(dist)
+            if name == "hypothesispytest"
+            else name in CHECKED and checked(name, dist)
+        )
+    ]
+    if not unchecked:
+        return on
+
+    def which(name: str, dist: str) -> str:
+        if name == "hypothesispytest":
+            return f"{name} ({dist}; rustest checked hypothesis {low} to {high}.x)"
+        if name in CHECKED:
+            newest = CHECKED[name][0]
+            return f"{name} ({dist}; rustest checked up to {newest}{'.x' * ('.' not in newest)})"
+        return f"{name} ({dist})"
+
+    many = len(unchecked) > 1
+    return on + [
+        f"rustest does not run the pytest plugin{'s' * many}"
+        + f" {', '.join(which(name, dist) for name, dist in unchecked)}. If your tests do not"
+        + f" need {'them' if many else 'it'}, add ignore_plugins ="
+        + f" [{', '.join(f'"{name}"' for name, _ in unchecked)}] under [tool.rustest] in"
+        + " pyproject.toml"
     ]
 
 
@@ -269,36 +387,61 @@ def _dist_major(dist: str) -> int:
     return int(head) if head.isdigit() else 0
 
 
-def _pytest_env_table(rootdir: str) -> object:
-    """``[tool.pytest_env]`` of the nearest ``pyproject.toml`` at or above *rootdir*."""
+def _pytest_env_table(rootdir: str) -> tuple[object, str]:
+    """pytest-env's table and the file holding it: the first of ``pytest.toml`` and
+    ``.pytest.toml`` (``[pytest_env]``) and ``pyproject.toml`` (``[tool.pytest_env]``) to have
+    one, in the rootdir or the nearest directory above it, as pytest-env looks; ``(None, "")``
+    when none has."""
+    import tomllib
+
     directory = os.path.abspath(rootdir)
     while True:
-        candidate = os.path.join(directory, "pyproject.toml")
-        if os.path.exists(candidate):
-            import tomllib
-
-            with open(candidate, "rb") as handle:
-                return tomllib.load(handle).get("tool", {}).get("pytest_env")
+        for name in ("pytest.toml", ".pytest.toml", "pyproject.toml"):
+            try:
+                with open(os.path.join(directory, name), "rb") as handle:
+                    data: object = tomllib.load(handle)
+            except (OSError, ValueError):
+                continue
+            if name == "pyproject.toml":
+                data = cast("dict[str, object]", data).get("tool")
+            table = (
+                cast("dict[str, object]", data).get("pytest_env")
+                if isinstance(data, dict)
+                else None
+            )
+            if isinstance(table, dict):
+                return table, name
         parent = os.path.dirname(directory)
         if parent == directory:
-            return None
+            return None, ""
         directory = parent
+
+
+def _on(value: object) -> bool:
+    """An ini value that switches something on: set, and not ``false``/``0``/``no``/``off``."""
+    return str(value or "").strip().lower() not in ("", "0", "false", "no", "off", "[]")
 
 
 #: What :func:`apply_pytest_env` ports: pytest-env 1.2.0's ``[tool.pytest_env]`` entry keys.
 _PYTEST_ENV_ENTRY_KEYS: Final = frozenset({"value", "transform", "skip_if_set"})
+#: Keys of the table itself that later releases read (1.5.0 to 1.11.0), not variables.
+_PYTEST_ENV_TABLE_KEYS: Final = frozenset({"env_files", "env_files_skip_if_set", "merge_nested"})
 
 
 def _pytest_env_beyond_port(rootdir: str | None, ini: Mapping[str, object]) -> list[str]:
     """What a project asks of pytest-env that :func:`apply_pytest_env` (1.2.0) does not do:
     later releases' ``.env`` files (``env_files``) and entry shapes (``unset``, ...)."""
     reasons = [
-        f"the {key} ini option" for key in ("env_files", "env_files_skip_if_set") if ini.get(key)
+        f"the {key} ini option"
+        for key in ("env_files", "env_files_skip_if_set", "pytest_env_limit_to_rootdir")
+        if _on(ini.get(key))
     ]
-    table = _pytest_env_table(rootdir) if rootdir is not None else None
-    if isinstance(table, dict):
+    table, where = _pytest_env_table(rootdir) if rootdir is not None else (None, "")
+    if where in ("pytest.toml", ".pytest.toml"):
+        reasons.append(f"the [pytest_env] table in {where}")
+    elif isinstance(table, dict):
         for key, entry in cast("dict[str, object]", table).items():
-            if key in ("env_files", "env_files_skip_if_set"):
+            if key in _PYTEST_ENV_TABLE_KEYS:
                 reasons.append(f"[tool.pytest_env] {key}")
             elif isinstance(entry, dict) and (
                 "value" not in entry
@@ -339,7 +482,7 @@ def apply_pytest_env(rootdir: str, ini: Mapping[str, object], blocked: Sequence[
     if not any(name == "env" for name, _ in installed_plugins()):
         return
     entries: list[tuple[str, str, bool, bool]] = []  # key, value, transform, skip_if_set
-    table = _pytest_env_table(rootdir)
+    table, _ = _pytest_env_table(rootdir)
     if isinstance(table, dict):
         for key, entry in cast("dict[str, object]", table).items():
             if isinstance(entry, dict):

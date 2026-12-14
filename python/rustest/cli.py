@@ -1380,7 +1380,36 @@ def _retention_reasons(config_file: object) -> list[str]:
     return reasons
 
 
-def _autoloaded_plugins(blocked: Sequence[str], config_file: object, rootdir: str) -> list[str]:
+def _ignored_plugins(rootdir: object) -> list[str] | str:
+    """``[tool.rustest] ignore_plugins`` in the rootdir's ``pyproject.toml``: plugins the
+    project's tests do not need, by entry-point name; a message when not a list of names."""
+    try:
+        text = (Path(str(rootdir or os.getcwd())) / "pyproject.toml").read_text("utf-8")
+    except OSError:
+        return []
+    if "ignore_plugins" not in text:
+        return []  # not set: skip the `tomllib` import, as `_asyncio_concurrency` does
+    import tomllib
+
+    try:
+        table: object = tomllib.loads(text).get("tool", {}).get("rustest", {})
+    except (OSError, ValueError):
+        return []  # a broken file is the engine's config error, reported there
+    value = (
+        cast("dict[str, object]", table).get("ignore_plugins", [])
+        if isinstance(table, dict)
+        else []
+    )
+    if not isinstance(value, list) or not all(
+        isinstance(name, str) for name in cast("list[object]", value)
+    ):
+        return f'[tool.rustest] ignore_plugins must be a list of plugin names, like ["html"], not {value!r}'
+    return cast("list[str]", value)
+
+
+def _autoloaded_plugins(
+    blocked: Sequence[str], config_file: object, rootdir: str, ignored: Sequence[str]
+) -> list[str]:
     from . import _fallback
 
     ini = _raw_ini(config_file)
@@ -1389,7 +1418,7 @@ def _autoloaded_plugins(blocked: Sequence[str], config_file: object, rootdir: st
     os.environ["RUSTEST_TIMEOUT_INI"] = (
         f"{ini.get('timeout') or ''}\n{ini.get('timeout_method') or ''}"
     )
-    reasons = _fallback.autoload_reasons(blocked, ini, rootdir)
+    reasons = _fallback.autoload_reasons(blocked, ini, rootdir, ignored)
     if not reasons:
         _fallback.apply_pytest_env(rootdir, ini, blocked)
     return reasons
@@ -1593,6 +1622,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"rustest {package_version()}")
         return 0
 
+    ignored = _ignored_plugins(rootdir) if parser.fallback else []
+    if isinstance(ignored, str):
+        print(f"ERROR: {ignored}", file=sys.stderr)
+        return 4
+
     # What rustest cannot honour and pytest can, known before anything runs: `-p NAME`, and
     # the two environment variables pytest reads and rustest does not.
     handoff = (
@@ -1613,7 +1647,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             and any(f in raw for f in ("--lf", "--last-failed", "--ff", "--failed-first"))
         )
         + _autoloaded_plugins(
-            blocked_plugins, resolved.get("config_file"), str(rootdir or os.getcwd())
+            blocked_plugins, resolved.get("config_file"), str(rootdir or os.getcwd()), ignored
         )
         + _retention_reasons(resolved.get("config_file"))
         # ponytail: under --no-pytest-fallback a wrongly typed TOML value is read leniently,

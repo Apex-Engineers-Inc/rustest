@@ -19,6 +19,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an earlier one used something it does not support, is still named in a note as not run.
   Without the flag, such a session still goes to pytest, which reports the same.
 
+## [1.1.0] - 2026-12-14
+
+### Added
+
+- **`ignore_plugins` keeps a session on rustest when your tests do not need an installed
+  plugin.** Add `ignore_plugins = ["html"]` under `[tool.rustest]` in `pyproject.toml`. The
+  line that hands a session to pytest because of an installed plugin now ends with the exact
+  line to add. pytest still loads the plugin, and a plugin rustest sees in use (one of its marks
+  or fixtures, or a flag or ini key that switches it on) still hands off.
+
+### Changed
+
+- **The plugins rustest runs without are accepted only in releases it has checked.** Each one
+  (pytest-timeout, syrupy, Faker, pytest-sugar, ...) is accepted up to the newest release
+  checked, and in a later release only while its plugin's code is unchanged; any other release
+  hands the session to pytest, with the release rustest checked in the message. The built-in
+  ones (pytest-xdist, pytest-cov, pytest-asyncio, pytest-mock and anyio) are accepted up to
+  their current major version. Every release out today is still accepted.
+
+### Fixed
+
+- **pytest-env settings rustest misread now go to pytest.** A `merge_nested` key was set as
+  an environment variable, a `[pytest_env]` table in `pytest.toml` was ignored, and 1.11's
+  `pytest_env_limit_to_rootdir` was not read; each now hands the session to pytest. A
+  `[tool.pytest_env]` table in a `pyproject.toml` above the project's is found, as pytest-env
+  finds it.
+
 ## [1.0.2] - 2026-12-10
 
 ### Fixed
