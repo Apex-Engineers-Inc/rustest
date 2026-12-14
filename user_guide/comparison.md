@@ -101,7 +101,7 @@ pytest whole, with one line saying why. These tables show what runs on rustest's
 |---|---|---|---|
 | Common conftest hooks | Yes | Yes | `pytest_addoption`, `pytest_configure`, `pytest_sessionstart`, `pytest_collection_modifyitems`, `pytest_generate_tests`, the per-test hooks and the session-end hooks run natively |
 | Other hooks | Yes | Handed to pytest | `pytest_runtest_protocol`, `pytest_collect_file` and the rest |
-| Plugins (`-p NAME`, installed `pytest11` plugins) | Yes | Handed to pytest | Not loaded, [by design](pytest-plugins.md). Plugins that cannot change an outcome are allowed, and some only hand off once a test uses them |
+| Plugins (`-p NAME`, installed `pytest11` plugins) | Yes | Handed to pytest | Not loaded, [by design](pytest-plugins.md). Plugins that cannot change an outcome are allowed in the releases rustest checked, and some only hand off once a test uses them; `ignore_plugins` keeps a session on rustest past one your tests do not need |
 | Custom collectors | Yes | Handed to pytest | They are written with `pytest_collect_file` |
 
 ## When rustest cannot run a session
