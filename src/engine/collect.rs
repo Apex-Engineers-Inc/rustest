@@ -396,8 +396,9 @@ pub const MODIFY_ITEMS_DISAGREE: &str =
 /// commit**.
 pub const CAPTURE_ENV: &str = "RUSTEST_CAPTURE";
 
-/// Set in a worker's environment by [`WorkerLauncher::without_fallback`]; read by
-/// `python/rustest/_hookshim.py` (`NO_FALLBACK_ENV`). Rename both together.
+/// `"1"` in a worker's environment under [`WorkerLauncher::without_fallback`], `"0"` otherwise;
+/// read by `python/rustest/_hookshim.py` (`NO_FALLBACK_ENV`). Rename both together. Always
+/// set, so a rustest run inside a test never inherits the outer run's value.
 pub const NO_FALLBACK_ENV: &str = "RUSTEST_NO_PYTEST_FALLBACK";
 
 /// The "a rustest run is in progress" flag, set for every worker.
@@ -413,7 +414,10 @@ impl WorkerLauncher {
         Self {
             program: python_executable.to_string(),
             args: vec!["-m".to_string(), "rustest._worker".to_string()],
-            envs: vec![(RUNNING_ENV.to_string(), "1".to_string())],
+            envs: vec![
+                (RUNNING_ENV.to_string(), "1".to_string()),
+                (NO_FALLBACK_ENV.to_string(), "0".to_string()),
+            ],
             hooks: Arc::default(),
             modify_items: Arc::default(),
             session_hooks: Arc::default(),
@@ -436,6 +440,7 @@ impl WorkerLauncher {
     /// `--no-pytest-fallback`: a `pytest_configure`, `pytest_sessionstart` or
     /// `pytest_collection_modifyitems` that raises ends the session as pytest's INTERNALERROR
     /// (exit 3), where with fallback it is a reason to hand the session to pytest (#159).
+    /// Pushed after `module`'s `"0"`, which it overrides: `Command::envs` applies in order.
     pub fn without_fallback(mut self) -> Self {
         self.envs
             .push((NO_FALLBACK_ENV.to_string(), "1".to_string()));

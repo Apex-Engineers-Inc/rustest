@@ -210,8 +210,8 @@ class HookUnsupported(BaseException):
         self.reason: str = reason
 
 
-#: Set in a worker's environment under ``--no-pytest-fallback`` (``src/engine/collect.rs``
-#: ``NO_FALLBACK_ENV``; rename both together).
+#: ``"1"`` in a worker's environment under ``--no-pytest-fallback``, ``"0"`` otherwise
+#: (``src/engine/collect.rs`` ``NO_FALLBACK_ENV``; rename both together).
 NO_FALLBACK_ENV: Final = "RUSTEST_NO_PYTEST_FALLBACK"
 
 #: The session hooks an ordinary exception from which is pytest's INTERNALERROR (exit 3).
@@ -2485,7 +2485,9 @@ class HookRunner:
                 pluginmanager=_Shim(self._st, "pluginmanager"),
             )
         if self._configured and "pytest_configure" in impls:
-            self._call(impls["pytest_configure"], config=self._config)
+            # Outside any hook, this is a conftest collection found below the initial ones.
+            late = not self._st.active
+            self._call(impls["pytest_configure"], late, config=self._config)
 
     def _refuse(self, label: str, hook: str, why: str) -> None:
         self._st.where = f"{label}::{hook}"
@@ -2727,7 +2729,7 @@ class HookRunner:
             return str(_getattribute(survivor, "_path")) if survivor is not None else "a shim"
         return None
 
-    def _call(self, impl: _Impl, **available: object) -> None:
+    def _call(self, impl: _Impl, late: bool = False, /, **available: object) -> None:
         """Call one hook as pluggy does: the parameters without defaults, positionally."""
         st = self._st
         # Re-entrant: a `pytest_configure` that registers a plugin object replays the object's
@@ -2754,8 +2756,10 @@ class HookRunner:
             # With nowhere to hand off, end the session as pytest's `wrap_session` does (#159):
             # `pytest.exit()` with its banner and code, anything else via `HookRaised`. With
             # fallback, pytest does that exactly, and also gets right a raise a shim gap caused.
-            if impl.hook in _INTERNAL_ERROR_HOOKS and os.environ.get(NO_FALLBACK_ENV) is not None:
-                if _is_exit(exc):
+            if impl.hook in _INTERNAL_ERROR_HOOKS and os.environ.get(NO_FALLBACK_ENV) == "1":
+                # A late conftest's raise is that directory's collection error, as pytest
+                # loads such a conftest inside the directory's collector.
+                if late or _is_exit(exc):
                     raise
                 raise HookRaised from exc
             # pytest treats each differently (a skip here is not a test's outcome); hand off

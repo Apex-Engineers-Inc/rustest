@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   printed a note, skipped the hooks after it, ran every test and exited 0. It now does what
   pytest does: prints the traceback as `INTERNALERROR>` lines, runs no test and exits 3. A
   `pytest.exit()` in `pytest_collection_modifyitems` now ends the session too, with its return
-  code. Without the flag, such a session still goes to pytest, which reports the same.
+  code, and a raising `pytest_configure` in a conftest further down the tree is that
+  directory's collection error (exit 2), as in pytest. Without the flag, such a session still
+  goes to pytest, which reports the same.
 
 ## [1.0.2] - 2026-12-10
 

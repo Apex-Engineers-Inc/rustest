@@ -1363,11 +1363,12 @@ def test_hooks_are_called_as_pluggy_calls_them(
     ["pytest.skip('s')", "pytest.fail('f')", "pytest.exit('e')", "raise SystemExit(3)"],
 )
 def test_an_outcome_or_exit_raised_by_a_hook_is_a_hand_off(
-    tmp_path: Path, hook: str, body: str
+    tmp_path: Path, hook: str, body: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """pytest treats ``skip`` / ``fail`` / ``exit`` / ``SystemExit`` out of a hook each its own
     way (a skip there is not a test's outcome); none is emulated, all are recorded -- except
     ``exit`` before the session starts, which ends it (the worker prints pytest's banner)."""
+    monkeypatch.delenv(NO_FALLBACK_ENV, raising=False)  # as under a `--no-pytest-fallback` run
     argument = "config" if hook == "pytest_configure" else "items"
     module = _module(
         tmp_path,

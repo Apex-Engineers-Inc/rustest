@@ -4292,6 +4292,10 @@ def _fixture_not_found_message(name: str, registry: FixtureRegistry) -> str:
 #: would be re-imported once per test file, resetting its module-level state.
 _conftest_modules: dict[Path, types.ModuleType] = {}
 
+#: Conftests whose registration raised (a late ``pytest_configure``), re-raised for every file
+#: under them, as each import failure is, though the module itself is cached above.
+_conftest_failures: dict[Path, BaseException] = {}
+
 #: Builtins, parsed **once** per worker.  See :func:`_builtin_registry`.
 _builtins_registry: FixtureRegistry | None = None
 
@@ -4316,6 +4320,7 @@ def reset_registry_caches() -> None:
     """
     global _builtins_registry
     _conftest_modules.clear()
+    _conftest_failures.clear()
     _conftest_fixturedefs_cache.clear()
     _plugin_fixturedefs_cache.clear()
     _conftest_chains.clear()
@@ -4393,6 +4398,8 @@ def import_conftest(path: Path, rootdir: Path) -> types.ModuleType:
     for its own directory only because the chain is imported immediately before the module.
     pytest has the identical hazard (it does not restore ``sys.modules`` either).
     """
+    if (failure := _conftest_failures.get(path)) is not None:
+        raise failure
     cached = _conftest_modules.get(path)
     if cached is not None:
         return cached
@@ -4401,7 +4408,11 @@ def import_conftest(path: Path, rootdir: Path) -> types.ModuleType:
     module = import_test_module(path, rootdir)
     _conftest_modules[path] = module
     if _hookwire_mod is not None:
-        _hookwire_mod.on_module(_relative_posix(path, rootdir), module, conftest=path)
+        try:
+            _hookwire_mod.on_module(_relative_posix(path, rootdir), module, conftest=path)
+        except BaseException as exc:
+            _conftest_failures[path] = exc
+            raise
     return module
 
 

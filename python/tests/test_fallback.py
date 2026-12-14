@@ -2140,6 +2140,49 @@ def test_a_session_hook_that_raises_is_an_internal_error_without_fallback(
     assert "NOTE: rustest's hook runtime" not in out, out
 
 
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_a_late_conftests_configure_that_raises_is_a_collection_error_without_fallback(
+    tmp_path: Path, workers: str
+):
+    """A conftest below the initial ones is loaded by its directory's collector, so pytest
+    reports its raising `pytest_configure` as that directory's collection error: exit 2."""
+    tree = make_tree(
+        tmp_path,
+        "late_raise",
+        {
+            "test_root.py": "def test_root():\n    pass\n",
+            "sub/conftest.py": "def pytest_configure(config):\n    raise RuntimeError('late boom')\n",
+            "sub/test_a.py": "def test_a():\n    pass\n",
+            "sub/test_b.py": "def test_b():\n    pass\n",
+        },
+    )
+    result = _rustest(tree, "--no-pytest-fallback", "-n", workers)
+    out = result.stdout + result.stderr
+    assert result.returncode == 2, out
+    assert "ERROR collecting sub/test_a.py" in out, out
+    assert "ERROR collecting sub/test_b.py" in out, out  # not only the first file under it
+    assert "RuntimeError: late boom" in out, out
+    assert "passed" not in out, out
+
+
+def test_an_inherited_no_fallback_variable_does_not_stop_the_hand_off(tmp_path: Path):
+    """A rustest run inside a `--no-pytest-fallback` run's test inherits its environment; with
+    fallback on, it must still hand a raising hook's session to pytest."""
+    tree = make_tree(
+        tmp_path,
+        "inherited",
+        {
+            "conftest.py": "def pytest_configure(config):\n    raise RuntimeError('boom')\n",
+            "test_a.py": "def test_a():\n    pass\n",
+        },
+    )
+    env = clean_env()
+    env["RUSTEST_NO_PYTEST_FALLBACK"] = "1"
+    result = run([sys.executable, "-m", "rustest"], tree, env)
+    out = result.stdout + result.stderr
+    assert "handing this session to pytest" in out, out
+
+
 def test_a_remembered_hand_off_is_forgotten_when_the_environment_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
