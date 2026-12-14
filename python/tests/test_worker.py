@@ -1062,16 +1062,9 @@ def test_pytestmark_carries_args_and_kwargs(tmp_path: Path) -> None:
     assert entries[0]["marks"] == [{"name": "skipif", "args": [True], "kwargs": {"reason": "nope"}}]
 
 
-def test_inherited_rustest_class_marks_are_counted_once(tmp_path: Path) -> None:
-    """The `__rustest_marks__` class walk must not amplify issue #135.
-
-    `decorators.py::MarkDecorator.__call__` seeds its list with
-    `getattr(func, "__rustest_marks__", [])`, so decorating a subclass mutates the
-    BASE class's list in place and leaves both `__dict__` entries pointing at the same
-    object (probed: `A.__dict__[...] is B.__dict__[...]` is True). Reading per
-    reversed-MRO `__dict__` while skipping an already-seen list *by identity* reports
-    that shared list exactly once instead of once per level.
-    """
+def test_a_subclass_mark_reaches_the_subclass_only(tmp_path: Path) -> None:
+    """Marking a subclass must not mark its base (#135): the subclass inherits the base's
+    marks through the reversed-MRO read, and the base keeps only its own."""
     entries = collect_source(
         tmp_path,
         "test_sharedmarks.py",
@@ -1090,8 +1083,7 @@ def test_inherited_rustest_class_marks_are_counted_once(tmp_path: Path) -> None:
     )
 
     by_name = {str(entry["qualname"]): entry for entry in entries}
-    # v1 has already merged both marks into the one shared list; the read path must
-    # not double it up into ['base', 'derived', 'base', 'derived'].
+    assert [mark["name"] for mark in by_name["TestBase.test_m"]["marks"]] == ["base"]
     assert [mark["name"] for mark in by_name["TestChild.test_m"]["marks"]] == [
         "base",
         "derived",

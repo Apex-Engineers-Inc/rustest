@@ -1162,27 +1162,14 @@ def _pytestmark_parametrized(obj: object) -> object:
 
 
 def _rustest_mark_specs(obj: object, *, consider_mro: bool) -> list[MarkSpec]:
-    """Read ``__rustest_marks__`` with the same reversed-MRO ``__dict__`` discipline.
-
-    For classes this deliberately mirrors `get_unpacked_marks`, for one extra reason:
-    ``decorators.py::MarkDecorator.__call__`` seeds its list with
-    ``getattr(func, "__rustest_marks__", [])``, so decorating a subclass **mutates the
-    base class's list in place** and leaves both classes' ``__dict__`` pointing at the
-    *same* object (issue #135; probed — ``A.__dict__[...] is B.__dict__[...]`` is
-    True).  Plain ``getattr`` would report the merged list once per level; walking
-    ``__dict__`` and skipping a list object already consumed (identity, not equality)
-    reads that corrupted state exactly once, so this path neither amplifies the bug
-    nor pretends it is not there.
-    """
+    """Read ``__rustest_marks__`` with the same reversed-MRO ``__dict__`` discipline as
+    `get_unpacked_marks`: each class holds only its own marks (``MarkDecorator.__call__``)."""
     mark_lists: list[object] = []
     if isinstance(obj, type) and consider_mro:
-        seen_ids: set[int] = set()
         for klass in reversed(obj.__mro__):
             raw = klass.__dict__.get("__rustest_marks__")
-            if raw is None or id(raw) in seen_ids:
-                continue
-            seen_ids.add(id(raw))
-            mark_lists.append(raw)
+            if raw is not None:
+                mark_lists.append(raw)
     elif isinstance(obj, type):
         raw = obj.__dict__.get("__rustest_marks__")
         if raw is not None:
