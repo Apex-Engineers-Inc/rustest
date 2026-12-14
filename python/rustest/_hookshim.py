@@ -187,8 +187,10 @@ from ._runtest import Stash
 __all__ = [
     "CONTROLLER_HOOKS",
     "NATIVE_HOOKS",
+    "NO_FALLBACK_ENV",
     "SESSION_END_HOOKS",
     "CollectionEffects",
+    "HookRaised",
     "HookRunner",
     "HookUnsupported",
     "ItemRecord",
@@ -206,6 +208,27 @@ class HookUnsupported(BaseException):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason: str = reason
+
+
+#: Set in a worker's environment under ``--no-pytest-fallback`` (``src/engine/collect.rs``
+#: ``NO_FALLBACK_ENV``; rename both together).
+NO_FALLBACK_ENV: Final = "RUSTEST_NO_PYTEST_FALLBACK"
+
+#: The session hooks an ordinary exception from which is pytest's INTERNALERROR (exit 3).
+_INTERNAL_ERROR_HOOKS: Final = frozenset(
+    {"pytest_configure", "pytest_sessionstart", "pytest_collection_modifyitems"}
+)
+
+
+class HookRaised(BaseException):
+    """A session hook raised, and nothing will hand the session to pytest: the worker reports
+    the cause (``__cause__``) as pytest's ``wrap_session`` does, an INTERNALERROR with its
+    traceback, and ends the session with exit 3.  ``pytest.fail()`` and ``pytest.skip()`` are
+    no exception there: ``wrap_session``'s ``except Failed`` is ``_pytest.main.Failed``.
+
+    ``BaseException`` so a hook's own ``except Exception`` cannot swallow it on its way out of a
+    nested call (a ``pytest_configure`` that registers a plugin replays the plugin's).
+    """
 
 
 @dataclass(frozen=True)
@@ -2720,7 +2743,7 @@ class HookRunner:
             _ = impl.func(*args)
         except HookUnsupported:
             return  # already recorded
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, HookRaised):
             raise
         except BaseException as exc:  # noqa: BLE001 - `pytest.skip`/`exit`, SystemExit, errors:
             # `pytest.exit()` before the session starts ("refuse to run unless ..."): pytest
@@ -2728,6 +2751,13 @@ class HookRunner:
             # (`_worker.main`). Anywhere later pytest's handling differs: hand off, below.
             if impl.hook in _SESSION_START_HOOKS and _is_exit(exc):
                 raise
+            # With nowhere to hand off, end the session as pytest's `wrap_session` does (#159):
+            # `pytest.exit()` with its banner and code, anything else via `HookRaised`. With
+            # fallback, pytest does that exactly, and also gets right a raise a shim gap caused.
+            if impl.hook in _INTERNAL_ERROR_HOOKS and os.environ.get(NO_FALLBACK_ENV) is not None:
+                if _is_exit(exc):
+                    raise
+                raise HookRaised from exc
             # pytest treats each differently (a skip here is not a test's outcome); hand off
             self._violate_quietly(f"raised {type(exc).__name__}: {exc}")
             return

@@ -2108,6 +2108,38 @@ def test_a_conftest_that_exits_at_configure_ends_the_session_as_pytest_does(
     assert "INTERNALERROR" not in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("workers", ["1", "2"])
+@pytest.mark.parametrize(
+    ("hook", "args"),
+    [
+        ("pytest_configure", "config"),
+        ("pytest_sessionstart", "session"),
+        ("pytest_collection_modifyitems", "config, items"),
+    ],
+)
+def test_a_session_hook_that_raises_is_an_internal_error_without_fallback(
+    tmp_path: Path, hook: str, args: str, workers: str
+):
+    """A conftest guard that raises ("the env var that picks the subset is malformed"): pytest
+    reports an INTERNALERROR with the traceback, runs no test and exits 3. Under
+    `--no-pytest-fallback` rustest must too, not note it and go green (#159)."""
+    tree = make_tree(
+        tmp_path,
+        "raise_" + hook,
+        {
+            "conftest.py": f"def {hook}({args}):\n    raise RuntimeError('boom from the guard')\n",
+            "test_a.py": "def test_a():\n    pass\n",
+            "test_b.py": "def test_b():\n    pass\n",
+        },
+    )
+    result = _rustest(tree, "--no-pytest-fallback", "-n", workers)
+    out = result.stdout + result.stderr
+    assert result.returncode == 3, out
+    assert out.count("INTERNALERROR> RuntimeError: boom from the guard") == 1, out
+    assert "passed" not in out, out
+    assert "NOTE: rustest's hook runtime" not in out, out
+
+
 def test_a_remembered_hand_off_is_forgotten_when_the_environment_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

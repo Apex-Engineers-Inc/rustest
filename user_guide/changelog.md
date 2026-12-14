@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A conftest hook that raises no longer passes under `--no-pytest-fallback`.** When
+  `pytest_configure`, `pytest_sessionstart` or `pytest_collection_modifyitems` raised, rustest
+  printed a note, skipped the hooks after it, ran every test and exited 0. It now does what
+  pytest does: prints the traceback as `INTERNALERROR>` lines, runs no test and exits 3. A
+  `pytest.exit()` in `pytest_collection_modifyitems` now ends the session too, with its return
+  code. Without the flag, such a session still goes to pytest, which reports the same.
+
 ## [1.0.2] - 2026-12-10
 
 ### Fixed

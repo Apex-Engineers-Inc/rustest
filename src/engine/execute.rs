@@ -834,6 +834,11 @@ pub fn run(
     } else {
         launcher
     };
+    let launcher = if options.pytest_fallback {
+        launcher
+    } else {
+        launcher.without_fallback()
+    };
     run_with_launcher(
         invocation_dir,
         args,

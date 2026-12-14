@@ -6043,6 +6043,18 @@ from rustest.decorators import Failed as _Failed, Skipped as _Skipped, XFailed a
 #: as an ordinary ``FAILED`` and runs the next test.  It re-raises during *collection* only.
 ABORT_EXCEPTIONS: Final[tuple[type[BaseException], ...]] = (KeyboardInterrupt, _Exit)
 
+
+class _NeverRaised(BaseException):
+    """Stands in for ``_hookshim.HookRaised`` while the hook runtime is not loaded."""
+
+
+def _hook_raised() -> type[BaseException]:
+    """``_hookshim.HookRaised``, looked up only while an exception is already propagating: a run
+    that never loaded the hook runtime cannot have raised one, and does not import it."""
+    shim = sys.modules.get("rustest._hookshim")
+    return cast("type[BaseException]", shim.HookRaised) if shim is not None else _NeverRaised
+
+
 #: The worker's exit code when a test called ``pytest.exit()``.
 #:
 #: Distinct from 0 (clean), 2 (protocol drift) and :data:`SHUTDOWN_TEARDOWN_EXIT` (3, a
@@ -9792,6 +9804,15 @@ def main() -> int:
             # outcome is exactly the false green this replaces.
             print(f"Exit: {exc}", file=sys.stderr)
             _exit_session(emit, exc.returncode)
+            return SESSION_EXIT_EXIT
+        except _hook_raised() as exc:
+            # A session hook raised under `--no-pytest-fallback` (#159): pytest's
+            # `wrap_session` runs no test, prints the traceback as `INTERNALERROR>` lines and
+            # exits 3.
+            cause = exc.__cause__ if exc.__cause__ is not None else exc
+            for line in "".join(traceback.format_exception(cause)).rstrip().splitlines():
+                print(f"INTERNALERROR> {line}", file=sys.stderr)
+            _exit_session(emit, 3)
             return SESSION_EXIT_EXIT
         except KeyboardInterrupt as exc:
             # A test raised it, or Ctrl-C reached this worker; pytest does not tell the two
