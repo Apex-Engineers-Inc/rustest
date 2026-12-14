@@ -1172,8 +1172,9 @@ def test_past_the_verified_releases_only_an_unchanged_plugin_is_emulated(
         _fallback, "installed_plugins", lambda: [("hypothesispytest", "hypothesis-6.999.0")]
     )
     assert _fallback.autoload_reasons([]) == [
-        "hypothesis's pytest plugin (hypothesis-6.999.0) is installed, and rustest emulates it "
-        + "only for hypothesis 6.140 to 6.170.x and later releases whose plugin is unchanged"
+        "rustest does not run the pytest plugin hypothesispytest (hypothesis-6.999.0; rustest"
+        + " checked hypothesis 6.140 to 6.170.x). If your tests do not need it, add"
+        + ' ignore_plugins = ["hypothesispytest"] under [tool.rustest] in pyproject.toml'
     ]
 
 
@@ -1191,11 +1192,15 @@ def test_an_unknown_plugin_is_a_reason_and_pytests_own_switches_remove_it(
     )
     monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
 
-    reasons = _fallback.autoload_reasons([])
-    assert [r.split(" ")[3] for r in reasons] == ["randomly", "pytest_x"]  # xdist is safe
-    assert "`-p no:randomly` disables it" in reasons[0]
+    # xdist is checked; the others share one line, ending in the one that opts out of them
+    assert _fallback.autoload_reasons([]) == [
+        "rustest does not run the pytest plugins randomly (pytest_randomly-4), pytest_x (x-1)."
+        + ' If your tests do not need them, add ignore_plugins = ["randomly", "pytest_x"]'
+        + " under [tool.rustest] in pyproject.toml"
+    ]
 
     assert _fallback.autoload_reasons(["randomly", "x"]) == []  # `no:x` also blocks `pytest_x`
+    assert _fallback.autoload_reasons([], ignored=["randomly", "x"]) == []  # matched the same way
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     assert _fallback.autoload_reasons([]) == []
 
@@ -1225,6 +1230,88 @@ def test_pytest_env_beyond_the_ported_release_hands_off(
         "the pytest plugin env (pytest_env-1.9.1) acts on the env_files ini option, and rustest "
         + "does not run it"
     ]
+    # 1.11.0's switch, read as pytest reads a bool
+    assert _fallback.autoload_reasons([], {"pytest_env_limit_to_rootdir": "false"}, root) == []
+    assert _fallback.autoload_reasons([], {"pytest_env_limit_to_rootdir": "true"}, root)
+
+    def acts_on() -> list[str]:
+        return [
+            r.split(" acts on ")[1].split(", and")[0]
+            for r in _fallback.autoload_reasons([], {}, root)
+        ]
+
+    pyproject.write_text('[tool.pytest_env]\nmerge_nested = true\nA = "1"\n')
+    assert acts_on() == ["[tool.pytest_env] merge_nested"]  # a key of the table, not a variable
+
+    # pytest-env looks past a pyproject.toml without the table, to the nearest one with it
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").write_text('[project]\nname = "x"\n')
+    pyproject.write_text('[tool.pytest_env]\nenv_files = [".env"]\n')
+    root = str(project)
+    assert acts_on() == ["[tool.pytest_env] env_files"]
+
+    # and reads `pytest.toml`'s top-level table first, which rustest does not apply
+    (project / "pytest.toml").write_text('[pytest_env]\nA = "1"\n')
+    assert acts_on() == ["the [pytest_env] table in pytest.toml"]
+
+
+def test_a_release_past_the_checked_ones_runs_only_with_the_checked_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """`CHECKED`'s newest release is compared at its own precision ("3" accepts any 3.x); a later
+    release is accepted only while its plugin's code has a checked fingerprint, read from where
+    the release is installed (a package's whole directory, a lone module's file)."""
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    assert _fallback.checked("xdist", "pytest_xdist-3.99.1")
+    assert not _fallback.checked("xdist", "pytest_xdist-4.0.0")
+    assert _fallback.checked("asyncio", "pytest_asyncio-0.21.0")  # older is as it was
+    assert _fallback.checked("instafail", "pytest_instafail-0.4.1.post0")
+
+    _dist(tmp_path, "syrupy-9.0.0", "[pytest11]\nsyrupy = syrupy\n")
+    (tmp_path / "syrupy" / "data").mkdir(parents=True)
+    (tmp_path / "syrupy" / "__init__.py").write_text("def pytest_addoption(parser): pass\n")
+    (tmp_path / "syrupy" / "data" / "session.py").write_text("FINISH = False  # a comment\n")
+    monkeypatch.setattr(sys, "path", [str(tmp_path)])
+    monkeypatch.setattr(_fallback, "installed_plugins", lambda: [("syrupy", "syrupy-9.0.0")])
+    code = _fallback.plugin_fingerprint(str(tmp_path), "syrupy")
+    assert code is not None
+    assert not _fallback.checked("syrupy", "syrupy-9.0.0")
+    assert _fallback.autoload_reasons([], {}, str(tmp_path / "project")) == [
+        "rustest does not run the pytest plugin syrupy (syrupy-9.0.0; rustest checked up to 7.0.4)."
+        + ' If your tests do not need it, add ignore_plugins = ["syrupy"] under [tool.rustest]'
+        + " in pyproject.toml"
+    ]
+    assert _fallback.autoload_reasons([], {}, str(tmp_path / "project"), ["syrupy"]) == []
+
+    monkeypatch.setitem(_fallback.CHECKED, "syrupy", ("7.0.4", frozenset({code})))
+    assert _fallback.checked("syrupy", "syrupy-9.0.0")  # the same code, released again
+    # a comment is not code; a change in any module of the package is
+    (tmp_path / "syrupy" / "data" / "session.py").write_text("FINISH = False\n")
+    assert _fallback.checked("syrupy", "syrupy-9.0.0")
+    (tmp_path / "syrupy" / "data" / "session.py").write_text("FINISH = True\n")
+    assert not _fallback.checked("syrupy", "syrupy-9.0.0")
+
+    # a plugin living in a library: only its own package counts (`faker/contrib/pytest/`)
+    _dist(tmp_path, "faker-99.0.0", "[pytest11]\nfaker = faker.contrib.pytest.plugin\n")
+    (tmp_path / "faker" / "contrib" / "pytest").mkdir(parents=True)
+    (tmp_path / "faker" / "providers.py").write_text("NAMES = ['a']\n")
+    (tmp_path / "faker" / "contrib" / "pytest" / "plugin.py").write_text("X = 1\n")
+    code = _fallback.plugin_fingerprint(str(tmp_path), "faker.contrib.pytest.plugin")
+    (tmp_path / "faker" / "providers.py").write_text("NAMES = ['a', 'b']\n")
+    assert _fallback.plugin_fingerprint(str(tmp_path), "faker.contrib.pytest.plugin") == code
+    assert _fallback.plugin_fingerprint(str(tmp_path), "missing.plugin") is None
+
+
+def test_the_installed_plugins_are_releases_rustest_checked() -> None:
+    """A dev dependency past its checked releases fails here first: check the new release,
+    then add it with ``scripts/plugin_fingerprints.py``."""
+    unchecked = [
+        (name, dist)
+        for name, dist in _REAL_INSTALLED_PLUGINS()
+        if name in _fallback.CHECKED and not _fallback.checked(name, dist)
+    ]
+    assert unchecked == []
 
 
 @pytest.mark.parametrize(("dist", "hands_off"), [("syrupy-7.0.4", True), ("syrupy-6.0.0", False)])
@@ -1282,11 +1369,24 @@ def test_a_plugin_that_only_the_environment_installs_is_handed_over_end_to_end(t
 
     handed = _rustest(tree)
     assert handed.returncode == 0, handed.stdout + handed.stderr
-    assert "the pytest plugin fakeplug (fakeplug-1.0) is installed" in handed.stderr
+    hint = 'add ignore_plugins = ["fakeplug"] under [tool.rustest] in pyproject.toml'
+    assert "rustest does not run the pytest plugin fakeplug (fakeplug-1.0)" in handed.stderr
+    assert hint in handed.stderr
     assert "fakeplug loaded" in handed.stdout  # pytest really loaded it
 
     blocked = _rustest(tree, "-p", "no:fakeplug")
     assert blocked.returncode == 0 and "handing this session" not in blocked.stderr
+
+    # the line the message gives is all it takes
+    (tree / "pyproject.toml").write_text('[tool.rustest]\nignore_plugins = ["fakeplug"]\n')
+    ignored = _rustest(tree)
+    assert ignored.returncode == 0 and "handing this session" not in ignored.stderr
+    assert "1 passed" in ignored.stdout + ignored.stderr
+
+    (tree / "pyproject.toml").write_text('[tool.rustest]\nignore_plugins = "fakeplug"\n')
+    wrong = _rustest(tree)
+    assert wrong.returncode == 4
+    assert "ignore_plugins must be a list of plugin names" in wrong.stderr
 
 
 def _site_plugin(name: str, module: str, source: str) -> dict[str, str]:

@@ -19,7 +19,7 @@ turns such a hand-off into an exit 4 with a message.
 | pytest-mock | Built in: the `mocker` fixture, ported from pytest-mock 3.15.1 |
 | pytest-timeout | Its `timeout` mark, `timeout` / `timeout_method` ini keys and `PYTEST_TIMEOUT` run natively when it is installed |
 | anyio | An `async def` test marked `anyio` runs natively on anyio's own runner, trio included |
-| pytest-env | Its `env` ini lines or `[tool.pytest_env]` table are applied before any worker starts |
+| pytest-env | Its `env` ini lines or `[tool.pytest_env]` table are applied before any worker starts. `.env` files, `merge_nested`, a table in `pytest.toml` and the newer entry forms (`unset`) hand the session to pytest |
 | pytest-sugar, pytest-instafail | Allowed, since they only change terminal output. rustest draws its own display ([CLI usage](cli.md#output-control)) |
 | pytest-rich, pytest-icdiff, pytest-codeblocks | Allowed. For markdown code blocks rustest has `--codeblocks` ([Markdown testing](markdown-testing.md)) |
 | pytest-json-report | Use `--report-json PATH` (a schema-2 JSON report) or `--llm` (JSONL) |
@@ -34,12 +34,27 @@ fixtures, or a flag or ini key switches them on. The full table is in
 ## Any other plugin
 
 An installed plugin rustest does not run (pytest-django, pytest-html, pytest-randomly,
-pytest-metadata, ...) hands the whole session to pytest. One line on stderr names the reason,
-then pytest's own output follows and its exit code is returned. See
+pytest-metadata, ...) hands the whole session to pytest. One line on stderr names it, then
+pytest's own output follows and its exit code is returned. See
 [when rustest hands a session to pytest](pytest-compat.md#when-rustest-hands-a-session-to-pytest).
 
-- `-p no:NAME`, or `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, keeps an installed plugin out and the
-  session on rustest, as it does in pytest.
+The plugins above were checked release by release. A release newer than the ones rustest
+checked runs on rustest only while its plugin's code is unchanged; otherwise it hands off too,
+and the line says which release rustest checked.
+
+If your tests do not need a plugin that is installed, say so, and the session stays on rustest.
+The hand-off line gives you the line to add:
+
+```toml
+[tool.rustest]
+ignore_plugins = ["html", "randomly"]
+```
+
+- Names are the plugin's entry-point names, as the hand-off line prints them (`html` for
+  pytest-html). pytest still loads the plugin; only rustest runs without it.
+- A plugin rustest sees in use still hands off: a test using one of its marks or fixtures, or
+  a flag or ini key that switches it on.
+- `-p no:NAME`, or `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, keeps a plugin out of pytest as well.
 - `-p NAME` loads a plugin, so it hands off.
 - `--no-pytest-fallback` turns the hand-off off.
 
