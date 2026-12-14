@@ -2208,6 +2208,81 @@ def test_a_conftest_that_exits_at_configure_ends_the_session_as_pytest_does(
     assert "INTERNALERROR" not in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("workers", ["1", "2"])
+@pytest.mark.parametrize(
+    ("hook", "args"),
+    [
+        ("pytest_configure", "config"),
+        ("pytest_sessionstart", "session"),
+        ("pytest_collection_modifyitems", "config, items"),
+    ],
+)
+def test_a_session_hook_that_raises_is_an_internal_error_without_fallback(
+    tmp_path: Path, hook: str, args: str, workers: str
+):
+    """A conftest guard that raises ("the env var that picks the subset is malformed"): pytest
+    reports an INTERNALERROR with the traceback, runs no test and exits 3. Under
+    `--no-pytest-fallback` rustest must too, not note it and go green (#159)."""
+    tree = make_tree(
+        tmp_path,
+        "raise_" + hook,
+        {
+            "conftest.py": f"def {hook}({args}):\n    raise RuntimeError('boom from the guard')\n",
+            "test_a.py": "def test_a():\n    pass\n",
+            "test_b.py": "def test_b():\n    pass\n",
+        },
+    )
+    result = _rustest(tree, "--no-pytest-fallback", "-n", workers)
+    out = result.stdout + result.stderr
+    assert result.returncode == 3, out
+    assert out.count("INTERNALERROR> RuntimeError: boom from the guard") == 1, out
+    assert "passed" not in out, out
+    assert "NOTE: rustest's hook runtime" not in out, out
+
+
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_a_late_conftests_configure_that_raises_is_a_collection_error_without_fallback(
+    tmp_path: Path, workers: str
+):
+    """A conftest below the initial ones is loaded by its directory's collector, so pytest
+    reports its raising `pytest_configure` as that directory's collection error: exit 2."""
+    tree = make_tree(
+        tmp_path,
+        "late_raise",
+        {
+            "test_root.py": "def test_root():\n    pass\n",
+            "sub/conftest.py": "def pytest_configure(config):\n    raise RuntimeError('late boom')\n",
+            "sub/test_a.py": "def test_a():\n    pass\n",
+            "sub/test_b.py": "def test_b():\n    pass\n",
+        },
+    )
+    result = _rustest(tree, "--no-pytest-fallback", "-n", workers)
+    out = result.stdout + result.stderr
+    assert result.returncode == 2, out
+    assert "ERROR collecting sub/test_a.py" in out, out
+    assert "ERROR collecting sub/test_b.py" in out, out  # not only the first file under it
+    assert "RuntimeError: late boom" in out, out
+    assert "passed" not in out, out
+
+
+def test_an_inherited_no_fallback_variable_does_not_stop_the_hand_off(tmp_path: Path):
+    """A rustest run inside a `--no-pytest-fallback` run's test inherits its environment; with
+    fallback on, it must still hand a raising hook's session to pytest."""
+    tree = make_tree(
+        tmp_path,
+        "inherited",
+        {
+            "conftest.py": "def pytest_configure(config):\n    raise RuntimeError('boom')\n",
+            "test_a.py": "def test_a():\n    pass\n",
+        },
+    )
+    env = clean_env()
+    env["RUSTEST_NO_PYTEST_FALLBACK"] = "1"
+    result = run([sys.executable, "-m", "rustest"], tree, env)
+    out = result.stdout + result.stderr
+    assert "handing this session to pytest" in out, out
+
+
 def test_a_remembered_hand_off_is_forgotten_when_the_environment_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

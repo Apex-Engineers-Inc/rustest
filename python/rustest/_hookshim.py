@@ -187,8 +187,10 @@ from ._runtest import Stash
 __all__ = [
     "CONTROLLER_HOOKS",
     "NATIVE_HOOKS",
+    "NO_FALLBACK_ENV",
     "SESSION_END_HOOKS",
     "CollectionEffects",
+    "HookRaised",
     "HookRunner",
     "HookUnsupported",
     "ItemRecord",
@@ -206,6 +208,27 @@ class HookUnsupported(BaseException):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason: str = reason
+
+
+#: ``"1"`` in a worker's environment under ``--no-pytest-fallback``, ``"0"`` otherwise
+#: (``src/engine/collect.rs`` ``NO_FALLBACK_ENV``; rename both together).
+NO_FALLBACK_ENV: Final = "RUSTEST_NO_PYTEST_FALLBACK"
+
+#: The session hooks an ordinary exception from which is pytest's INTERNALERROR (exit 3).
+_INTERNAL_ERROR_HOOKS: Final = frozenset(
+    {"pytest_configure", "pytest_sessionstart", "pytest_collection_modifyitems"}
+)
+
+
+class HookRaised(BaseException):
+    """A session hook raised, and nothing will hand the session to pytest: the worker reports
+    the cause (``__cause__``) as pytest's ``wrap_session`` does, an INTERNALERROR with its
+    traceback, and ends the session with exit 3.  ``pytest.fail()`` and ``pytest.skip()`` are
+    no exception there: ``wrap_session``'s ``except Failed`` is ``_pytest.main.Failed``.
+
+    ``BaseException`` so a hook's own ``except Exception`` cannot swallow it on its way out of a
+    nested call (a ``pytest_configure`` that registers a plugin replays the plugin's).
+    """
 
 
 @dataclass(frozen=True)
@@ -2462,7 +2485,9 @@ class HookRunner:
                 pluginmanager=_Shim(self._st, "pluginmanager"),
             )
         if self._configured and "pytest_configure" in impls:
-            self._call(impls["pytest_configure"], config=self._config)
+            # Outside any hook, this is a conftest collection found below the initial ones.
+            late = not self._st.active
+            self._call(impls["pytest_configure"], late, config=self._config)
 
     def _refuse(self, label: str, hook: str, why: str) -> None:
         self._st.where = f"{label}::{hook}"
@@ -2704,7 +2729,7 @@ class HookRunner:
             return str(_getattribute(survivor, "_path")) if survivor is not None else "a shim"
         return None
 
-    def _call(self, impl: _Impl, **available: object) -> None:
+    def _call(self, impl: _Impl, late: bool = False, /, **available: object) -> None:
         """Call one hook as pluggy does: the parameters without defaults, positionally."""
         st = self._st
         # Re-entrant: a `pytest_configure` that registers a plugin object replays the object's
@@ -2720,7 +2745,7 @@ class HookRunner:
             _ = impl.func(*args)
         except HookUnsupported:
             return  # already recorded
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, HookRaised):
             raise
         except BaseException as exc:  # noqa: BLE001 - `pytest.skip`/`exit`, SystemExit, errors:
             # `pytest.exit()` before the session starts ("refuse to run unless ..."): pytest
@@ -2728,6 +2753,15 @@ class HookRunner:
             # (`_worker.main`). Anywhere later pytest's handling differs: hand off, below.
             if impl.hook in _SESSION_START_HOOKS and _is_exit(exc):
                 raise
+            # With nowhere to hand off, end the session as pytest's `wrap_session` does (#159):
+            # `pytest.exit()` with its banner and code, anything else via `HookRaised`. With
+            # fallback, pytest does that exactly, and also gets right a raise a shim gap caused.
+            if impl.hook in _INTERNAL_ERROR_HOOKS and os.environ.get(NO_FALLBACK_ENV) == "1":
+                # A late conftest's raise is that directory's collection error, as pytest
+                # loads such a conftest inside the directory's collector.
+                if late or _is_exit(exc):
+                    raise
+                raise HookRaised from exc
             # pytest treats each differently (a skip here is not a test's outcome); hand off
             self._violate_quietly(f"raised {type(exc).__name__}: {exc}")
             return

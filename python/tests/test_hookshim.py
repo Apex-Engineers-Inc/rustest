@@ -52,7 +52,9 @@ import pytest
 
 from rustest._hookshim import (
     NATIVE_HOOKS,
+    NO_FALLBACK_ENV,
     CollectionEffects,
+    HookRaised,
     HookRunner,
     HookUnsupported,
     ItemRecord,
@@ -1361,11 +1363,12 @@ def test_hooks_are_called_as_pluggy_calls_them(
     ["pytest.skip('s')", "pytest.fail('f')", "pytest.exit('e')", "raise SystemExit(3)"],
 )
 def test_an_outcome_or_exit_raised_by_a_hook_is_a_hand_off(
-    tmp_path: Path, hook: str, body: str
+    tmp_path: Path, hook: str, body: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """pytest treats ``skip`` / ``fail`` / ``exit`` / ``SystemExit`` out of a hook each its own
     way (a skip there is not a test's outcome); none is emulated, all are recorded -- except
     ``exit`` before the session starts, which ends it (the worker prints pytest's banner)."""
+    monkeypatch.delenv(NO_FALLBACK_ENV, raising=False)  # as under a `--no-pytest-fallback` run
     argument = "config" if hook == "pytest_configure" else "items"
     module = _module(
         tmp_path,
@@ -1388,6 +1391,44 @@ def test_an_outcome_or_exit_raised_by_a_hook_is_a_hand_off(
         _ = _modify(runner, [_record("a.py::t")])
 
     assert len(runner.reasons) == 1 and f"{hook} raised " in runner.reasons[0]
+
+
+@pytest.mark.parametrize("hook", ["pytest_configure", "pytest_collection_modifyitems"])
+@pytest.mark.parametrize(
+    "body",
+    ["raise RuntimeError('boom')", "pytest.skip('s')", "pytest.fail('f')", "pytest.exit('e')"],
+)
+def test_a_hook_that_raises_without_fallback_ends_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str, body: str
+) -> None:
+    """Under ``--no-pytest-fallback`` nothing hands off, so a raise ends the session as pytest's
+    ``wrap_session`` does (#159): ``exit`` as itself, anything else as an INTERNALERROR."""
+    monkeypatch.setenv(NO_FALLBACK_ENV, "1")
+    argument = "config" if hook == "pytest_configure" else "items"
+    module = _module(
+        tmp_path,
+        "raises",
+        f"from rustest.compat import pytest\ndef {hook}({argument}):\n    {body}\n",
+    )
+    runner = _runner()
+    runner.register("conftest.py", module)
+
+    def call() -> None:
+        if hook == "pytest_configure":
+            runner.configure()
+        else:
+            _ = _modify(runner, [_record("a.py::t")])
+
+    if body.startswith("pytest.exit"):
+        from rustest.compat.pytest import Exit
+
+        with pytest.raises(Exit, match="e"):
+            call()
+    else:
+        with pytest.raises(HookRaised) as raised:
+            call()
+        assert raised.value.__cause__ is not None
+    assert runner.reasons == []
 
 
 def test_a_keyboard_interrupt_in_a_hook_is_not_swallowed(tmp_path: Path) -> None:

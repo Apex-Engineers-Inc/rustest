@@ -396,6 +396,11 @@ pub const MODIFY_ITEMS_DISAGREE: &str =
 /// commit**.
 pub const CAPTURE_ENV: &str = "RUSTEST_CAPTURE";
 
+/// `"1"` in a worker's environment under [`WorkerLauncher::without_fallback`], `"0"` otherwise;
+/// read by `python/rustest/_hookshim.py` (`NO_FALLBACK_ENV`). Rename both together. Always
+/// set, so a rustest run inside a test never inherits the outer run's value.
+pub const NO_FALLBACK_ENV: &str = "RUSTEST_NO_PYTEST_FALLBACK";
+
 /// The "a rustest run is in progress" flag, set for every worker.
 ///
 /// Real suites branch on it — rustest's own `tests/integration/*` skip themselves under it,
@@ -409,7 +414,10 @@ impl WorkerLauncher {
         Self {
             program: python_executable.to_string(),
             args: vec!["-m".to_string(), "rustest._worker".to_string()],
-            envs: vec![(RUNNING_ENV.to_string(), "1".to_string())],
+            envs: vec![
+                (RUNNING_ENV.to_string(), "1".to_string()),
+                (NO_FALLBACK_ENV.to_string(), "0".to_string()),
+            ],
             hooks: Arc::default(),
             modify_items: Arc::default(),
             session_hooks: Arc::default(),
@@ -426,6 +434,16 @@ impl WorkerLauncher {
     /// a pool.  Documented divergence from pytest, which writes straight to the terminal.
     pub fn without_capture(mut self) -> Self {
         self.envs.push((CAPTURE_ENV.to_string(), "no".to_string()));
+        self
+    }
+
+    /// `--no-pytest-fallback`: a `pytest_configure`, `pytest_sessionstart` or
+    /// `pytest_collection_modifyitems` that raises ends the session as pytest's INTERNALERROR
+    /// (exit 3), where with fallback it is a reason to hand the session to pytest (#159).
+    /// Pushed after `module`'s `"0"`, which it overrides: `Command::envs` applies in order.
+    pub fn without_fallback(mut self) -> Self {
+        self.envs
+            .push((NO_FALLBACK_ENV.to_string(), "1".to_string()));
         self
     }
 
@@ -590,7 +608,11 @@ pub fn collect(
     collect_with_launcher(
         invocation_dir,
         args,
-        &WorkerLauncher::module(python_executable),
+        &if options.pytest_fallback {
+            WorkerLauncher::module(python_executable)
+        } else {
+            WorkerLauncher::module(python_executable).without_fallback()
+        },
         workers,
         options,
     )
@@ -3234,21 +3256,26 @@ impl Worker {
             ))),
             // `pytest.exit()` in `pytest_configure` / `pytest_sessionstart`; the worker exits
             // next, so its stderr (the `Exit: <reason>` banner) is complete once it is reaped.
-            WorkerResponse::SessionExit { returncode, .. } => {
-                if !self.reaped {
-                    let _ = self.child.wait();
-                    self.reaped = true;
-                }
-                Err(CollectError::Exited {
-                    worker: self.index,
-                    returncode,
-                    stderr: self.diagnostics(),
-                })
-            }
+            WorkerResponse::SessionExit { returncode, .. } => Err(self.exited(returncode)),
             other => Err(self.handshake_error(format!(
                 "expected `ready`, got `{}`",
                 response_op(&other)
             ))),
+        }
+    }
+
+    /// The worker ended the session before any test ran and exits next: `pytest.exit()` in
+    /// `pytest_configure` / `pytest_sessionstart`, or a session hook that raised under
+    /// `--no-pytest-fallback` (exit 3). Its stderr is complete once it is reaped.
+    fn exited(&mut self, returncode: Option<i32>) -> CollectError {
+        if !self.reaped {
+            let _ = self.child.wait();
+            self.reaped = true;
+        }
+        CollectError::Exited {
+            worker: self.index,
+            returncode,
+            stderr: self.diagnostics(),
         }
     }
 
@@ -3394,6 +3421,8 @@ impl Worker {
                 }
                 Ok(hooks)
             }
+            // A late conftest's replayed `pytest_configure` raised under `--no-pytest-fallback`.
+            Ok(WorkerResponse::SessionExit { returncode, .. }) => Err(self.exited(returncode)),
             Ok(other) => Err(self.protocol(
                 first,
                 format!(
@@ -3459,6 +3488,8 @@ impl Worker {
                 marks,
                 reasons: hooks,
             }),
+            // The hook raised under `--no-pytest-fallback`.
+            Ok(WorkerResponse::SessionExit { returncode, .. }) => Err(self.exited(returncode)),
             Ok(other) => Err(self.protocol(
                 here,
                 format!("expected `items_modified`, got `{}`", response_op(&other)),
