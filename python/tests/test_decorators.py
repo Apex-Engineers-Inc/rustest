@@ -407,3 +407,21 @@ def test_skipif_takes_several_conditions_as_pytest_does() -> None:
     assert (many.args, many.kwargs) == ((False, True), {"reason": "second holds"})
     legacy = mark.skipif(True, "why")
     assert (legacy.args, legacy.kwargs) == ((True,), {"reason": "why"})
+
+
+def test_marking_a_wrapper_leaves_the_wrapped_function_alone() -> None:
+    """``functools.wraps`` copies ``__dict__``, mark list included; marking the wrapper must
+    not mark the function it wraps (#135)."""
+    import functools
+
+    @mark.inner
+    def inner() -> None:
+        pass
+
+    @functools.wraps(inner)
+    def outer() -> None:
+        pass
+
+    _ = mark.outer(outer)
+    assert [m["name"] for m in getattr(inner, "__rustest_marks__")] == ["inner"]
+    assert [m["name"] for m in getattr(outer, "__rustest_marks__")] == ["inner", "outer"]
