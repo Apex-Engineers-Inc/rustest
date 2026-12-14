@@ -299,7 +299,7 @@ pytest's exit codes:
 | `0` | All tests passed |
 | `1` | One or more tests failed, or coverage fell below `--cov-fail-under` |
 | `2` | Interrupted: a collection error, or `pytest.exit()` |
-| `3` | Internal error: the worker pool failed (a worker died, or the pool could not start), and the line on stderr starts `INTERNALERROR:`; or, under `--no-pytest-fallback`, a `pytest_configure`, `pytest_sessionstart` or `pytest_collection_modifyitems` hook raised, shown as pytest shows it (`INTERNALERROR>` lines) |
+| `3` | Internal error: the worker pool failed (a worker died, or the pool could not start), and the line on stderr starts `INTERNALERROR:`; or, under `--no-pytest-fallback`, a `pytest_configure`, `pytest_sessionstart` or `pytest_collection_modifyitems` hook that rustest's hook runtime ran raised, shown as pytest shows it (`INTERNALERROR>` lines) |
 | `4` | Usage error |
 | `5` | No tests were collected |
 
