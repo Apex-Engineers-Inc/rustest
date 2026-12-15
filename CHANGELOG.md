@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`--collect-only` lists what a run would run.** A conftest
+  `pytest_collection_modifyitems` that deselects or reorders tests now applies to the listing
+  too. Before, `--no-pytest-fallback --collect-only` listed every collected test with a note
+  that the hook was not applied, and without that flag the session went to pytest. It also no
+  longer crashes with `index out of bounds` when rustest can list every test without importing
+  it but a conftest mentions a `pytest_` hook.
 - **Marking a subclass no longer marks its base class.** With `@mark.fast` on
   `class TestB(TestA)`, the mark also landed on `TestA`, so `-m fast` selected `TestA`'s tests
   too, and an `xfail` on the subclass changed the base class's results. A class now carries only

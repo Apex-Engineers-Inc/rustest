@@ -56,7 +56,7 @@ use crate::engine::cache::{
 };
 use crate::engine::collect::{
     assemble, cut_slices, handed_worker, initial_conftests_may_need_one_process, modify_items_line,
-    plan, spawn_pool, spawn_probe, CollectError, Dispatch, FileOutcome, ItemEffects,
+    plan, spawn_pool, spawn_probe, Assembled, CollectError, Dispatch, FileOutcome, ItemEffects,
     SessionEndReport, Worker, WorkerLauncher, IMPORT_FAILURE_PREFIX, MODIFY_ITEMS_DISAGREE,
 };
 use crate::engine::manifest::{CollectedTest, CollectionErrorEntry};
@@ -955,8 +955,8 @@ fn failed_reports<'a>(outcomes: impl Iterator<Item = &'a TestOutcome>) -> usize 
         .sum()
 }
 
-/// One `pytest_collection_modifyitems` stage as [`stage`] sees it.
-enum Modified {
+/// One `pytest_collection_modifyitems` stage as [`select_around_hooks`] sees it.
+pub(crate) enum Modified {
     /// No hook ran, or none may be applied: the list is as it was.
     Unchanged,
     Effects(ItemEffects),
@@ -964,8 +964,9 @@ enum Modified {
     HandOff(Vec<String>),
 }
 
-/// The callback [`stage`] runs each `pytest_collection_modifyitems` stage through.
-type Modify<'a> = dyn FnMut(u8, &[CollectedTest]) -> Result<Modified, RunError> + 'a;
+/// The callback [`select_around_hooks`] runs each `pytest_collection_modifyitems` stage
+/// through.
+pub(crate) type Modify<'a> = dyn FnMut(u8, &[CollectedTest]) -> Result<Modified, RunError> + 'a;
 
 /// Run one `pytest_collection_modifyitems` stage on **every** worker, over the same list, and
 /// demand one answer (DESIGN-2 §1.3): that is serial pytest's single list and xdist's
@@ -986,11 +987,7 @@ fn modify_items(
     let Some(txs) = txs else {
         return Ok(Modified::Unchanged);
     };
-    let records: Vec<serde_json::Value> = tests
-        .iter()
-        .map(|test| test.record.clone().unwrap_or(serde_json::Value::Null))
-        .collect();
-    let line: Arc<str> = modify_items_line(stage_number, records, commit).into();
+    let line: Arc<str> = modify_items_line(stage_number, tests, commit).into();
     let mut pending = Vec::with_capacity(txs.len());
     for tx in txs {
         let (reply, answer) = channel();
@@ -1008,6 +1005,16 @@ fn modify_items(
             Err(_) => return Err(RunError::Collect(CollectError::WorkerPanicked { worker })),
         }
     }
+    Ok(settle(answers, launcher, options.pytest_fallback))
+}
+
+/// Every worker's answer to one stage, made one: a reason in any answer, or two different
+/// answers, hands off when `pytest_fallback` allows it, and otherwise is noted and dropped.
+pub(crate) fn settle(
+    answers: Vec<ItemEffects>,
+    launcher: &WorkerLauncher,
+    pytest_fallback: bool,
+) -> Modified {
     let mut reasons: Vec<String> = answers
         .iter()
         .flat_map(|answer| answer.reasons.iter().cloned())
@@ -1019,16 +1026,16 @@ fn modify_items(
     }
     if !reasons.is_empty() {
         launcher.note_hooks(&reasons);
-        return Ok(if options.pytest_fallback {
+        return if pytest_fallback {
             Modified::HandOff(reasons)
         } else {
             Modified::Unchanged
-        });
+        };
     }
-    Ok(answers
+    answers
         .into_iter()
         .next()
-        .map_or(Modified::Unchanged, Modified::Effects))
+        .map_or(Modified::Unchanged, Modified::Effects)
 }
 
 /// Give each late teardown error (a scope drained after its test's result went out) to the
@@ -1045,6 +1052,22 @@ fn attach_late_teardowns(results: &mut [(usize, TestOutcome)], late: Vec<LateTea
     }
 }
 
+/// The files the other workers own, which `worker` imports before a
+/// `pytest_collection_modifyitems` runs in several workers (xdist's model).
+pub(crate) fn others_files(assignments: &[Vec<(usize, PathBuf)>], worker: usize) -> Vec<PathBuf> {
+    let own = &assignments[worker];
+    let mut seen = std::collections::HashSet::new();
+    assignments
+        .iter()
+        .enumerate()
+        .filter(|(owner, _)| *owner != worker)
+        .flat_map(|(_, files)| files.iter())
+        // A split file is in several lists, its own worker's among them.
+        .filter(|(target, _)| !own.iter().any(|(mine, _)| mine == target) && seen.insert(*target))
+        .map(|(_, path)| path.clone())
+        .collect()
+}
+
 /// Have every worker import the files the others own ([`ToWorker::Import`]), and wait.
 fn import_everywhere(
     txs: &[Sender<ToWorker>],
@@ -1052,19 +1075,7 @@ fn import_everywhere(
 ) -> Result<(), CollectError> {
     let mut pending = Vec::with_capacity(txs.len());
     for (worker, tx) in txs.iter().enumerate() {
-        let own = &assignments[worker];
-        let mut seen = std::collections::HashSet::new();
-        let files = assignments
-            .iter()
-            .enumerate()
-            .filter(|(owner, _)| *owner != worker)
-            .flat_map(|(_, files)| files.iter())
-            // A split file is in several lists, its own worker's among them.
-            .filter(|(target, _)| {
-                !own.iter().any(|(mine, _)| mine == target) && seen.insert(*target)
-            })
-            .map(|(_, path)| path.clone())
-            .collect();
+        let files = others_files(assignments, worker);
         let (reply, answer) = channel();
         let _ = tx.send(ToWorker::Import { files, reply });
         pending.push(answer);
@@ -2448,6 +2459,77 @@ impl Staged {
     }
 }
 
+/// What [`select_around_hooks`] left of an assembled list.
+pub(crate) enum Selected {
+    /// The survivors, as indices into the list, in the hooks' order; and how many pytest
+    /// counts as deselected.
+    Kept(Vec<usize>, usize),
+    /// A hook only pytest can answer for, with fallback on.
+    HandOff(Vec<String>),
+}
+
+/// The hooks and `-k`/`-m`, as a run and `--collect-only` both apply them (#161), so the
+/// listing is the set a run would run.
+pub(crate) fn select_around_hooks(
+    assembled: &mut Assembled,
+    keyword: Option<&str>,
+    mark: Option<&str>,
+    deselect: &[String],
+    modify: &mut Modify<'_>,
+) -> Result<Selected, RunError> {
+    // The hook runtime's `pytest_collection_modifyitems`, around `-k`/`-m` exactly as pluggy
+    // orders it (`_hookshim.py`'s order contract): stage 1, the `tryfirst` and plain
+    // implementations, sees what the `--lf` filter left; pytest's own selection is a
+    // plain implementation registered before any conftest, so it runs next; stage 2, the
+    // `trylast` ones, sees what selection kept; `--lf`/`--ff` wrap them all.
+    let mut deselected = 0;
+    let everything: Vec<usize> = (0..assembled.tests.len()).collect();
+    match modify(1, &assembled.tests)? {
+        Modified::Unchanged => {}
+        Modified::HandOff(reasons) => return Ok(Selected::HandOff(reasons)),
+        Modified::Effects(effects) => {
+            let (kept, removed) = apply_effects(&mut assembled.tests, &everything, &effects)?;
+            deselected += removed;
+            assembled.tests = kept
+                .iter()
+                .map(|&index| assembled.tests[index].clone())
+                .collect();
+            assembled.origin = kept.iter().map(|&index| assembled.origin[index]).collect();
+        }
+    }
+
+    // Selection is compiled and applied first even when nothing will run, because pytest
+    // does: `pytest_collection_modifyitems` is called from inside `perform_collect`, i.e.
+    // *before* `pytest_runtestloop` can interrupt, so a malformed `-k` is a usage error (4)
+    // that outranks the collection error (2).
+    let mut keep = select_mask(&assembled.tests, keyword, mark)?;
+    crate::engine::selection::drop_prefixed(&mut keep, &assembled.tests, deselect);
+    deselected += keep.iter().filter(|keep| !**keep).count();
+
+    // `--lf`/`--ff` run **after** `-k`/`-m`.  `LFPlugin.pytest_collection_modifyitems` is a
+    // `wrapper=True, tryfirst=True` hookimpl whose body is *after* the `yield`, so it sees
+    // the item list every other `pytest_collection_modifyitems` — the mark plugin's keyword
+    // and mark deselection among them — has already filtered.  Applying it first would let
+    // `--lf -k something-else` resurrect deselected tests.
+    let mut surviving: Vec<usize> = (0..assembled.tests.len())
+        .filter(|index| keep[*index])
+        .collect();
+    let offered: Vec<CollectedTest> = surviving
+        .iter()
+        .map(|&index| assembled.tests[index].clone())
+        .collect();
+    match modify(2, &offered)? {
+        Modified::Unchanged => {}
+        Modified::HandOff(reasons) => return Ok(Selected::HandOff(reasons)),
+        Modified::Effects(effects) => {
+            let (kept, removed) = apply_effects(&mut assembled.tests, &surviving, &effects)?;
+            deselected += removed;
+            surviving = kept;
+        }
+    }
+    Ok(Selected::Kept(surviving, deselected))
+}
+
 /// Assemble, select, and work out who runs what — the whole of the main thread's job at the
 /// barrier.
 #[allow(clippy::too_many_arguments)]
@@ -2556,56 +2638,11 @@ fn stage(
             .origin
             .retain(|_| flags.next().copied().unwrap_or(true));
     }
-    // The hook runtime's `pytest_collection_modifyitems`, around `-k`/`-m` exactly as pluggy
-    // orders it (`_hookshim.py`'s order contract): stage 1, the `tryfirst` and plain
-    // implementations, sees what the `--lf` filter above left; pytest's own selection is a
-    // plain implementation registered before any conftest, so it runs next; stage 2, the
-    // `trylast` ones, sees what selection kept; `--lf`/`--ff` wrap them all.
-    let mut deselected = 0;
-    let everything: Vec<usize> = (0..assembled.tests.len()).collect();
-    match modify(1, &assembled.tests)? {
-        Modified::Unchanged => {}
-        Modified::HandOff(reasons) => return Ok(Staged::handed_off(reasons, pool_size)),
-        Modified::Effects(effects) => {
-            let (kept, removed) = apply_effects(&mut assembled.tests, &everything, &effects)?;
-            deselected += removed;
-            assembled.tests = kept
-                .iter()
-                .map(|&index| assembled.tests[index].clone())
-                .collect();
-            assembled.origin = kept.iter().map(|&index| assembled.origin[index]).collect();
-        }
-    }
-
-    // Selection is compiled and applied first even when nothing will run, because pytest
-    // does: `pytest_collection_modifyitems` is called from inside `perform_collect`, i.e.
-    // *before* `pytest_runtestloop` can interrupt, so a malformed `-k` is a usage error (4)
-    // that outranks the collection error (2).
-    let mut keep = select_mask(&assembled.tests, keyword, mark)?;
-    crate::engine::selection::drop_prefixed(&mut keep, &assembled.tests, deselect);
-    deselected += keep.iter().filter(|keep| !**keep).count();
-
-    // `--lf`/`--ff` run **after** `-k`/`-m`.  `LFPlugin.pytest_collection_modifyitems` is a
-    // `wrapper=True, tryfirst=True` hookimpl whose body is *after* the `yield`, so it sees
-    // the item list every other `pytest_collection_modifyitems` — the mark plugin's keyword
-    // and mark deselection among them — has already filtered.  Applying it first would let
-    // `--lf -k something-else` resurrect deselected tests.
-    let mut surviving: Vec<usize> = (0..assembled.tests.len())
-        .filter(|index| keep[*index])
-        .collect();
-    let offered: Vec<CollectedTest> = surviving
-        .iter()
-        .map(|&index| assembled.tests[index].clone())
-        .collect();
-    match modify(2, &offered)? {
-        Modified::Unchanged => {}
-        Modified::HandOff(reasons) => return Ok(Staged::handed_off(reasons, pool_size)),
-        Modified::Effects(effects) => {
-            let (kept, removed) = apply_effects(&mut assembled.tests, &surviving, &effects)?;
-            deselected += removed;
-            surviving = kept;
-        }
-    }
+    let (surviving, mut deselected) =
+        match select_around_hooks(&mut assembled, keyword, mark, deselect, modify)? {
+            Selected::Kept(surviving, deselected) => (surviving, deselected),
+            Selected::HandOff(reasons) => return Ok(Staged::handed_off(reasons, pool_size)),
+        };
     let kept_by_selection = surviving.len();
     let order = last_failed_order(
         surviving
