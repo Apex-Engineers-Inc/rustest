@@ -1458,7 +1458,19 @@ fn collect_with_launcher(
     let _ = select_mask(&[], options.keyword.as_deref(), options.mark.as_deref())
         .map_err(CollectError::Selection)?;
 
-    let dispatch = plan_with_options(invocation_dir, args, workers, options)?;
+    let mut dispatch = plan_with_options(invocation_dir, args, workers, options)?;
+    // Tier S answered every file, but only a worker importing the conftests can find a
+    // `pytest_collection_modifyitems` in them (#161): one worker, with no files of its own.
+    let hook_runtime = matches!(
+        &dispatch.init,
+        WorkerRequest::Init {
+            hook_runtime: true,
+            ..
+        }
+    );
+    if hook_runtime && dispatch.assignments.is_empty() {
+        dispatch.assignments.push(Vec::new());
+    }
 
     let pool = match spawn_pool(
         &dispatch,
@@ -1535,23 +1547,7 @@ fn collect_with_launcher(
             return Err(err);
         }
     };
-    // Tier S lists a file without importing it, so its tests carry no record for the hook to
-    // see: collect again with every file imported, as a run does (#161).
-    // ponytail: such a tree is collected twice; route it to Tier D up front if that shows.
-    let static_answered = dispatch
-        .static_tests
-        .iter()
-        .flatten()
-        .any(|tests| !tests.is_empty());
-    if launcher.modifies_items() && static_answered {
-        quit_all(&mut alive);
-        let options = CollectOptions {
-            tier: TierMode::DynamicOnly,
-            ..options.clone()
-        };
-        return collect_with_launcher(invocation_dir, args, launcher, workers, &options);
-    }
-    // The pool's own failures win (above); past them, a hook only pytest can run means
+    // The pool's collection failures win (above); past them, a hook only pytest can run means
     // nothing rustest collected is the answer, so none of it is offered.
     // A `workerinput` check too: the plugin it guards is registered in pytest's one process,
     // and its session-end hooks with it.
@@ -1593,6 +1589,23 @@ fn collect_with_launcher(
             return Ok(handed(hooks));
         }
     }
+    // Tier S lists a file without importing it, so its tests carry no record for the hook to
+    // see: collect again with every file imported, as a run does (#161).
+    // ponytail: such a tree is collected twice (its conftests configure twice); route it to
+    // Tier D up front if that shows.
+    let static_answered = dispatch
+        .static_tests
+        .iter()
+        .flatten()
+        .any(|tests| !tests.is_empty());
+    if launcher.modifies_items() && static_answered {
+        quit_all(&mut alive);
+        let options = CollectOptions {
+            tier: TierMode::DynamicOnly,
+            ..options.clone()
+        };
+        return collect_with_launcher(invocation_dir, args, launcher, workers, &options);
+    }
     let selected = assemble(&dispatch, outcomes, None).and_then(|mut assembled| {
         let selected = select_in_workers(&mut alive, &mut assembled, &dispatch, launcher, options);
         selected.map(|selected| (assembled, selected))
@@ -1604,13 +1617,15 @@ fn collect_with_launcher(
         Ok(())
     };
     drop(alive);
+    if !matches!(&selected, Ok((_, Selected::HandOff(_)))) {
+        launcher.warn_unrun_hooks();
+    }
     let (mut assembled, selected) = selected?;
     shutdown?;
     let (surviving, deselected) = match selected {
         Selected::Kept(surviving, deselected) => (surviving, deselected),
         Selected::HandOff(reasons) => return Ok(handed(reasons)),
     };
-    launcher.warn_unrun_hooks();
     assembled.tests = surviving
         .iter()
         .map(|&index| assembled.tests[index].clone())
@@ -6884,6 +6899,16 @@ assert True
                 ]),
                 "a/test_d.py::test_keep",
             ),
+            // No test beside the hook: Tier S answers every file, and only the hook runtime's
+            // own worker imports the conftest (this used to panic: an empty pool).
+            (
+                tree(&[
+                    ("a/conftest.py", hook),
+                    ("b/test_d.py", keep_and_drop),
+                    ("b/test_e.py", drop_too),
+                ]),
+                "b/test_d.py::test_keep",
+            ),
         ];
         for (hooked, kept) in &trees {
             for workers in [1, 2] {
@@ -6909,6 +6934,28 @@ assert True
                     assert!(manifest.pytest_fallback.is_empty(), "{case}");
                 }
             }
+        }
+    }
+
+    /// A conftest that only mentions `pytest_` turns the hook runtime on; with every file
+    /// answered by Tier S the listing is still Tier S's (it used to panic on an empty pool).
+    #[test]
+    fn collect_only_with_a_hookless_conftest_on_a_static_tree() {
+        let tmp = tree(&[
+            ("conftest.py", "# see pytest_configure in the docs\n"),
+            ("test_a.py", &module("a")),
+        ]);
+        for pytest_fallback in [false, true] {
+            let options = CollectOptions {
+                cache: CacheMode::Off,
+                pytest_fallback,
+                ..CollectOptions::default()
+            };
+            let manifest =
+                collect_with_launcher(tmp.path(), &[], &real_worker(), 1, &options).unwrap();
+            let ids: Vec<&str> = manifest.tests.iter().map(|test| test.id.as_str()).collect();
+            assert_eq!(ids, ["test_a.py::test_a"]);
+            assert!(manifest.pytest_fallback.is_empty());
         }
     }
 
