@@ -50,7 +50,10 @@ use crate::engine::config::{
     absolutepath, fnmatch, matches_file_pattern, normpath, resolve_config, ConfigError,
     ResolvedConfig,
 };
-use crate::engine::execute::{TestOutcome, TestStatus, SESSION_EXIT_EXIT, SHUTDOWN_TEARDOWN_EXIT};
+use crate::engine::execute::{
+    others_files, select_around_hooks, settle, Modified, RunError, Selected, TestOutcome,
+    TestStatus, SESSION_EXIT_EXIT, SHUTDOWN_TEARDOWN_EXIT,
+};
 use crate::engine::manifest::{
     CollectedTest, CollectionErrorEntry, CollectionManifest, MANIFEST_SCHEMA_VERSION,
 };
@@ -61,7 +64,7 @@ use crate::engine::protocol::{
     AddedMark, ConftestWire, ControllerInit, CoverageWire, LateTeardown, RecordedWarning,
     SessionFacts, WorkerRequest, WorkerResponse, PROTOCOL_VERSION,
 };
-use crate::engine::selection::{deselect_in_place, select_mask, SelectionError};
+use crate::engine::selection::{select_mask, SelectionError};
 use crate::engine::static_collect::{rewrite_plan, static_pass_cached, CacheMode};
 use crate::engine::to_posix;
 
@@ -376,12 +379,6 @@ pub(crate) struct SessionEndReport {
     pub(crate) returncode: Option<i32>,
 }
 
-/// The hand-off reason for `--collect-only` on a session with a `pytest_collection_modifyitems`
-/// (a whole reason, [`HOOK_RUNTIME_PREFIX`]).
-pub const MODIFY_ITEMS_IN_COLLECT_ONLY: &str = "rustest's hook runtime: \
-    pytest_collection_modifyitems changes what --collect-only lists, and rustest applies it only \
-    to a run";
-
 /// The hand-off reason for `--collect-only` on a session with a session-end hook (v18): pytest
 /// runs `pytest_sessionfinish` / `pytest_terminal_summary` / `pytest_unconfigure` at the end of
 /// a collection too, and rustest's collection runs them only at the end of a run.
@@ -672,11 +669,11 @@ pub(crate) struct ItemEffects {
 
 /// The `modify_items` request line every worker is sent, serialised once (records can be
 /// thousands): `commit` says the previous stage was accepted.
-pub(crate) fn modify_items_line(
-    stage: u8,
-    records: Vec<serde_json::Value>,
-    commit: bool,
-) -> String {
+pub(crate) fn modify_items_line(stage: u8, tests: &[CollectedTest], commit: bool) -> String {
+    let records = tests
+        .iter()
+        .map(|test| test.record.clone().unwrap_or(serde_json::Value::Null))
+        .collect();
     let mut line = serde_json::to_string(&WorkerRequest::ModifyItems {
         stage,
         records,
@@ -1508,24 +1505,60 @@ fn collect_with_launcher(
             .collect::<Vec<_>>()
     });
 
+    // Each worker stays up past its files, for `pytest_collection_modifyitems` (#161).
+    let mut alive = Vec::new();
+    let results = results
+        .into_iter()
+        .map(|result| {
+            result.map(|(outcomes, worker)| {
+                alive.push(worker);
+                outcomes
+            })
+        })
+        .collect();
+    let handed = |reasons: Vec<String>| CollectionManifest {
+        schema_version: MANIFEST_SCHEMA_VERSION,
+        rootdir: dispatch.rootdir.clone(),
+        tests: Vec::new(),
+        errors: Vec::new(),
+        deselected: 0,
+        module_skipped: 0,
+        pytest_fallback: reasons,
+    };
+
     // Node ids select inside `assemble`, then `-k`/`-m` filter what they selected — pytest's
     // order, which is why `test_m.py::test_a -k test_b` is `1 deselected`, not 7.
-    let outcomes = join_pool(results)?;
+    let outcomes = match join_pool(results) {
+        Ok(outcomes) => outcomes,
+        Err(err) => {
+            quit_all(&mut alive);
+            return Err(err);
+        }
+    };
+    // Tier S lists a file without importing it, so its tests carry no record for the hook to
+    // see: collect again with every file imported, as a run does (#161).
+    // ponytail: such a tree is collected twice; route it to Tier D up front if that shows.
+    let static_answered = dispatch
+        .static_tests
+        .iter()
+        .flatten()
+        .any(|tests| !tests.is_empty());
+    if launcher.modifies_items() && static_answered {
+        quit_all(&mut alive);
+        let options = CollectOptions {
+            tier: TierMode::DynamicOnly,
+            ..options.clone()
+        };
+        return collect_with_launcher(invocation_dir, args, launcher, workers, &options);
+    }
     // The pool's own failures win (above); past them, a hook only pytest can run means
     // nothing rustest collected is the answer, so none of it is offered.
-    // The hook runtime applies `pytest_collection_modifyitems` at a run's barrier only; a
-    // listing that ignored it would be a silently different answer.
-    let modifies = launcher
-        .modifies_items()
-        .then(|| MODIFY_ITEMS_IN_COLLECT_ONLY.to_string())
+    // A `workerinput` check too: the plugin it guards is registered in pytest's one process,
+    // and its session-end hooks with it.
+    let refusals = launcher
+        .single_process_hooks()
+        .then(|| SESSION_END_IN_COLLECT_ONLY.to_string())
         .into_iter()
-        .chain(
-            // A `workerinput` check too: the plugin it guards is registered in pytest's one
-            // process, and its session-end hooks with it.
-            launcher
-                .single_process_hooks()
-                .then(|| SESSION_END_IN_COLLECT_ONLY.to_string()),
-        )
         // A test file that uses `pytester`: only pytest collects it (B-lite runs such files
         // in a run, not in a listing).
         .chain(
@@ -1543,46 +1576,45 @@ fn collect_with_launcher(
         )
         .collect::<Vec<_>>();
     if !options.pytest_fallback {
-        launcher.note_hooks(modifies.as_slice());
+        launcher.note_hooks(refusals.as_slice());
     }
     if options.pytest_fallback {
         let hooks: Vec<String> = launcher
             .hooks_needing_pytest()
             .into_iter()
-            .chain(modifies)
+            .chain(refusals)
             .chain(crate::engine::manifest::plugin_handoff(
                 outcomes.iter().flat_map(|(_, outcome)| &outcome.tests),
                 true,
             ))
             .collect();
         if !hooks.is_empty() {
-            return Ok(CollectionManifest {
-                schema_version: MANIFEST_SCHEMA_VERSION,
-                rootdir: dispatch.rootdir,
-                tests: Vec::new(),
-                errors: Vec::new(),
-                deselected: 0,
-                module_skipped: 0,
-                pytest_fallback: hooks,
-            });
+            quit_all(&mut alive);
+            return Ok(handed(hooks));
         }
     }
+    let selected = assemble(&dispatch, outcomes, None).and_then(|mut assembled| {
+        let selected = select_in_workers(&mut alive, &mut assembled, &dispatch, launcher, options);
+        selected.map(|selected| (assembled, selected))
+    });
+    let shutdown = if matches!(&selected, Ok((_, Selected::Kept(..)))) {
+        on_each(&mut alive, |_, worker| worker.shutdown()).map(|_| ())
+    } else {
+        quit_all(&mut alive);
+        Ok(())
+    };
+    drop(alive);
+    let (mut assembled, selected) = selected?;
+    shutdown?;
+    let (surviving, deselected) = match selected {
+        Selected::Kept(surviving, deselected) => (surviving, deselected),
+        Selected::HandOff(reasons) => return Ok(handed(reasons)),
+    };
     launcher.warn_unrun_hooks();
-    let mut assembled = assemble(&dispatch, outcomes, None)?;
-    let mut deselected = deselect_in_place(
-        &mut assembled.tests,
-        options.keyword.as_deref(),
-        options.mark.as_deref(),
-    )
-    .map_err(CollectError::Selection)?;
-    let prefixes = crate::engine::selection::deselect_prefixes(options.hook_context.as_ref());
-    if !prefixes.is_empty() {
-        let mut keep = vec![true; assembled.tests.len()];
-        crate::engine::selection::drop_prefixed(&mut keep, &assembled.tests, &prefixes);
-        deselected += keep.iter().filter(|keep| !**keep).count();
-        let mut keep = keep.into_iter();
-        assembled.tests.retain(|_| keep.next().unwrap_or(true));
-    }
+    assembled.tests = surviving
+        .iter()
+        .map(|&index| assembled.tests[index].clone())
+        .collect();
     let needs = if options.pytest_fallback {
         crate::engine::manifest::plugin_handoff(&assembled.tests, false)
     } else {
@@ -1597,6 +1629,81 @@ fn collect_with_launcher(
         deselected: if native { deselected } else { 0 },
         module_skipped: if native { assembled.module_skipped } else { 0 },
         pytest_fallback: needs,
+    })
+}
+
+/// `pytest_collection_modifyitems` and `-k`/`-m` over a listing, as a run applies them at its
+/// barrier ([`select_around_hooks`]): with several workers each imports every collected
+/// module first, and each stage runs in every worker and must get one answer.
+fn select_in_workers(
+    workers: &mut [Worker],
+    assembled: &mut Assembled,
+    dispatch: &Dispatch,
+    launcher: &WorkerLauncher,
+    options: &CollectOptions,
+) -> Result<Selected, CollectError> {
+    let modifies = launcher.modifies_items();
+    if modifies && workers.len() > 1 {
+        on_each(workers, |index, worker| {
+            others_files(&dispatch.assignments, index)
+                .iter()
+                .try_for_each(|path| worker.collect_one(path, None).map(|_| ()))
+        })?;
+    }
+    let mut accepted = false;
+    let mut modify = |stage: u8, tests: &[CollectedTest]| -> Result<Modified, RunError> {
+        if !modifies {
+            return Ok(Modified::Unchanged);
+        }
+        let line = modify_items_line(stage, tests, accepted);
+        let answers = on_each(workers, |_, worker| worker.modify_items(&line))?;
+        let modified = settle(answers, launcher, options.pytest_fallback);
+        accepted = matches!(modified, Modified::Effects(_));
+        Ok(modified)
+    };
+    let prefixes = crate::engine::selection::deselect_prefixes(options.hook_context.as_ref());
+    select_around_hooks(
+        assembled,
+        options.keyword.as_deref(),
+        options.mark.as_deref(),
+        &prefixes,
+        &mut modify,
+    )
+    .map_err(|err| match err {
+        RunError::Collect(err) => err,
+        RunError::Selection(err) => CollectError::Selection(err),
+    })
+}
+
+/// [`Worker::quit`] for a whole pool, at once.
+fn quit_all(workers: &mut [Worker]) {
+    let _ = on_each(workers, |_, worker| {
+        let _ = worker.shutdown_and_reap();
+        Ok(())
+    });
+}
+
+/// `task` on every worker at once; the first failure in worker order.
+fn on_each<T: Send>(
+    workers: &mut [Worker],
+    task: impl Fn(usize, &mut Worker) -> Result<T, CollectError> + Sync,
+) -> Result<Vec<T>, CollectError> {
+    std::thread::scope(|scope| {
+        let task = &task;
+        let handles: Vec<_> = workers
+            .iter_mut()
+            .enumerate()
+            .map(|(index, worker)| scope.spawn(move || task(index, worker)))
+            .collect();
+        handles
+            .into_iter()
+            .enumerate()
+            .map(|(worker, handle)| {
+                handle
+                    .join()
+                    .unwrap_or(Err(CollectError::WorkerPanicked { worker }))
+            })
+            .collect()
     })
 }
 
@@ -4065,7 +4172,7 @@ fn unrun_hooks_note(hooks: &BTreeSet<String>) -> Option<String> {
         ));
     }
     lines.extend(refused.iter().map(|reason| {
-        if [MODIFY_ITEMS_IN_COLLECT_ONLY, MODIFY_ITEMS_DISAGREE].contains(reason) {
+        if *reason == MODIFY_ITEMS_DISAGREE {
             format!("NOTE: {reason}; its effects were not applied")
         } else {
             // the runtime stops at its first refusal, and the mark registry with it
@@ -4095,7 +4202,8 @@ fn response_op(response: &WorkerResponse) -> &'static str {
     }
 }
 
-/// One worker's whole life: collect its files in order, then shut it down.
+/// One worker's collection: its files in order, then every late conftest. The caller shuts it
+/// down, after `pytest_collection_modifyitems`.
 ///
 /// `assert_keys` is indexed by **target**, so the lookup is by the target index that travels
 /// with each file rather than by position in `files` — a worker holds an arbitrary subset of
@@ -4106,7 +4214,7 @@ fn run_worker(
     files: Vec<(usize, PathBuf)>,
     assert_keys: &[Option<String>],
     late_conftests: &[(usize, PathBuf)],
-) -> Result<Vec<(usize, FileOutcome)>, CollectError> {
+) -> Result<(Vec<(usize, FileOutcome)>, Worker), CollectError> {
     let mut outcomes = Vec::with_capacity(files.len());
     for (index, path) in &files {
         worker.import_late_conftests(late_conftests, *index)?;
@@ -4114,8 +4222,7 @@ fn run_worker(
         outcomes.push((*index, worker.collect_one(path, key)?));
     }
     worker.import_late_conftests(late_conftests, usize::MAX)?;
-    worker.shutdown()?;
-    Ok(outcomes)
+    Ok((outcomes, worker))
 }
 
 // ---------------------------------------------------------------------------
@@ -6720,17 +6827,18 @@ assert True
             ..CollectOptions::default()
         };
         let hooked = tree(&[
-            (
-                "conftest.py",
-                "def pytest_collection_modifyitems(config, items):\n    items[:] = []\n",
-            ),
+            ("conftest.py", "def pytest_itemcollected(item):\n    pass\n"),
             ("test_a.py", &module("a")),
         ]);
         let manifest =
             collect_with_launcher(hooked.path(), &[], &real_worker(), 1, &options).unwrap();
-        assert_eq!(
-            manifest.pytest_fallback,
-            vec![MODIFY_ITEMS_IN_COLLECT_ONLY.to_string()]
+        assert!(
+            manifest
+                .pytest_fallback
+                .iter()
+                .any(|reason| reason.contains("pytest_itemcollected")),
+            "{:?}",
+            manifest.pytest_fallback
         );
         assert!(manifest.tests.is_empty());
 
@@ -6745,6 +6853,63 @@ assert True
             collect_with_launcher(harmless.path(), &[], &real_worker(), 1, &options).unwrap();
         assert!(manifest.pytest_fallback.is_empty());
         assert_eq!(manifest.tests.len(), 1);
+    }
+
+    /// #161: `--collect-only` lists what a run would run. The `pytest_collection_modifyitems`
+    /// deselection applies, with fallback on or off and in one worker or several (each
+    /// imports the other's module first, as in a run), and nothing is handed to pytest.
+    #[test]
+    fn collect_only_applies_modifyitems_deselection() {
+        let hook = "def pytest_collection_modifyitems(config, items):\n\
+                    \x20   drop = [item for item in items if 'drop' in item.nodeid]\n\
+                    \x20   config.hook.pytest_deselected(items=drop)\n\
+                    \x20   items[:] = [item for item in items if item not in drop]\n";
+        let keep_and_drop = "def test_keep():\n    pass\ndef test_drop():\n    pass\n";
+        let drop_too = "def test_drop_too():\n    pass\n";
+        // The second tree's hook is in `a/`, so Tier S answers `b/` without importing it.
+        let trees = [
+            (
+                tree(&[
+                    ("conftest.py", hook),
+                    ("test_d.py", keep_and_drop),
+                    ("test_e.py", drop_too),
+                ]),
+                "test_d.py::test_keep",
+            ),
+            (
+                tree(&[
+                    ("a/conftest.py", hook),
+                    ("a/test_d.py", keep_and_drop),
+                    ("b/test_e.py", drop_too),
+                ]),
+                "a/test_d.py::test_keep",
+            ),
+        ];
+        for (hooked, kept) in &trees {
+            for workers in [1, 2] {
+                for pytest_fallback in [false, true] {
+                    let options = CollectOptions {
+                        cache: CacheMode::Off,
+                        pytest_fallback,
+                        ..CollectOptions::default()
+                    };
+                    let manifest = collect_with_launcher(
+                        hooked.path(),
+                        &[],
+                        &real_worker(),
+                        workers,
+                        &options,
+                    )
+                    .unwrap();
+                    let ids: Vec<&str> =
+                        manifest.tests.iter().map(|test| test.id.as_str()).collect();
+                    let case = format!("{kept} workers={workers} fallback={pytest_fallback}");
+                    assert_eq!(ids, [*kept], "{case}");
+                    assert_eq!(manifest.deselected, 2, "{case}");
+                    assert!(manifest.pytest_fallback.is_empty(), "{case}");
+                }
+            }
+        }
     }
 
     // =====================================================================

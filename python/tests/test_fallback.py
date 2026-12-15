@@ -850,11 +850,15 @@ def test_llm_under_fallback_keeps_stdout_to_the_jsonl_stream(tmp_path: Path):
 
 
 def test_collect_only_under_fallback_prints_what_pytest_collects_in_rustests_format(tmp_path: Path):
-    """The cross-directory case: `a/conftest.py` removes a test of `b/`, and pytest honours it."""
+    """The cross-directory case: `a/conftest.py` removes a test of `b/`, and pytest honours it.
+    ``pytest_itemcollected`` is what hands the session over: rustest applies the
+    ``modifyitems`` itself (#161)."""
     files = {
         "a/conftest.py": (
             "def pytest_collection_modifyitems(items):\n"
             "    items[:] = [i for i in items if 'test_b' not in i.nodeid]\n"
+            "def pytest_itemcollected(item):\n"
+            "    pass\n"
         ),
         "a/test_a.py": "def test_a():\n    pass\n",
         "b/test_b.py": "def test_b():\n    pass\n",

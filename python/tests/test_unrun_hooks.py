@@ -184,23 +184,25 @@ def test_without_fallback_the_supported_hooks_still_run_beside_an_unrun_one(
     ]
 
 
-def test_collect_only_without_fallback_says_modifyitems_was_not_applied(tmp_path: Path) -> None:
-    """Review S3: the listing is the unmodified collection, and the NOTE says so."""
+def test_collect_only_lists_what_modifyitems_leaves(tmp_path: Path) -> None:
+    """#161: the listing is what a run would run, the hook's deselection applied, with no NOTE."""
     tree = _tree(
         tmp_path,
         "co_modify",
         {
-            "conftest.py": "def pytest_collection_modifyitems(items):\n    items[:] = items[:1]\n",
+            "conftest.py": "def pytest_collection_modifyitems(config, items):\n"
+            "    config.hook.pytest_deselected(items=items[1:])\n"
+            "    items[:] = items[:1]\n",
             "test_a.py": _TEST + "def test_b():\n    pass\n",
         },
     )
 
     result = _rustest(tree, "--collect-only", "-q")
 
-    assert any(
-        "changes what --collect-only lists" in line and "its effects were not applied" in line
-        for line in result.stderr.splitlines()
-    ), result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == "test_a.py::test_ok\n"
+    assert "1 test collected, 1 deselected" in result.stderr
+    assert _NOTE not in result.stderr
 
 
 def test_collect_only_names_hooks_of_conftests_it_loaded(tmp_path: Path) -> None:

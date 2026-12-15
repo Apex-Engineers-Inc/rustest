@@ -187,15 +187,8 @@ def _three_way(
 
 #: Cases only the whole-session pytest fallback gets right: a plain `rust.collect` (what this
 #: file drives) keeps the two-tier comparison and drops the pytest leg, as for a waived case.
-#: A plain `rust.collect` does not run `pytest_collection_modifyitems` (the CLI's two-stage exchange
-#: does), so the cases whose hook changes the item list are compared without the pytest leg.
 _NEEDS_FALLBACK = frozenset(
     {
-        "collection/hook-modifyitems-cross-dir",
-        "collection/hook-modifyitems-deselect",
-        "collection/hook-modifyitems-reorder",
-        "collection/hook-modifyitems-trylast-k",
-        "collection/hook-runslow",
         # hands off (pytest reorders by fixture scope before the hook)
         "collection/hook-modifyitems-fixture-reorder",
         # `addopts` is the CLI's to splice, so a plain `rust.collect` never sees the flags
