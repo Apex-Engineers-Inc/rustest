@@ -809,20 +809,18 @@ class MarkDecorator:
 
     def __call__(self, func: TFunc) -> TFunc:
         """Apply this mark to the given function."""
-        # Get existing marks or create a new list
         holder = _holder(func)
-        existing_marks: list[dict[str, Any]] = getattr(holder, "__rustest_marks__", [])
-
-        # Add this mark to the list
-        mark_data = {
-            "name": self.name,
-            "args": self.args,
-            "kwargs": self.kwargs,
-        }
-        existing_marks.append(mark_data)
-
-        # Store the marks list on the function
-        setattr(holder, "__rustest_marks__", existing_marks)
+        # A new list, as pytest's `store_mark` writes, never the one found: a class reads only
+        # its `__dict__`, since `getattr` would hand it its base's list (#135), and the worker
+        # adds the inherited marks back through the MRO; a `functools.wraps` wrapper starts
+        # from the wrapped function's marks without changing them.
+        own: list[dict[str, Any]] = (
+            vars(holder).get("__rustest_marks__", [])
+            if isinstance(holder, type)
+            else getattr(holder, "__rustest_marks__", [])
+        )
+        mark_data = {"name": self.name, "args": self.args, "kwargs": self.kwargs}
+        setattr(holder, "__rustest_marks__", [*own, mark_data])
         return func
 
     @override

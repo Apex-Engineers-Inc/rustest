@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Marking a subclass no longer marks its base class.** With `@mark.fast` on
+  `class TestB(TestA)`, the mark also landed on `TestA`, so `-m fast` selected `TestA`'s tests
+  too, and an `xfail` on the subclass changed the base class's results. A class now carries only
+  its own marks plus the ones it inherits, as in pytest.
 - **A conftest hook that raises no longer passes under `--no-pytest-fallback`.** When
   `pytest_configure`, `pytest_sessionstart` or `pytest_collection_modifyitems` raised, rustest
   printed a note, skipped the hooks after it, ran every test and exited 0. It now does what

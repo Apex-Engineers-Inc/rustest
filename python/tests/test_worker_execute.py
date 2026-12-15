@@ -708,6 +708,31 @@ def test_class_marks_reach_inherited_methods(tmp_path: Path) -> None:
     }
 
 
+SUBCLASS_MARK = """
+import pytest
+
+
+@pytest.mark.slow
+class TestBase:
+    def test_passes(self):
+        pass
+
+
+@pytest.mark.xfail(strict=True)
+class TestChild(TestBase):
+    pass
+"""
+
+
+def test_a_subclass_mark_does_not_reach_its_base(tmp_path: Path) -> None:
+    """A strict ``xfail`` on a subclass fails the inherited test there only (#135): it once
+    landed in the base class's own mark list too, and failed the base's passing test."""
+    assert differential(tmp_path, SUBCLASS_MARK, "test_sub.py") == {
+        "test_sub.py::TestBase::test_passes": "passed",
+        "test_sub.py::TestChild::test_passes": "failed",
+    }
+
+
 # ---------------------------------------------------------------------------
 # 3. phases — failed vs error
 # ---------------------------------------------------------------------------
