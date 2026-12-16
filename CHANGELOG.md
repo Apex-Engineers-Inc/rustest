@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`rustest.Config` and `rustest.WarningsRecorder`.** The classes of `request.config` (and of
+  the `config` a hook receives) and of the `recwarn` fixture, so a suite that has dropped pytest
+  can annotate them, as `pytest.Config` and `pytest.WarningsRecorder` do.
+
 ### Fixed
 
 - **`getattr(config.option, name, default)` works in hooks.** Reading an option that no
@@ -18,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declares that rustest has no value for still goes to pytest, as before, and so does any name when a plugin rustest does
   not know is loaded. `config.getoption(name, default)` now also goes to pytest for a loaded
   plugin's option that rustest has no value for, instead of returning the default.
+- **The public API type-checks like pytest's.** For a suite that imports from `rustest`:
+  `raises(ValueError)` is a `RaisesContext[ValueError]` whose `as` target is an
+  `ExceptionInfo[ValueError]`, so `exc_info.value` is a `ValueError` (it was `BaseException`),
+  and `check=` receives the expected type. `CaptureFixture[str]` is a valid annotation.
+  `request.param`, `request.getfixturevalue()`, `config.getoption()`, `config.getini()` and
+  attributes like `config.hook` are `Any` instead of `object`, and `request.config` is a
+  `Config`. `parametrize` and `fixture(params=, ids=)` accept any iterable, such as
+  `dict.keys()`, `dict.values()` or a generator. `skip()`, `fail()` and `xfail()` never return,
+  so `if x is None: skip()` narrows `x`. `warns()` and `deprecated_call()` return the recorder,
+  or in the callable form the call's own result, instead of `Any`.
 - **`--collect-only` lists what a run would run.** A conftest
   `pytest_collection_modifyitems` that deselects or reorders tests now applies to the listing
   too. Before, `--no-pytest-fallback --collect-only` listed every collected test with a note

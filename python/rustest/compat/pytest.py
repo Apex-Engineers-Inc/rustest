@@ -23,8 +23,8 @@ import warnings
 from pprint import pformat
 from re import Pattern
 from types import GenericAlias
-from collections.abc import Iterable
-from typing import Any, NoReturn, TYPE_CHECKING, override
+from collections.abc import Callable, Iterable
+from typing import Any, NoReturn, ParamSpec, TYPE_CHECKING, TypeVar, overload, override
 
 # Import rustest's actual implementations
 from rustest.decorators import (
@@ -51,7 +51,7 @@ from rustest._builtins import (
     TempdirFactory,
     TempPathFactory,
 )
-from rustest._warnings import WarningsRecorder as _WarningsRecorder
+from rustest._warnings import WarningsRecorder
 from rustest.approx import approx as _rustest_approx
 from rustest.builtin_fixtures import MonkeyPatch
 
@@ -101,6 +101,7 @@ __all__ = [
     "MonkeyPatch",
     "TempPathFactory",
     "TempdirFactory",
+    "WarningsRecorder",
     "ExceptionInfo",
     # Pytest plugin decorator
     "hookimpl",
@@ -479,7 +480,7 @@ class PytestFDWarning(PytestWarning):
     __module__ = "pytest"
 
 
-class WarningsChecker(_WarningsRecorder):
+class WarningsChecker(WarningsRecorder):
     """``pytest.warns()`` — a :class:`rustest._warnings.WarningsRecorder` that also asserts.
 
     Port of `_pytest/recwarn.py::WarningsChecker` (pytest 8.4.2, l. 255-357).
@@ -621,6 +622,28 @@ class WarningsChecker(_WarningsRecorder):
                 )
 
 
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
+
+
+@overload
+def warns(
+    expected_warning: type[Warning] | tuple[type[Warning], ...] = ...,
+    *,
+    match: str | Pattern[str] | None = ...,
+) -> WarningsChecker: ...
+
+
+@overload
+def warns(
+    expected_warning: type[Warning] | tuple[type[Warning], ...],
+    func: Callable[_P, _T],
+    /,
+    *args: _P.args,
+    **kwargs: _P.kwargs,
+) -> _T: ...
+
+
 def warns(
     expected_warning: type[Warning] | tuple[type[Warning], ...] = Warning,
     *args: Any,
@@ -665,7 +688,15 @@ def warns(
             return func(*args[1:], **kwargs)
 
 
-def deprecated_call(func: Any = None, *args: Any, **kwargs: Any) -> Any:
+@overload
+def deprecated_call(*, match: str | Pattern[str] | None = ...) -> WarningsChecker: ...
+
+
+@overload
+def deprecated_call(func: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T: ...
+
+
+def deprecated_call(func: Callable[..., Any] | None = None, *args: Any, **kwargs: Any) -> Any:
     """Assert a ``DeprecationWarning``, ``PendingDeprecationWarning`` **or ``FutureWarning``**.
 
     Port of `_pytest/recwarn.py::deprecated_call` (pytest 8.4.2, l. 199-219).

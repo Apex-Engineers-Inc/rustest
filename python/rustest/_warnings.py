@@ -22,7 +22,7 @@ from __future__ import annotations
 import builtins
 import warnings
 from types import TracebackType
-from typing import Iterator, override
+from typing import Iterator, Self, override
 
 
 class WarningsRecorder(warnings.catch_warnings):
@@ -92,7 +92,7 @@ class WarningsRecorder(warnings.catch_warnings):
     # Reproducing the *return value* is the compatibility requirement; the checker's
     # complaint is about a stdlib signature neither project controls.
     @override
-    def __enter__(self) -> "WarningsRecorder":  # ty: ignore[incompatible-method-override]
+    def __enter__(self) -> Self:  # ty: ignore[incompatible-method-override]
         """Port of l. 229-238.
 
         Returns ``self``, not the raw list ``catch_warnings(record=True)`` hands back --

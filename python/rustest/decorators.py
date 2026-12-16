@@ -3,17 +3,33 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 import functools
 import inspect
-from types import GenericAlias
-from typing import Any, Final, ParamSpec, TYPE_CHECKING, TypeVar, cast, overload, override
+from types import TracebackType
+from typing import (
+    Any,
+    Final,
+    Generic,
+    NoReturn,
+    ParamSpec,
+    TYPE_CHECKING,
+    TypeVar,
+    cast,
+    overload,
+    override,
+)
+
+if TYPE_CHECKING:
+    from re import Pattern
 
 P = ParamSpec("P")
 R = TypeVar("R")
 Q = ParamSpec("Q")
 S = TypeVar("S")
 TFunc = TypeVar("TFunc", bound=Callable[..., Any])
+#: The exception type :func:`raises` expects, so ``excinfo.value`` is typed as that exception.
+E = TypeVar("E", bound=BaseException)
 
 # Valid fixture scopes
 VALID_SCOPES = frozenset(["function", "class", "module", "package", "session"])
@@ -96,8 +112,8 @@ def fixture(
     scope: str = "function",
     autouse: bool = False,
     name: str | None = None,
-    params: Sequence[Any] | None = None,
-    ids: Sequence[str] | Callable[[Any], str | None] | None = None,
+    params: Iterable[object] | None = None,
+    ids: Iterable[str] | Callable[[Any], str | None] | None = None,
 ) -> Callable[P, R]: ...
 
 
@@ -107,8 +123,8 @@ def fixture(
     scope: str = "function",
     autouse: bool = False,
     name: str | None = None,
-    params: Sequence[Any] | None = None,
-    ids: Sequence[str] | Callable[[Any], str | None] | None = None,
+    params: Iterable[object] | None = None,
+    ids: Iterable[str] | Callable[[Any], str | None] | None = None,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
 
 
@@ -118,8 +134,8 @@ def fixture(
     scope: str = "function",
     autouse: bool = False,
     name: str | None = None,
-    params: Sequence[Any] | None = None,
-    ids: Sequence[str] | Callable[[Any], str | None] | None = None,
+    params: Iterable[object] | None = None,
+    ids: Iterable[str] | Callable[[Any], str | None] | None = None,
 ) -> Callable[P, R] | Callable[[Callable[P, R]], Callable[P, R]]:
     """Mark a function as a fixture with a specific scope.
 
@@ -173,6 +189,10 @@ def fixture(
         valid = ", ".join(sorted(VALID_SCOPES))
         msg = f"Invalid fixture scope '{scope}'. Must be one of: {valid}"
         raise ValueError(msg)
+    # Any iterable, as pytest takes (`params=CASES.values()`), read once here so a generator
+    # is not exhausted by the first function decorated.
+    param_values = None if params is None else list(params)
+    param_ids = _read_ids(ids)
 
     def decorator(f: Callable[P, R]) -> Callable[P, R]:
         if ban_given_fixtures:
@@ -186,9 +206,9 @@ def fixture(
             setattr(f, "__rustest_fixture_name__", name)
 
         # Handle fixture parametrization
-        if params is not None:
+        if param_values is not None:
             # Build parameter cases with IDs
-            param_cases = _build_fixture_params(params, ids, _fixture_id_name(f))
+            param_cases = _build_fixture_params(param_values, param_ids, _fixture_id_name(f))
             setattr(f, "__rustest_fixture_params__", param_cases)
 
         return f
@@ -197,6 +217,15 @@ def fixture(
     if func is not None:
         return decorator(func)
     return decorator
+
+
+def _read_ids(
+    ids: Iterable[str] | Callable[[Any], str | None] | None,
+) -> Sequence[str] | Callable[[Any], str | None] | None:
+    """``ids=`` as a list when it is one -- any iterable, as pytest takes (``CASES.keys()``)."""
+    if ids is None or callable(ids):
+        return cast("Callable[[Any], str | None] | None", ids)
+    return list(ids)
 
 
 def _fixture_id_name(func: object) -> str:
@@ -493,11 +522,11 @@ def _cross_product_cases(
 
 def parametrize(
     arg_names: str | Sequence[str] | None = None,
-    values: Sequence[object] | None = None,
+    values: Iterable[object] | None = None,
     *,
     argnames: str | Sequence[str] | None = None,
-    argvalues: Sequence[object] | None = None,
-    ids: Sequence[str] | Callable[[Any], str | None] | None = None,
+    argvalues: Iterable[object] | None = None,
+    ids: Iterable[str] | Callable[[Any], str | None] | None = None,
     indirect: bool | Sequence[str] | str = False,
 ) -> Callable[[Callable[Q, S]], Callable[Q, S]]:
     """Parametrise a test function.
@@ -550,19 +579,21 @@ def parametrize(
     # the same call. The keyword wins over the positional when both are given, which cannot
     # happen from a pytest suite and is a caller error either way.
     actual_names = argnames if argnames is not None else arg_names
-    actual_values = argvalues if argvalues is not None else values
+    given_values = argvalues if argvalues is not None else values
     if actual_names is None:
         msg = "parametrize() requires either 'arg_names' or 'argnames' parameter"
         raise TypeError(msg)
-    if actual_values is None:
+    if given_values is None:
         msg = "parametrize() requires either 'values' or 'argvalues' parameter"
         raise TypeError(msg)
+    # Any iterable, as pytest takes (`CASES.items()`, a generator), read once: the decorator
+    # may run more than once (`pytestmark` on several classes).
+    actual_values = list(given_values)
 
     # `ParameterSet._parse_parametrize_args` (l. 165-177): a **str** `argnames` naming
     # exactly one parameter is the only shape that wraps each argvalue as a single
     # value. A sequence -- even `("x",)` -- never does. See `_build_cases`.
-    if ids is not None and not callable(ids):
-        ids = list(ids)  # any iterable, as pytest takes: `ids=CASES.keys()`
+    case_ids_given = _read_ids(ids)
     normalized_names = _normalize_arg_names(actual_names)
     force_tuple = isinstance(actual_names, str) and len(normalized_names) == 1
 
@@ -574,7 +605,9 @@ def parametrize(
         normalized_indirect = _normalize_indirect(
             indirect, normalized_names, getattr(func, "__name__", "<unknown>")
         )
-        new_cases = _build_cases(normalized_names, actual_values, ids, force_tuple=force_tuple)
+        new_cases = _build_cases(
+            normalized_names, actual_values, case_ids_given, force_tuple=force_tuple
+        )
         case_ids = [str(case["id"]) for case in new_cases]
         for case, unique in zip(new_cases, _unique_parameterset_ids(case_ids), strict=True):
             case["id"] = unique
@@ -1406,7 +1439,7 @@ def _match_pattern(match: Any) -> Any:
     return match
 
 
-class ExceptionInfo:
+class ExceptionInfo(Generic[E]):
     """Information about an exception caught by :func:`raises`.
 
     Port of the read surface of `_pytest/_code/code.py::ExceptionInfo` (pytest 8.4.2,
@@ -1431,56 +1464,55 @@ class ExceptionInfo:
     ``tb_next`` chain: after a ``cut``/``filter`` the two numbers differ, and pytest reports
     the filtered one.  See :meth:`__repr__`.
 
-    Subscriptable, as pytest's ``Generic[E]`` is, so ``ExceptionInfo[ValueError]`` evaluates as a
-    runtime annotation.
+    Generic in the exception type, as pytest's ``Generic[E]`` is: ``raises(ValueError)``
+    hands back an ``ExceptionInfo[ValueError]``, so :attr:`value` is typed ``ValueError``
+    and ``ExceptionInfo[ValueError]`` also evaluates as a runtime annotation.
     """
-
-    @classmethod
-    def __class_getitem__(cls, item: object) -> GenericAlias:
-        return GenericAlias(cls, item)
 
     def __init__(
         self,
-        exc_type: builtins.type[BaseException] | None = None,
-        exc_value: BaseException | None = None,
-        exc_tb: Any = None,
+        exc_type: builtins.type[E] | None = None,
+        exc_value: E | None = None,
+        exc_tb: TracebackType | None = None,
     ) -> None:
         super().__init__()
-        self._excinfo: tuple[type[BaseException], BaseException, Any] | None = (
+        self._excinfo: tuple[builtins.type[E], E, TracebackType | None] | None = (
             None if exc_type is None or exc_value is None else (exc_type, exc_value, exc_tb)
         )
         #: Cache for :attr:`traceback`, and the slot its setter writes.
         self._traceback: Any = None
 
     @classmethod
-    def for_later(cls) -> ExceptionInfo:
+    def for_later(cls) -> ExceptionInfo[E]:
         """An unfilled instance — pytest's `ExceptionInfo.for_later` (l. 586-589)."""
         return cls()
 
-    def fill_unfilled(
-        self, exc_info: tuple[builtins.type[BaseException], BaseException, Any]
-    ) -> None:
+    def fill_unfilled(self, exc_info: tuple[builtins.type[E], E, TracebackType | None]) -> None:
         """Fill an instance made by :meth:`for_later` (pytest l. 591-594)."""
         assert self._excinfo is None, "ExceptionInfo was already filled"
         self._excinfo = exc_info
 
     @property
-    def type(self) -> builtins.type[BaseException]:
+    def type(self) -> builtins.type[E]:
         """The exception class."""
         assert self._excinfo is not None, ".type can only be used after the context manager exits"
         return self._excinfo[0]
 
     @property
-    def value(self) -> BaseException:
+    def value(self) -> E:
         """The exception value."""
         assert self._excinfo is not None, ".value can only be used after the context manager exits"
         return self._excinfo[1]
 
     @property
-    def tb(self) -> Any:
-        """The exception raw traceback."""
+    def tb(self) -> TracebackType:
+        """The exception raw traceback.
+
+        Typed as pytest's is: a caught exception always has one. Only an instance built by
+        hand from an exception that was never raised holds ``None`` here.
+        """
         assert self._excinfo is not None, ".tb can only be used after the context manager exits"
-        return self._excinfo[2]
+        return cast(TracebackType, self._excinfo[2])
 
     @property
     def typename(self) -> str:
@@ -1585,7 +1617,7 @@ def _parse_exc(exc: object) -> type[BaseException]:
     raise TypeError(msg + repr(type(exc).__name__))
 
 
-class RaisesContext:
+class RaisesContext(Generic[E]):
     """Context manager for asserting that code raises a specific exception.
 
     Port of `_pytest/raises.py::RaisesExc` (pytest 8.4.2, l. 543-732), restricted to the
@@ -1620,16 +1652,17 @@ class RaisesContext:
         with raises(ValueError) as exc_info:
             raise ValueError("oops")
         assert "oops" in str(exc_info.value)
+
+    Generic in the expected exception type: ``raises(ValueError)`` is a
+    ``RaisesContext[ValueError]``, its ``as`` target an ``ExceptionInfo[ValueError]``.
     """
 
     def __init__(
         self,
-        exc_type: builtins.type[BaseException]
-        | tuple[builtins.type[BaseException], ...]
-        | None = None,
+        exc_type: builtins.type[E] | tuple[builtins.type[E], ...] | None = None,
         *,
-        match: Any = None,
-        check: Callable[[BaseException], bool] | None = None,
+        match: str | Pattern[str] | None = None,
+        check: Callable[[E], bool] | None = None,
     ) -> None:
         super().__init__()
         if isinstance(exc_type, tuple):
@@ -1653,11 +1686,11 @@ class RaisesContext:
                 # `fail(...)`, i.e. `Failed`, exactly as `AbstractRaises.__init__` does
                 # (`_pytest/raises.py` l. 393-400).
                 raise Failed(f"Invalid regex pattern provided to 'match': {exc}") from None
-        self.expected_exceptions: tuple[type[BaseException], ...] = expected
+        self.expected_exceptions: tuple[type[E], ...] = cast("tuple[type[E], ...]", expected)
         self.exc_type = exc_type
         self.match_pattern = match
         self.check = check
-        self.excinfo: ExceptionInfo | None = None
+        self.excinfo: ExceptionInfo[E] | None = None
 
     @override
     def __repr__(self) -> str:
@@ -1675,15 +1708,15 @@ class RaisesContext:
             parameters.append(f"check={self.check!r}")
         return f"{type(self).__name__}({', '.join(parameters)})"
 
-    def __enter__(self) -> ExceptionInfo:
-        self.excinfo = ExceptionInfo.for_later()
+    def __enter__(self) -> ExceptionInfo[E]:
+        self.excinfo = cast("ExceptionInfo[E]", ExceptionInfo.for_later())
         return self.excinfo
 
     def __exit__(
         self,
         exc_type: builtins.type[BaseException] | None,
         exc_val: BaseException | None,
-        exc_tb: Any,
+        exc_tb: TracebackType | None,
     ) -> bool:
         __tracebackhide__ = True
         # No exception was raised — pytest's three wordings, `raises.py` l. 707-713.
@@ -1720,16 +1753,19 @@ class RaisesContext:
                     msg += "\n Did you mean to `re.escape()` the regex?"
                 raise AssertionError(msg)
 
-        if self.check is not None and not self.check(exc_val):
+        # The type check above is what makes this an `E`: either it is a subclass of one of
+        # the expected types, or nothing was expected and `E` is `BaseException`.
+        caught = cast(E, exc_val)
+        if self.check is not None and not self.check(caught):
             raise AssertionError(f"check {self.check!r} did not return True")
 
         if self.excinfo is None:  # pragma: no cover - `raises(...).__exit__` without enter
-            self.excinfo = ExceptionInfo.for_later()
-        self.excinfo.fill_unfilled((exc_type, exc_val, exc_tb))
+            self.excinfo = cast("ExceptionInfo[E]", ExceptionInfo.for_later())
+        self.excinfo.fill_unfilled((cast("type[E]", exc_type), caught, exc_tb))
         return True
 
     @property
-    def value(self) -> BaseException:
+    def value(self) -> E:
         """Access the caught exception value.
 
         Kept from before Phase 4 — ``RaisesContext`` is exported API and this is what a
@@ -1747,7 +1783,7 @@ class RaisesContext:
             raise AttributeError("No exception was caught") from None
 
     @property
-    def type(self) -> builtins.type[BaseException]:
+    def type(self) -> builtins.type[E]:
         """Access the caught exception type — see :attr:`value`."""
         excinfo = self.excinfo
         if excinfo is None:
@@ -1760,28 +1796,37 @@ class RaisesContext:
 
 @overload
 def raises(
-    expected_exception: type[BaseException] | tuple[type[BaseException], ...] | None = ...,
+    expected_exception: type[E] | tuple[type[E], ...],
     *,
-    match: Any = ...,
-    check: Callable[[BaseException], bool] | None = ...,
-) -> RaisesContext: ...
+    match: str | Pattern[str] | None = ...,
+    check: Callable[[E], bool] | None = ...,
+) -> RaisesContext[E]: ...
 
 
 @overload
 def raises(
-    expected_exception: type[BaseException] | tuple[type[BaseException], ...],
-    func: Callable[..., Any],
+    expected_exception: None = ...,
+    *,
+    match: str | Pattern[str] | None = ...,
+    check: Callable[[BaseException], bool] | None = ...,
+) -> RaisesContext[BaseException]: ...
+
+
+@overload
+def raises(
+    expected_exception: type[E] | tuple[type[E], ...],
+    func: Callable[..., object],
     /,
     *args: Any,
     **kwargs: Any,
-) -> ExceptionInfo: ...
+) -> ExceptionInfo[E]: ...
 
 
 def raises(
     expected_exception: type[BaseException] | tuple[type[BaseException], ...] | None = None,
     *args: Any,
     **kwargs: Any,
-) -> RaisesContext | ExceptionInfo:
+) -> RaisesContext[Any] | ExceptionInfo[Any]:
     """Assert that a code block — or a call — raises a specific exception.
 
     Port of `_pytest/raises.py::raises` (pytest 8.4.2, l. 104-300).  **Two forms**, and the
@@ -1922,7 +1967,7 @@ class Failed(OutcomeException):
 raises.Exception = Failed  # ty: ignore[missing-attribute]  # pytest hangs the class off the function
 
 
-def fail(reason: str = "", pytrace: bool = True) -> None:
+def fail(reason: str = "", pytrace: bool = True) -> NoReturn:
     """Explicitly fail the current test with the given message.
 
     This function immediately raises an exception to fail the test,
@@ -2006,7 +2051,7 @@ class Skipped(OutcomeException):
         self._use_item_location = _use_item_location
 
 
-def skip(reason: str = "", allow_module_level: bool = False) -> None:
+def skip(reason: str = "", allow_module_level: bool = False) -> NoReturn:
     """Skip the current test or module dynamically.
 
     This function raises an exception to skip the test at runtime,
@@ -2061,7 +2106,7 @@ class XFailed(Failed):
     """
 
 
-def xfail(reason: str = "") -> None:
+def xfail(reason: str = "") -> NoReturn:
     """Mark the current test as expected to fail dynamically.
 
     This function raises an exception to mark the test as an expected failure

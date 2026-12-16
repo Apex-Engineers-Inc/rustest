@@ -402,7 +402,10 @@ def test_approx_and_raises():
 ```
 
 pytest's other helpers keep their names: `param`, `warns`, `deprecated_call`, `importorskip`,
-`skip`, `fail` and `xfail`, plus the fixture types (`FixtureRequest`, `MonkeyPatch`, ...).
+`skip`, `fail` and `xfail`, plus the fixture types (`FixtureRequest`, `MonkeyPatch`,
+`CaptureFixture`, `Config`, ...). They are typed as pytest's are, so a type checker keeps
+passing after the switch: `raises(ValueError)` gives an `ExceptionInfo[ValueError]` and
+`skip()` never returns.
 
 ```python
 import warnings

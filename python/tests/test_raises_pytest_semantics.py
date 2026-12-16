@@ -306,25 +306,25 @@ def test_an_invalid_match_regex_fails_at_construction() -> None:
 def test_a_non_exception_class_is_a_value_error() -> None:
     """`_parse_exc` l. 466-472 — pytest's own Type/ValueError split, reproduced."""
     with pytest.raises(ValueError) as outer:
-        raises(int)  # ty: ignore[invalid-argument-type]
+        raises(int)  # ty: ignore[no-matching-overload]
     assert str(outer.value) == "expected exception must be a BaseException type, not 'int'"
 
 
 def test_a_non_type_is_a_type_error() -> None:
     with pytest.raises(TypeError) as outer:
-        raises(3)  # ty: ignore[invalid-argument-type]
+        raises(3)  # ty: ignore[no-matching-overload]
     assert str(outer.value) == "expected exception must be a BaseException type, not 'int'"
 
 
 def test_a_bad_entry_inside_a_tuple_is_caught_too() -> None:
     with pytest.raises(TypeError) as outer:
-        raises((ValueError, 3))  # ty: ignore[invalid-argument-type]
+        raises((ValueError, 3))  # ty: ignore[no-matching-overload]
     assert str(outer.value) == "expected exception must be a BaseException type, not 'int'"
 
 
 def test_an_exception_instance_names_itself() -> None:
     with pytest.raises(TypeError) as outer:
-        raises(ValueError("boom"))  # ty: ignore[invalid-argument-type]
+        raises(ValueError("boom"))  # ty: ignore[no-matching-overload]
     assert str(outer.value) == (
         "expected exception must be a BaseException type, not an exception instance (ValueError)"
     )

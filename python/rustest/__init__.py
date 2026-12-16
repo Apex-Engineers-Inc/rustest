@@ -50,10 +50,12 @@ if TYPE_CHECKING:
     from rustest._builtins import Cache as Cache
     from rustest._builtins import CaptureFixture as CaptureFixture
     from rustest._builtins import CaptureResult as CaptureResult
+    from rustest._builtins import Config as Config
     from rustest._builtins import LogCaptureFixture as LogCaptureFixture
     from rustest._builtins import MockerFixture as MockerFixture
     from rustest._builtins import TempdirFactory as TmpDirFactory
     from rustest._builtins import TempPathFactory as TmpPathFactory
+    from rustest._warnings import WarningsRecorder as WarningsRecorder
     from rustest._worker import SubRequest as FixtureRequest
     from .builtin_fixtures import MonkeyPatch as MonkeyPatch
     from .cli import main as main
@@ -115,11 +117,13 @@ _LAZY: Final[dict[str, tuple[str, str]]] = {
     "Cache": ("_builtins", "Cache"),
     "CaptureFixture": ("_builtins", "CaptureFixture"),
     "CaptureResult": ("_builtins", "CaptureResult"),
+    "Config": ("_builtins", "Config"),
     "LogCaptureFixture": ("_builtins", "LogCaptureFixture"),
     "MockerFixture": ("_builtins", "MockerFixture"),
     "MonkeyPatch": ("builtin_fixtures", "MonkeyPatch"),
     "TmpDirFactory": ("_builtins", "TempdirFactory"),
     "TmpPathFactory": ("_builtins", "TempPathFactory"),
+    "WarningsRecorder": ("_warnings", "WarningsRecorder"),
     "FixtureRequest": ("_worker", "SubRequest"),
     # Entry points
     "main": ("cli", "main"),
@@ -136,12 +140,14 @@ __all__ = [
     "Cache",
     "CaptureFixture",
     "CaptureResult",
+    "Config",
     "FixtureRequest",
     "LogCaptureFixture",
     "MockerFixture",
     "MonkeyPatch",
     "TmpDirFactory",
     "TmpPathFactory",
+    "WarningsRecorder",
     # Decorator utility types
     "ExceptionInfo",
     "MarkDecorator",
