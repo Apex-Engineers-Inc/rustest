@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`getattr(config.option, name, default)` works in hooks.** Reading an option that no
+  conftest, pytest or loaded plugin declares now raises `AttributeError`, as in pytest, so
+  the default applies and `hasattr` is `False`. Before, a plugin checking for an optional
+  plugin, such as `getattr(config.option, "numprocesses", None)` without pytest-xdist, stopped
+  there: with `--no-pytest-fallback` every conftest hook after it was skipped and the run still
+  passed, and without it the session went to pytest. `config.getoption(name, default)` no
+  longer returns the default for an option a loaded plugin declares.
 - **`--collect-only` lists what a run would run.** A conftest
   `pytest_collection_modifyitems` that deselects or reorders tests now applies to the listing
   too. Before, `--no-pytest-fallback --collect-only` listed every collected test with a note

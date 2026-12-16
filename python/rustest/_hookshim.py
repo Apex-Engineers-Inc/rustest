@@ -840,6 +840,246 @@ _PLUGIN_FLAGS: Final[Mapping[str, frozenset[str]]] = {
     ),
 }
 
+#: The ``dest`` of each option a plugin in :data:`_PLUGIN_FLAGS` registers: pytest's
+#: ``config.option`` has these attributes when the plugin is loaded, so a hook reading one
+#: is not reading an undeclared name.  Probed from the latest release of each (2026-12-16);
+#: a plugin with no option strings registers none.
+#: ``test_every_option_string_an_allowed_plugin_registers_is_a_conflict`` re-checks what is
+#: installed.
+_PLUGIN_DESTS: Final[Mapping[str, frozenset[str]]] = {
+    "xdist": frozenset(
+        {
+            "dist",
+            "distload",
+            "loadscopereorder",
+            "maxprocesses",
+            "maxschedchunk",
+            "maxworkerrestart",
+            "numprocesses",
+            "px",
+            "ramp",
+            "rsyncdir",
+            "rsyncignore",
+            "testrunuid",
+            "tx",
+        }
+    ),
+    "xdist.looponfail": frozenset(
+        {
+            "looponfail",
+        }
+    ),
+    "pytest_cov": frozenset(
+        {
+            "cov_append",
+            "cov_branch",
+            "cov_config",
+            "cov_context",
+            "cov_fail_under",
+            "cov_precision",
+            "cov_report",
+            "cov_source",
+            "no_cov",
+            "no_cov_on_fail",
+        }
+    ),
+    "asyncio": frozenset(
+        {
+            "asyncio_debug",
+            "asyncio_mode",
+        }
+    ),
+    "icdiff": frozenset(
+        {
+            "icdiff_cols",
+            "icdiff_highlight",
+            "icdiff_line_numbers",
+            "icdiff_show_all_spaces",
+            "icdiff_strip_trailing_cr",
+            "icdiff_tabsize",
+            "icdiff_truncate",
+        }
+    ),
+    "rich": frozenset(
+        {
+            "rich",
+            "rich_capture",
+        }
+    ),
+    "codeblocks": frozenset(
+        {
+            "codeblocks",
+        }
+    ),
+    "pytest_mock": frozenset(),
+    "anyio": frozenset(
+        {
+            "anyio_mode",
+        }
+    ),
+    "timeout": frozenset(
+        {
+            "session_timeout",
+            "timeout",
+            "timeout_disable_debugger_detection",
+            "timeout_method",
+        }
+    ),
+    "syrupy": frozenset(
+        {
+            "default_extension",
+            "diff_mode",
+            "disable_unused_snapshots",
+            "ignore_file_extensions",
+            "include_snapshot_details",
+            "no_cleanup",
+            "no_colors",
+            "patch_pycharm_diff",
+            "snapshot_declaration_order",
+            "snapshot_dirname",
+            "snapshot_file_lock_timeout",
+            "update_new_snapshots_only",
+            "update_snapshots",
+            "warn_unused_snapshots",
+        }
+    ),
+    "textual-snapshot": frozenset(
+        {
+            "snapshot_report",
+        }
+    ),
+    "platformdirs": frozenset(),
+    "hydra_pytest": frozenset(),
+    "faker": frozenset(),
+    "typeguard": frozenset(
+        {
+            "typeguard_collection_check_strategy",
+            "typeguard_debug_instrumentation",
+            "typeguard_forward_ref_policy",
+            "typeguard_packages",
+            "typeguard_packages_ignore",
+            "typeguard_typecheck_fail_callback",
+        }
+    ),
+    "hypothesispytest": frozenset(
+        {
+            "hypothesis_explain",
+            "hypothesis_profile",
+            "hypothesis_seed",
+            "hypothesis_show_statistics",
+            "hypothesis_verbosity",
+        }
+    ),
+    "rerunfailures": frozenset(
+        {
+            "fail_on_flaky",
+            "force_reruns",
+            "max_suite_reruns",
+            "only_rerun",
+            "rerun_except",
+            "rerun_exclude_path",
+            "rerun_show_tracebacks",
+            "reruns",
+            "reruns_delay",
+            "reruns_delay_backoff_factor",
+            "reruns_mode",
+        }
+    ),
+    "benchmark": frozenset(
+        {
+            "benchmark_autosave",
+            "benchmark_calibration_precision",
+            "benchmark_columns",
+            "benchmark_compare",
+            "benchmark_compare_fail",
+            "benchmark_confidence",
+            "benchmark_cprofile",
+            "benchmark_cprofile_dump",
+            "benchmark_cprofile_loops",
+            "benchmark_cprofile_top",
+            "benchmark_disable",
+            "benchmark_disable_gc",
+            "benchmark_enable",
+            "benchmark_group_by",
+            "benchmark_histogram",
+            "benchmark_json",
+            "benchmark_max_time",
+            "benchmark_min_rounds",
+            "benchmark_min_time",
+            "benchmark_name",
+            "benchmark_netrc",
+            "benchmark_only",
+            "benchmark_precision",
+            "benchmark_quiet",
+            "benchmark_save",
+            "benchmark_save_data",
+            "benchmark_skip",
+            "benchmark_sort",
+            "benchmark_storage",
+            "benchmark_time_unit",
+            "benchmark_timer",
+            "benchmark_verbose",
+            "benchmark_warmup",
+            "benchmark_warmup_iterations",
+        }
+    ),
+    "sugar": frozenset(
+        {
+            "force_sugar",
+            "sugar_no_trace",
+            "sugar_trace_dir",
+            "tb_summary",
+        }
+    ),
+    "instafail": frozenset(
+        {
+            "instafail",
+        }
+    ),
+    "repeat": frozenset(
+        {
+            "count",
+            "repeat_scope",
+        }
+    ),
+    "pytest_order": frozenset(
+        {
+            "error_on_failed_ordering",
+            "fail_all_on_failed_ordering",
+            "indulgent_ordering",
+            "order_after_ff",
+            "order_dependencies",
+            "order_group_scope",
+            "order_marker_prefix",
+            "order_scope",
+            "order_scope_level",
+            "sparse_ordering",
+        }
+    ),
+    "env": frozenset(),
+    "socket": frozenset(
+        {
+            "allow_hosts",
+            "allow_unix_socket",
+            "disable_socket",
+            "force_enable_socket",
+        }
+    ),
+    "time_machine": frozenset(),
+    "run-parallel": frozenset(
+        {
+            "forever",
+            "ignore_gil_enabled",
+            "iterations",
+            "mark_ctypes_as_unsafe",
+            "mark_hypothesis_as_unsafe",
+            "mark_warnings_as_unsafe",
+            "parallel_threads",
+            "skip_thread_unsafe",
+        }
+    ),
+}
+
 #: What ``getoption`` and ``config.option`` answer for a loaded plugin's options: their
 #: defaults, since the CLI hands a session that sets one to pytest. Option string -> (dest,
 #: default), as the plugin declares them (xdist 3.8's ``-n``/``--numprocesses`` is rustest's
@@ -1197,6 +1437,8 @@ class _State:
     builtin: Mapping[str, object]
     invocation_dir: Path | None = None
     reserved: frozenset[str] = _PYTEST_CORE_FLAGS  # option strings pytest and its plugins own
+    #: The dests pytest and the loaded plugins own; ``None`` when a loaded plugin's are unknown.
+    taken_dests: frozenset[str] | None = _PYTEST_CORE_DESTS
     where: str = ""  # "<label>::<hook>" of the call in progress, or the last one
     active: bool = False  # a hook is running: the shims are valid only now
     violations: list[str] = field(default_factory=list[str])
@@ -1450,7 +1692,16 @@ class _Options(_Shim):
             return option.value
         if option is None and name in st.builtin:
             return st.builtin[name]
+        if option is None and _undeclared(st, name):
+            # argparse's `Namespace`: `getattr(config.option, name, default)` probes for a plugin
+            raise AttributeError(f"'Namespace' object has no attribute {name!r}")
         st.violate(f"reads config.option.{name}")
+
+
+def _undeclared(st: _State, dest: str) -> bool:
+    """No option in pytest's namespace has *dest*: not pytest's, not a loaded plugin's.  The
+    caller has checked the conftests' own options and ``builtin``."""
+    return st.taken_dests is not None and dest not in st.taken_dests
 
 
 class _HookProxy(_Shim):
@@ -1537,9 +1788,9 @@ class _Config(_Shim):
             option is None
             and default is not _NOTSET
             and name not in st.reserved
-            and dest not in _PYTEST_CORE_DESTS
+            and _undeclared(st, dest)
         ):
-            # Nobody declared it and it is not pytest's own: pytest answers with the default
+            # Nobody declared it, not pytest nor a plugin: pytest answers with the default
             # (`Config.getoption`'s `except AttributeError` arm).
             return default
         else:
@@ -2275,6 +2526,11 @@ class HookRunner:
             _PYTEST_CORE_FLAGS.union(*(_PLUGIN_FLAGS.get(name, ()) for name in plugins)),
         )
         self._st.ini_toml = ini_toml
+        self._st.taken_dests = (
+            _PYTEST_CORE_DESTS.union(*(_PLUGIN_DESTS[name] for name in plugins))
+            if all(name in _PLUGIN_DESTS for name in plugins)
+            else None
+        )
         # each plugin's `pytest_configure` adds its line, last-registered first (pluggy's LIFO)
         dists = plugin_dists or {}
         plugin_lines = [line for n in plugins for line in plugin_marker_lines(n, dists.get(n, ""))]

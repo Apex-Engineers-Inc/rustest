@@ -825,7 +825,8 @@ _GAPS = {
     "config.pluginmanager.hasplugin('x')": "config.pluginmanager.hasplugin",
     "config.getoption('--undeclared')": "config.getoption('--undeclared')",
     "config.getoption('verbose', default=0)": "config.getoption('verbose')",
-    "config.option.undeclared": "config.option.undeclared",
+    "config.option.tbstyle": "config.option.tbstyle",  # pytest's own, not modelled
+    "getattr(config.option, 'tbstyle', None)": "config.option.tbstyle",
     "config.getini('testpaths')": "config.getini('testpaths')",
     "config.addinivalue_line('filterwarnings', 'x')": "config.addinivalue_line('filterwarnings'",
     "setattr(config, 'rootpath', 1)": "config.rootpath",
@@ -851,6 +852,48 @@ def test_every_unsupported_config_attribute_is_a_hand_off_reason(
     assert named in runner.reasons[0] and runner.reasons[0].startswith(
         "conftest.py::pytest_configure "
     )
+
+
+_PROBE = """
+seen = []
+
+def pytest_configure(config):
+    seen.append((getattr(config.option, "{dest}", "absent"), hasattr(config.option, "{dest}")))
+    seen.append(config.getoption("{dest}", "default"))
+"""
+
+
+@pytest.mark.parametrize(
+    ("plugins", "dest", "answers"),
+    [
+        ((), "numprocesses", [("absent", False), "default"]),  # #158: xdist not installed
+        (("pytest_cov",), "numprocesses", [("absent", False), "default"]),
+        (("xdist",), "numprocesses", None),  # xdist's own: pytest has a value
+        (("asyncio",), "asyncio_mode", None),
+        (("not_allowlisted",), "numprocesses", None),  # its dests are unknown
+    ],
+)
+def test_reading_an_option_nobody_declares_is_an_attributeerror(
+    tmp_path: Path, plugins: tuple[str, ...], dest: str, answers: list[object] | None
+) -> None:
+    """``config.option`` is an ``argparse.Namespace``: a name no conftest, pytest or loaded
+    plugin declares raises ``AttributeError``, so ``getattr``'s default and ``hasattr`` work,
+    and the hooks after it run.  A name a loaded plugin may own still hands off (#158)."""
+    module = _module(tmp_path, "probe_option", _PROBE.format(dest=dest))
+    later = _module(
+        tmp_path, "later", "ran = []\ndef pytest_configure(config):\n    ran.append(1)\n"
+    )
+    runner = _runner(plugins=plugins)
+    runner.register("conftest.py", later)
+    runner.register("plugin.py", module)
+
+    runner.configure()
+
+    if answers is None:
+        assert len(runner.reasons) == 1 and f"config.option.{dest}" in runner.reasons[0]
+    else:
+        assert runner.reasons == []
+        assert module.seen == answers and later.ran == [1]
 
 
 _ITEM_GAPS = {
@@ -1761,14 +1804,17 @@ def pytest_configure(config):
 
 def test_every_option_string_an_allowed_plugin_registers_is_a_conflict(tmp_path: Path) -> None:
     """The allowed plugins installed here, loaded by real pytest, register exactly the option
-    strings :data:`_PLUGIN_FLAGS` lists for them, and declaring one is refused."""
+    strings :data:`_PLUGIN_FLAGS` lists for them, only dests :data:`_PLUGIN_DESTS` lists, and
+    declaring one of the strings is refused."""
     from rustest._fallback import SAFE_PLUGINS, installed_plugins
     from rustest._hookshim import (
+        _PLUGIN_DESTS,
         _PLUGIN_FLAGS,
+        _PYTEST_CORE_DESTS,
         _PYTEST_CORE_FLAGS,
     )
 
-    assert set(_PLUGIN_FLAGS) == SAFE_PLUGINS
+    assert set(_PLUGIN_FLAGS) == set(_PLUGIN_DESTS) == SAFE_PLUGINS
     loaded = [name for name, _ in installed_plugins() if name in _PLUGIN_FLAGS]
     out = tmp_path / "opts.json"
     source = """
@@ -1776,17 +1822,21 @@ import json, os
 
 def pytest_configure(config):
     parser = config._parser
-    flags = set()
+    flags, dests = set(), set()
     for group in [parser._anonymous, *parser._groups]:
         for opt in group.options:
             flags.update(opt.names())
+            if opt.dest:
+                dests.add(opt.dest)
     with open(os.environ["OUT"], "w") as handle:
-        json.dump(sorted(flags), handle)
+        json.dump([sorted(flags), sorted(dests)], handle)
 """
     tree = make_tree(tmp_path, "opts", {"conftest.py": source, "test_x.py": "def test_x(): pass\n"})
     _ = _real_pytest(tree, ["-q"], {"OUT": str(out)}, cache=True)
-    plugin_flags = set(json.loads(out.read_text(encoding="utf-8"))) - _PYTEST_CORE_FLAGS
-    assert plugin_flags == set().union(*(_PLUGIN_FLAGS[name] for name in loaded))
+    flags, dests = (set(v) for v in json.loads(out.read_text(encoding="utf-8")))
+    assert flags - _PYTEST_CORE_FLAGS == set().union(*(_PLUGIN_FLAGS[name] for name in loaded))
+    plugin_dests = dests - _PYTEST_CORE_DESTS
+    assert plugin_dests <= set().union(*(_PLUGIN_DESTS[name] for name in loaded))
     if loaded:
         flag = sorted(_PLUGIN_FLAGS[loaded[0]])[0]
         module = _module(
