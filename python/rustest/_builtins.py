@@ -47,8 +47,18 @@ import sys
 import warnings
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from types import GenericAlias
-from typing import Any, Final, NamedTuple, Never, Protocol, TYPE_CHECKING, cast, override
+from typing import (
+    Any,
+    Final,
+    Generic,
+    NamedTuple,
+    Never,
+    Protocol,
+    TYPE_CHECKING,
+    TypeVar,
+    cast,
+    override,
+)
 
 from ._warnings import WarningsRecorder
 from .builtin_fixtures import MonkeyPatch
@@ -116,7 +126,7 @@ _context: _WorkerContext | None = None
 #: ``CaptureManager._capture_fixture`` (`_pytest/capture.py` l. 806-816).  It exists to
 #: enforce a single rule, and that rule is the reason the slot is global rather than a
 #: field: **capsys and capfd cannot both be requested by one test.**
-_capture_fixture: CaptureFixture | None = None
+_capture_fixture: CaptureFixture[str] | None = None
 
 #: The per-test logging capture, installed by the worker only when ``caplog`` is in the
 #: test's fixture closure.  See :func:`set_log_capture`.
@@ -470,20 +480,23 @@ class MultiCapture:
         return self.out.broken or self.err.broken
 
 
-class CaptureFixture:
+#: ``CaptureFixture``'s parameter. pytest's is ``AnyStr``; it is bounded to ``str`` here because
+#: ``capsysbinary``/``capfdbinary`` are not implemented, so ``CaptureFixture[bytes]`` would
+#: promise a ``readouterr()`` this class never returns.
+_CapturedT = TypeVar("_CapturedT", bound=str)
+
+
+class CaptureFixture(Generic[_CapturedT]):
     """Port of `_pytest/capture.py::CaptureFixture` (l. 916-995).
 
     One class for ``capsys`` and ``capfd``; the difference is entirely the capture class it
     is handed, which is exactly pytest's structure and is the reason ``capfd`` here is not
     "an alias for capsys".
 
-    Subscriptable, as pytest's ``Generic[AnyStr]`` is, so ``CaptureFixture[str]`` evaluates as a
-    runtime annotation.  The parameter has no runtime meaning here.
+    Generic, as pytest's ``Generic[AnyStr]`` is, so ``capsys: CaptureFixture[str]`` type-checks
+    and evaluates as a runtime annotation.  Only ``str`` is accepted by a type checker (see
+    :data:`_CapturedT`); at run time the parameter has no meaning.
     """
-
-    @classmethod
-    def __class_getitem__(cls, item: object) -> GenericAlias:
-        return GenericAlias(cls, item)
 
     def __init__(self, captureclass: type[SysCapture] | type[FdCapture]) -> None:
         super().__init__()
@@ -574,7 +587,7 @@ def set_global_capture_control(factory: Any) -> None:
 
 
 @contextlib.contextmanager
-def _capture_fixture_slot(name: str, capture: CaptureFixture) -> Generator[None, None, None]:
+def _capture_fixture_slot(name: str, capture: CaptureFixture[str]) -> Generator[None, None, None]:
     """pytest's ``CaptureManager.set_fixture``/``unset_fixture`` pair (l. 806-816).
 
     The rule it enforces is the whole reason the slot exists: two capture fixtures in one
@@ -606,7 +619,7 @@ class CaptureFixtureConflict(Exception):
 
 
 @fixture
-def capsys() -> Generator[CaptureFixture, None, None]:
+def capsys() -> Generator[CaptureFixture[str], None, None]:
     r"""Enable text capturing of writes to ``sys.stdout`` and ``sys.stderr``.
 
     Port of `_pytest/capture.py::capsys` (l. 1000-1026).
@@ -616,7 +629,7 @@ def capsys() -> Generator[CaptureFixture, None, None]:
             print("hello")
             assert capsys.readouterr().out == "hello\n"
     """
-    capture = CaptureFixture(SysCapture)
+    capture: CaptureFixture[str] = CaptureFixture(SysCapture)
     with _capture_fixture_slot("capsys", capture):
         capture._start()
         try:
@@ -626,7 +639,7 @@ def capsys() -> Generator[CaptureFixture, None, None]:
 
 
 @fixture
-def capfd() -> Generator[CaptureFixture, None, None]:
+def capfd() -> Generator[CaptureFixture[str], None, None]:
     r"""Enable text capturing of writes to file descriptors ``1`` and ``2``.
 
     Port of `_pytest/capture.py::capfd` (l. 1091-1117).  Unlike ``capsys`` this catches
@@ -639,7 +652,7 @@ def capfd() -> Generator[CaptureFixture, None, None]:
             os.write(1, b"hello\n")
             assert capfd.readouterr().out == "hello\n"
     """
-    capture = CaptureFixture(FdCapture)
+    capture: CaptureFixture[str] = CaptureFixture(FdCapture)
     with _capture_fixture_slot("capfd", capture):
         capture._start()
         try:
@@ -1563,7 +1576,7 @@ class Config:
             raise AttributeError("'Config' object has no attribute 'cache'")
         return Cache(_cache_dir(self.rootpath))
 
-    def getini(self, name: str) -> object:
+    def getini(self, name: str) -> Any:
         """An ini value (`Config.getini`), for the names ``init`` carries.
 
         Six of them: the three ``python_*`` naming patterns and the three ``asyncio_*``
@@ -1584,7 +1597,7 @@ class Config:
             )
         raise ValueError(f"unknown configuration value: {name!r}")
 
-    def getoption(self, name: str, default: object = _NOTSET, skip: bool = False) -> object:
+    def getoption(self, name: str, default: object = _NOTSET, skip: bool = False) -> Any:
         """A command-line option (`Config.getoption` l. 1747-1774).
 
         **No option is carried on the worker wire**, so this always takes the failure path: with
@@ -1614,9 +1627,11 @@ class Config:
         """``config.option``: the declared options by ``dest`` (nothing else is carried)."""
         return _OptionNamespace()
 
-    def __getattr__(self, name: str) -> object:
+    def __getattr__(self, name: str) -> Any:
         """Attributes a conftest's ``pytest_configure`` stored on ``config`` (networkx's
-        ``config.backend``); anything else is the ``AttributeError`` it always was."""
+        ``config.backend``), and inside a hook ``config.hook`` / ``config.pluginmanager``;
+        anything else is the ``AttributeError`` it always was.  Typed ``Any`` because what a
+        conftest stores there is the conftest's own value."""
         if _hooks is not None and not name.startswith("_"):
             found, value = _hooks.user_attribute(name)
             if found:
@@ -1672,7 +1687,7 @@ class _OptionNamespace:
     """`config.option`: ``config.option.runslow``.  A name nobody declared is an ``AttributeError``,
     so ``getattr(config.option, "tx", None)`` works."""
 
-    def __getattr__(self, name: str) -> object:
+    def __getattr__(self, name: str) -> Any:
         if _hooks is not None and not name.startswith("_"):
             found, value = _hooks.lookup_option(name)
             if found:

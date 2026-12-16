@@ -2625,13 +2625,17 @@ def _refuse_keywords_write(key: str) -> NoReturn:
     raise TypeError(f"rustest does not support writing item.keywords[{key!r}]")
 
 
-def _config_for_now() -> object:
+def _config_for_now() -> _builtins.Config:
     """``config`` as the code reading it should see it: the hook runtime's while a user's hook
-    implementation runs, the worker's own everywhere else."""
+    implementation runs, the worker's own everywhere else.
+
+    Typed as the worker's :class:`~rustest._builtins.Config` either way: the hook runtime's
+    answers the same reads (and the plugin-system ones, which that class's ``__getattr__``
+    types ``Any``), and one name is what a user annotates with."""
     if _hookwire_mod is not None and _hookwire_mod.hook_active():
         hooks = _hookwire_mod.hook_runner()
         if hooks is not None:
-            return hooks.config
+            return cast(_builtins.Config, hooks.config)
     return _builtins.current_config()
 
 
@@ -2882,6 +2886,12 @@ class SubRequest:
     suite report on a mode it never ran in.
     """
 
+    #: The current parameter of a parametrized fixture (``@fixture(params=...)`` or an
+    #: ``indirect`` parametrize). Declared, not assigned: it is *absent* on an unparametrized
+    #: fixture, so reading it raises ``AttributeError`` as pytest's does. ``Any``, as pytest
+    #: types it, because the value is whatever the fixture was parametrized with.
+    param: Any
+
     def __init__(
         self,
         runner: FixtureRunner,
@@ -2907,7 +2917,7 @@ class SubRequest:
         #: and a fixture reading ``request.scope`` must see what it wrote.
         self.scope: Final = scope
         if fixturename is not None and fixturename in params:
-            self.param: object = params[fixturename]
+            self.param = params[fixturename]
 
     def addfinalizer(self, finalizer: Callable[[], object]) -> None:
         """Port of `SubRequest.addfinalizer` (l. 722-724).
@@ -2922,7 +2932,7 @@ class SubRequest:
         """
         self._runner.add_finalizer(finalizer)
 
-    def getfixturevalue(self, argname: str) -> object:
+    def getfixturevalue(self, argname: str) -> Any:
         """Port of `FixtureRequest.getfixturevalue` (l. 527-534): resolve a name on demand.
 
         Routed through the same `_get_active_fixturedef` path a declared dependency takes —
@@ -3004,7 +3014,7 @@ class SubRequest:
         return self.node.keywords
 
     @property
-    def config(self) -> object:
+    def config(self) -> _builtins.Config:
         """`FixtureRequest.config` — see :class:`rustest._builtins.Config` for the subset (inside
         a hook, the hook's ``config``).
 

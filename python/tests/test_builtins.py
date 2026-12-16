@@ -788,7 +788,9 @@ def test_pytests_generic_classes_are_subscriptable_from_rustest_and_the_shim() -
 
     for module in (rustest, shim):
         _ = module.CaptureFixture[str]
-        _ = module.CaptureFixture[bytes]
+        # Evaluates, for a suite's `capsysbinary: CaptureFixture[bytes]` annotation; a type
+        # checker refuses it, since binary capture is not implemented.
+        _ = module.CaptureFixture[bytes]  # ty: ignore[invalid-type-arguments]
         _ = module.ExceptionInfo[ValueError]
     for name in ("FixtureDef", "CallInfo", "RaisesExc", "RaisesGroup", "StashKey"):
         _ = getattr(shim, name)[str]

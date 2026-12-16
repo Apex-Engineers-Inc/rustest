@@ -140,12 +140,12 @@ class TestWarns:
 
     def test_the_callable_form_rejects_a_non_callable(self):
         with pytest.raises(TypeError, match="must be callable"):
-            warns(UserWarning, "not callable")
+            warns(UserWarning, "not callable")  # ty: ignore[invalid-argument-type]
 
     def test_keyword_arguments_without_a_callable_are_a_type_error(self):
         """pytest's "Use context-manager form instead?" hint (l. 240-244)."""
         with pytest.raises(TypeError, match="Use context-manager form instead"):
-            warns(UserWarning, nonsense=1)
+            warns(UserWarning, nonsense=1)  # ty: ignore[no-matching-overload]
 
     def test_unmatched_warnings_are_re_emitted_on_exit(self):
         """pytest 8.0+ (`recwarn.py` l. 328-338): a warning the assertion did not claim
