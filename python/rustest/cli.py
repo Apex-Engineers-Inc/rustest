@@ -11,6 +11,7 @@ naming the change rather than being swallowed by ``nargs="*"`` as a path, which 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -1114,7 +1115,13 @@ def _hand_to_pytest(
     optout: str | None = None,
 ) -> int:
     """Give the session to pytest, with whichever machine outputs *raw* asked for."""
-    from . import _fallback
+    from . import _fallback, rust
+    from .__main__ import POOL_FILE
+
+    # No pool here, nor in the next run of it: end the workers started for one.
+    rust.prestart(sys.executable, 0)
+    with contextlib.suppress(OSError):
+        os.unlink(POOL_FILE)
 
     try:
         known, _ = parser.parse_known_args(list(raw))
