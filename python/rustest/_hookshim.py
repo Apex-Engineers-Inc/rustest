@@ -844,6 +844,9 @@ _PLUGIN_FLAGS: Final[Mapping[str, frozenset[str]]] = {
 #: ``config.option`` has these attributes when the plugin is loaded, so a hook reading one
 #: is not reading an undeclared name.  Probed from the latest release of each (2026-12-16);
 #: a plugin with no option strings registers none.
+#: ponytail: one probe of the latest releases, not of every version `CHECKED` accepts; a dest
+#: another release adds reads as undeclared (its `getattr` default, not the plugin's) until
+#: it is added here.
 #: ``test_every_option_string_an_allowed_plugin_registers_is_a_conflict`` re-checks what is
 #: installed.
 _PLUGIN_DESTS: Final[Mapping[str, frozenset[str]]] = {
@@ -1281,6 +1284,8 @@ def plugin_marker_lines(name: str, distribution: str = "") -> tuple[str, ...]:
 #: The ``dest`` of each of pytest's core options (:data:`_PYTEST_CORE_FLAGS`).
 _PYTEST_CORE_DESTS: Final = frozenset(
     {
+        "file_or_dir",  # the positional arguments: no group's option, but on `config.option`
+        "quiet",  # `-q` counts into `verbose`; argparse still sets `quiet`
         "assertmode",
         "basetemp",
         "cacheclear",

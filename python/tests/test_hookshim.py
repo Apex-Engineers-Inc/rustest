@@ -896,6 +896,29 @@ def test_reading_an_option_nobody_declares_is_an_attributeerror(
         assert module.seen == answers and later.ran == [1]
 
 
+@pytest.mark.parametrize(("plugins", "answer"), [((), None), (("pytest_cov",), "hand-off")])
+def test_getoption_hands_off_for_a_loaded_plugins_option(
+    tmp_path: Path, plugins: tuple[str, ...], answer: object
+) -> None:
+    """pytest answers ``getoption(dest, default)`` with the plugin's value when the plugin is
+    loaded, and with *default* when nothing declares *dest*."""
+    module = _module(
+        tmp_path,
+        "getoption_plugin",
+        "seen = []\ndef pytest_configure(config):\n"
+        "    seen.append(config.getoption('cov_source', None))\n",
+    )
+    runner = _runner(plugins=plugins)
+    runner.register("conftest.py", module)
+
+    runner.configure()
+
+    if answer == "hand-off":
+        assert len(runner.reasons) == 1 and "cov_source" in runner.reasons[0]
+    else:
+        assert runner.reasons == [] and module.seen == [answer]
+
+
 _ITEM_GAPS = {
     "item.fspath": "item.fspath",
     "item.obj": "item.obj",
@@ -1775,10 +1798,12 @@ def test_every_option_string_pytests_core_registers_is_a_conflict(tmp_path: Path
     out = tmp_path / "opts.json"
     source = """
 import json, os
+import pytest
 
+@pytest.hookimpl(trylast=True)  # after the plugins' own `pytest_configure`
 def pytest_configure(config):
     parser = config._parser
-    flags, dests = set(), set()
+    flags, dests = set(), set(vars(config.option))  # `file_or_dir` is no group's option
     for group in [parser._anonymous, *parser._groups]:
         for opt in group.options:
             flags.update(opt.names())
@@ -1819,10 +1844,12 @@ def test_every_option_string_an_allowed_plugin_registers_is_a_conflict(tmp_path:
     out = tmp_path / "opts.json"
     source = """
 import json, os
+import pytest
 
+@pytest.hookimpl(trylast=True)  # after the plugins' own `pytest_configure`
 def pytest_configure(config):
     parser = config._parser
-    flags, dests = set(), set()
+    flags, dests = set(), set(vars(config.option))  # `file_or_dir` is no group's option
     for group in [parser._anonymous, *parser._groups]:
         for opt in group.options:
             flags.update(opt.names())
@@ -2783,12 +2810,16 @@ def test_the_plugin_tables_cannot_drift_apart() -> None:
 
     from rustest._fallback import SAFE_PLUGINS
     from rustest._hookshim import (
+        _PLUGIN_DESTS,
         _PLUGIN_FLAGS,
         _PLUGIN_MARKER_LINES,
+        _PLUGIN_OPTION_DEFAULTS,
         _PLUGIN_USES,
     )
 
-    assert set(_PLUGIN_FLAGS) == set(_PLUGIN_MARKER_LINES) == SAFE_PLUGINS
+    assert set(_PLUGIN_FLAGS) == set(_PLUGIN_MARKER_LINES) == set(_PLUGIN_DESTS) == SAFE_PLUGINS
+    for name, defaults in _PLUGIN_OPTION_DEFAULTS.items():
+        assert {dest for dest, _ in defaults.values()} <= _PLUGIN_DESTS[name], name
     assert set(_PLUGIN_USES) <= SAFE_PLUGINS
     static = Path(__file__).parents[2] / "src" / "engine" / "static_collect.rs"
     block = re.search(
