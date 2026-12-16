@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-16
+
 ### Added
 
 - **`rustest.Config` and `rustest.WarningsRecorder`.** The classes of `request.config` (and of
@@ -21,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plugin, such as `getattr(config.option, "numprocesses", None)` without pytest-xdist, stopped
   there: with `--no-pytest-fallback` every conftest hook after it was skipped and the run still
   passed, and without it the session went to pytest. A name pytest or a loaded plugin
-  declares that rustest has no value for still goes to pytest, as before, and so does any name when a plugin rustest does
-  not know is loaded. `config.getoption(name, default)` now also goes to pytest for a loaded
+  declares that rustest has no value for still goes to pytest, as before, and so does any name
+  when a plugin rustest does not know is loaded. `config.getoption(name, default)` now also goes to pytest for a loaded
   plugin's option that rustest has no value for, instead of returning the default.
 - **The public API type-checks like pytest's.** For a suite that imports from `rustest`:
   `raises(ValueError)` is a `RaisesContext[ValueError]` whose `as` target is an
