@@ -14,6 +14,8 @@ Measured: importing Flask and the worker, 655 ms -> 370 ms.
 modification time and size, which it reads from the source itself. A mismatch is compiled from
 source and written through ``set_data``, which replaces the entry here too. The one kind of
 ``.pyc`` importlib does not check against its source, the hash-based one, is never bundled.
+An installer deletes the ``.pyc`` files of what it replaces, even where the new source has the
+same size and time; so does this, by starting again when ``site-packages`` changed.
 
 Elsewhere opening a file costs microseconds, and the plain import system is left alone.
 
@@ -39,11 +41,24 @@ _WORTH_WRITING: Final = 10
 _MAX_BYTES: Final = 64 * 1024 * 1024
 
 
-def _read(path: str) -> dict[str, bytes]:
-    """The bundle at *path*, empty when there is none or it is damaged."""
+def install_times() -> list[int]:
+    """When each ``site-packages`` last gained or lost an entry, as any install makes it."""
+    times: list[int] = []
+    for path in sys.path:
+        if path.endswith(("site-packages", "dist-packages")):
+            try:
+                times.append(os.stat(path).st_mtime_ns)
+            except OSError:
+                pass
+    return times
+
+
+def _read(path: str, stamp: object) -> dict[str, bytes]:
+    """The bundle at *path*, empty when there is none, it is damaged or not of this *stamp*."""
     try:
         with open(path, "rb") as file:
-            return dict(marshal.loads(file.read()))
+            written, modules = marshal.loads(file.read())
+            return dict(modules) if written == stamp else {}
     except (OSError, ValueError, EOFError, TypeError):
         return {}
 
@@ -54,7 +69,8 @@ class Bundle:
     def __init__(self, path: str) -> None:
         super().__init__()
         self.path: Final = path
-        self.ready: dict[str, bytes] = _read(path)
+        self.stamp: Final = (sys.version, install_times())
+        self.ready: dict[str, bytes] = _read(path, self.stamp)
         self.missed: dict[str, bytes] = {}
         #: A bundled ``.pyc`` was out of date; it would be compiled in every run until replaced.
         self.stale = False
@@ -106,13 +122,13 @@ class Bundle:
         of two workers writing at once the last one wins and the next run adds the rest."""
         if len(self.missed) < _WORTH_WRITING and not self.stale:
             return
-        merged = _read(self.path) | self.missed
+        merged = _read(self.path, self.stamp) | self.missed
         if sum(map(len, merged.values())) > _MAX_BYTES:
             merged = self.missed
         scratch = f"{self.path}.{os.getpid()}"
         try:
             with open(scratch, "wb") as file:
-                _ = file.write(marshal.dumps(merged))
+                _ = file.write(marshal.dumps((self.stamp, merged)))
             os.replace(scratch, self.path)
         except OSError:
             try:
@@ -131,7 +147,8 @@ def main() -> int:
     from rustest import _worker
 
     code = _worker.main()
-    if bundle is not None:
+    # The run may have turned the cache off, or moved it, after this worker was started.
+    if bundle is not None and os.environ.get(ENV) == directory:
         bundle.save()
     return code
 

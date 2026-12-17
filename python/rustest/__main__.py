@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from collections.abc import Sequence
@@ -15,7 +16,7 @@ POOL_FILE: Final = os.path.join(CACHE_DIR, "workers")
 
 #: Command lines that run nothing, or not in this pool, or go to pytest.
 _NO_POOL: Final = frozenset(
-    ("--co", "--collect-only", "--watch", "--version", "--help", "-h", "--llm-schema", "--pdb")
+    ("--co", "--collect-only", "--version", "--help", "-h", "--llm-schema", "--pdb")
 )
 
 
@@ -43,6 +44,8 @@ def workers_to_prestart(argv: Sequence[str], recorded: str) -> int:
 
 def _prestart(argv: Sequence[str]) -> None:
     """Start the workers the last run here used, so they boot while the CLI does."""
+    if "PYTEST_CURRENT_TEST" in os.environ:  # rustest run by a test: the CPUs are taken
+        return
     try:
         with open(POOL_FILE, encoding="ascii") as file:
             recorded = file.read()
@@ -56,10 +59,21 @@ def _prestart(argv: Sequence[str]) -> None:
 
 def main() -> int:
     """The ``rustest`` command: :func:`rustest.cli.main`, with the workers started first."""
+    before = _settings()
     _prestart(sys.argv[1:])
     from .cli import main as cli_main
 
-    return cli_main()
+    try:
+        return cli_main()
+    finally:
+        if _settings() != before:  # pytest-env: workers started early cannot be used here
+            with contextlib.suppress(OSError):
+                os.unlink(POOL_FILE)
+
+
+def _settings() -> dict[str, str]:
+    """The environment but for what ``prestart.rs::DELIVERABLE`` can still change."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(("RUSTEST_", "PYTEST_"))}
 
 
 if __name__ == "__main__":

@@ -49,12 +49,16 @@ impl Drop for Prestarted {
 
 static WAITING: Mutex<Vec<Prestarted>> = Mutex::new(Vec::new());
 
-/// Read by the interpreter itself, or by a `.pth` file, as it starts: too late to change.
-const READ_AT_STARTUP: [&str; 2] = ["PYTHON", "COVERAGE_PROCESS_"];
+/// The variables rustest itself sets between [`prestart`] and [`take`], which nothing reads
+/// before the worker's first request. Any other (pytest-env's `TZ`, `LD_LIBRARY_PATH`, ...) may
+/// have been read already, by the interpreter, the C library or the loader: too late to change.
+const DELIVERABLE: [&str; 2] = ["RUSTEST_", "PYTEST_"];
 
-/// Start `workers` workers now, for the next pool. Best effort: a worker that cannot start
+/// Start `workers` workers now, for the next pool, in place of any still waiting (a `--watch`
+/// rerun that needed no pool leaves its own behind). Best effort: a worker that cannot start
 /// here is started, and its failure reported, by the pool.
 pub(crate) fn prestart(python_executable: &str, workers: usize, cache_dir: Option<&Path>) {
+    discard();
     let launcher = WorkerLauncher::module(python_executable);
     let envs = launcher.environment(&[], cache_dir);
     let environ = Arc::new(with(std::env::vars_os().collect(), &envs));
@@ -115,8 +119,8 @@ fn with(mut environ: Environment, envs: &[(String, Option<String>)]) -> Environm
     environ
 }
 
-/// The `environ` request that turns `have` into `want`. `None` when a variable that differs
-/// was already read while the interpreter started, or cannot be written as JSON.
+/// The `environ` request that turns `have` into `want`. `None` when a variable that differs is
+/// not [`DELIVERABLE`], or cannot be written as JSON.
 fn environ_line(have: &Environment, want: &Environment) -> Option<String> {
     let mut set = Vec::new();
     let mut unset = Vec::new();
@@ -131,7 +135,7 @@ fn environ_line(have: &Environment, want: &Environment) -> Option<String> {
         );
     for (key, value) in changed {
         let key = key.to_str()?;
-        if READ_AT_STARTUP.iter().any(|prefix| key.starts_with(prefix)) {
+        if !DELIVERABLE.iter().any(|prefix| key.starts_with(prefix)) {
             return None;
         }
         match value {
@@ -158,18 +162,23 @@ mod tests {
 
     #[test]
     fn the_line_carries_exactly_what_differs() {
-        let have = environment(&[("KEEP", "1"), ("CHANGE", "old"), ("GONE", "x")]);
-        let want = environment(&[("KEEP", "1"), ("CHANGE", "new")]);
+        let have = environment(&[("KEEP", "1"), ("RUSTEST_A", "old"), ("PYTEST_B", "x")]);
+        let want = environment(&[("KEEP", "1"), ("RUSTEST_A", "new")]);
         assert_eq!(
             environ_line(&have, &want).unwrap(),
-            "{\"op\":\"environ\",\"set\":{\"CHANGE\":\"new\"},\"unset\":[\"GONE\"]}\n"
+            "{\"op\":\"environ\",\"set\":{\"RUSTEST_A\":\"new\"},\"unset\":[\"PYTEST_B\"]}\n"
         );
     }
 
     #[test]
-    fn a_variable_the_interpreter_reads_as_it_starts_needs_a_fresh_worker() {
+    fn a_variable_that_may_have_been_read_already_needs_a_fresh_worker() {
         let have = environment(&[]);
-        for key in ["PYTHONHASHSEED", "PYTHONPATH", "COVERAGE_PROCESS_START"] {
+        for key in [
+            "PYTHONHASHSEED",
+            "COVERAGE_PROCESS_START",
+            "TZ",
+            "LD_LIBRARY_PATH",
+        ] {
             assert_eq!(environ_line(&have, &environment(&[(key, "1")])), None);
             assert_eq!(environ_line(&environment(&[(key, "1")]), &have), None);
         }
