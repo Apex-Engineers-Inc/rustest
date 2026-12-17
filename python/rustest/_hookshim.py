@@ -419,9 +419,11 @@ _SESSION_START_HOOKS: Final = frozenset({"pytest_configure", "pytest_sessionstar
 
 
 def _is_exit(exc: BaseException) -> bool:
-    from .compat.pytest import Exit
+    """``pytest.exit()`` or ``pytest.UsageError``: each ends the session with its own code, which
+    the worker (``_worker.main``) says, rather than handing it to pytest."""
+    from .compat.pytest import Exit, UsageError
 
-    return isinstance(exc, Exit)
+    return isinstance(exc, (Exit, UsageError))
 
 
 #: The hooks this module runs, and the arguments each is offered (pluggy's specification).

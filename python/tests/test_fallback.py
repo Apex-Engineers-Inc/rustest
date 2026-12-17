@@ -2245,6 +2245,39 @@ def test_a_session_hook_that_raises_is_an_internal_error_without_fallback(
 
 
 @pytest.mark.parametrize("workers", ["1", "2"])
+@pytest.mark.parametrize(
+    ("hook", "args"),
+    [
+        ("pytest_configure", "config"),
+        ("pytest_sessionstart", "session"),
+        ("pytest_collection_modifyitems", "config, items"),
+    ],
+)
+def test_a_session_hook_that_raises_usage_error_exits_4(
+    tmp_path: Path, hook: str, args: str, workers: str
+):
+    """``pytest.UsageError`` is a real exception (#160): pytest prints ``ERROR: <msg>``, runs no
+    test and exits 4. It was an ``object`` stub, so raising it was a ``TypeError``."""
+    tree = make_tree(
+        tmp_path,
+        "usage_" + hook,
+        {
+            "conftest.py": (
+                f"import pytest\ndef {hook}({args}):\n"
+                "    raise pytest.UsageError('bad command-line value')\n"
+            ),
+            "test_a.py": "def test_a():\n    pass\n",
+        },
+    )
+    result = _rustest(tree, "--no-pytest-fallback", "-n", workers)
+    out = result.stdout + result.stderr
+    assert result.returncode == 4, out
+    assert out.count("ERROR: bad command-line value") == 1, out
+    assert "passed" not in out, out
+    assert "INTERNALERROR" not in out, out
+
+
+@pytest.mark.parametrize("workers", ["1", "2"])
 def test_a_late_conftests_configure_that_raises_is_a_collection_error_without_fallback(
     tmp_path: Path, workers: str
 ):
