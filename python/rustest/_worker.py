@@ -328,7 +328,7 @@ __all__ = [
 #: v19: ``batch_done`` carries ``overlapped`` (how many tests ran overlapped under
 #: ``asyncio_concurrency``) and ``serial`` (``[id, why]`` for each ``concurrent``-marked test
 #: that ran alone). Both omitted when empty.
-PROTOCOL_VERSION: Final = 19
+PROTOCOL_VERSION: Final = 20
 
 #: The pytest the compat layer emulates: what ``PYTEST_VERSION`` says, which pytest sets for
 #: the whole run (:func:`handle_init`).
@@ -9894,6 +9894,12 @@ def _protocol_loop(
         op = request.get("op")
         if op == "init":
             emit(handle_init(request))
+        elif op == "environ":
+            # This worker started before the run did (`src/engine/prestart.rs`): make its
+            # environment what it would be had it started now.
+            for name in cast("list[str]", request.get("unset") or []):
+                _ = os.environ.pop(name, None)
+            os.environ.update(cast("dict[str, str]", request.get("set") or {}))
         elif op == "collect_file":
             path = request.get("path")
             if not isinstance(path, str):

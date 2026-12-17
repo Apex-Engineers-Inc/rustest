@@ -438,9 +438,11 @@ def test_h_prints_the_keys_and_runs_nothing_and_every_run_ends_with_the_hint() -
 
 
 def test_ctrl_d_at_a_prompt_cancels_it_and_keeps_the_filter() -> None:
+    boots: list[int] = []
     session = Session(
         [(0, _snap(test_alpha=1, test_beta=1))],
         keys=[(1.0, "p"), (2.0, "p"), (3.0, "t"), (9.0, "q")],
+        preboot=lambda: boots.append(1),
     )
     session.keyboard.answers = ["alpha", None, None]  # a filter, then two cancelled prompts
 
@@ -450,6 +452,8 @@ def test_ctrl_d_at_a_prompt_cancels_it_and_keeps_the_filter() -> None:
         ["tests"],
         [_p("test_alpha.py")],
     ]  # the cancelled prompts ran nothing
+    # Two runs, and two prompts: a Ctrl-C at one reached the waiting workers as well.
+    assert len(boots) == 4
     assert "[file: alpha]" in session.out.getvalue()
 
 

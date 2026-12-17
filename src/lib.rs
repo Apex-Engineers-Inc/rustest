@@ -2,7 +2,7 @@
 //!
 //! The whole engine lives under [`engine`]: config resolution, the file walk, the static (AST)
 //! collection tier, the manifest cache, and the spawn-based worker pool that collects and
-//! then executes.  This file is only the PyO3 boundary — four functions, each documented on
+//! then executes.  This file is only the PyO3 boundary — a few functions, each documented on
 //! the Rust side in `src/engine/py.rs` and typed on the Python side in
 //! `python/rustest/rust.pyi`.
 
@@ -25,6 +25,7 @@ fn rust(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine::py::py_resolve_config, m)?)?;
     m.add_function(wrap_pyfunction!(engine::py::py_collect, m)?)?;
     m.add_function(wrap_pyfunction!(engine::py::py_run, m)?)?;
+    m.add_function(wrap_pyfunction!(engine::py::py_prestart, m)?)?;
     // Internal too: the Tier S import allowlist, exported so a Python test can prove every
     // name on it really is importable standard library on the interpreter in use.
     m.add_function(wrap_pyfunction!(engine::py::py_static_stdlib_allowlist, m)?)?;

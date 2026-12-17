@@ -46,6 +46,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use pyo3::prelude::{PyAnyMethods, Python};
+
 use crate::engine::config::{
     absolutepath, fnmatch, matches_file_pattern, normpath, resolve_config, ConfigError,
     ResolvedConfig,
@@ -405,16 +407,51 @@ pub const NO_FALLBACK_ENV: &str = "RUSTEST_NO_PYTEST_FALLBACK";
 /// code runs, so the worker process is where it has to be set.
 pub const RUNNING_ENV: &str = "RUSTEST_RUNNING";
 
+/// Where a worker keeps its bytecode bundle (`python/rustest/_boot.py::ENV`; rename both
+/// together): the run's cache directory, unset when nothing may be cached.
+const BYTECODE_ENV: &str = "RUSTEST_BYTECODE_DIR";
+
+/// What `multiprocessing` sets to start a virtual environment's interpreter directly
+/// (`Lib/multiprocessing/popen_spawn_win32.py`); see [`WorkerLauncher::module`].
+const VENV_LAUNCHER_ENV: &str = "__PYVENV_LAUNCHER__";
+
+/// The interpreter behind a Windows virtual environment's `python.exe`, when `python` is this
+/// process's own and is one: `sys._base_executable`.
+fn base_interpreter(python: &str) -> Option<String> {
+    if !cfg!(windows) {
+        return None;
+    }
+    Python::attach(|py| {
+        let sys = py.import("sys").ok()?;
+        let own: String = sys.getattr("executable").ok()?.extract().ok()?;
+        let base: String = sys.getattr("_base_executable").ok()?.extract().ok()?;
+        (own == python && base != own && Path::new(&base).is_file()).then_some(base)
+    })
+}
+
 impl WorkerLauncher {
-    /// `python_executable -m rustest._worker` — the real worker.
+    /// `python_executable -m rustest._boot` — the real worker.
+    ///
+    /// On Windows a virtual environment's `python.exe` is a stub that starts the real
+    /// interpreter and waits for it: two processes per worker, ~85 ms of it the stub's. The
+    /// real one is started directly, told which environment it belongs to the way the stub
+    /// tells it, as `multiprocessing` starts its own children.
     pub fn module(python_executable: &str) -> Self {
+        let mut envs = vec![
+            (RUNNING_ENV.to_string(), "1".to_string()),
+            (NO_FALLBACK_ENV.to_string(), "0".to_string()),
+        ];
+        let program = match base_interpreter(python_executable) {
+            Some(base) => {
+                envs.push((VENV_LAUNCHER_ENV.to_string(), python_executable.to_string()));
+                base
+            }
+            None => python_executable.to_string(),
+        };
         Self {
-            program: python_executable.to_string(),
-            args: vec!["-m".to_string(), "rustest._worker".to_string()],
-            envs: vec![
-                (RUNNING_ENV.to_string(), "1".to_string()),
-                (NO_FALLBACK_ENV.to_string(), "0".to_string()),
-            ],
+            program,
+            args: vec!["-m".to_string(), "rustest._boot".to_string()],
+            envs,
             hooks: Arc::default(),
             modify_items: Arc::default(),
             session_hooks: Arc::default(),
@@ -524,7 +561,27 @@ impl WorkerLauncher {
         }
     }
 
-    fn describe(&self) -> String {
+    /// What a worker's environment has over this process's: *identity* (its place in the
+    /// pool), where to keep its bytecode, and the launcher's own. `None` removes a variable.
+    pub(crate) fn environment(
+        &self,
+        identity: &[(&'static str, Option<String>)],
+        cache_dir: Option<&Path>,
+    ) -> Vec<(String, Option<String>)> {
+        let bytecode = cache_dir.map(|dir| dir.to_string_lossy().into_owned());
+        identity
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), value.clone()))
+            .chain([(BYTECODE_ENV.to_string(), bytecode)])
+            .chain(
+                self.envs
+                    .iter()
+                    .map(|(key, value)| (key.clone(), Some(value.clone()))),
+            )
+            .collect()
+    }
+
+    pub(crate) fn describe(&self) -> String {
         std::iter::once(self.program.clone())
             .chain(self.args.iter().cloned())
             .collect::<Vec<_>>()
@@ -748,6 +805,15 @@ pub(crate) struct Dispatch {
 }
 
 impl Dispatch {
+    /// Where this run's workers keep their bytecode; `None` under `-p no:cacheprovider`.
+    fn bytecode_dir(&self) -> Option<&Path> {
+        let WorkerRequest::Init { hook_context, .. } = &self.init else {
+            return None;
+        };
+        (!crate::engine::cache::cache_provider_off(hook_context.as_ref()))
+            .then_some(self.cache_dir.as_path())
+    }
+
     /// Leave out the targets `collect` marks false, as pytest's `--lf` leaves files out of
     /// collection (`LFPluginCollSkipfiles`: a passed report with no items): answered with no
     /// tests, so no worker imports them, and the rest re-routed over a pool sized for them.
@@ -1152,7 +1218,12 @@ pub(crate) fn start_controller(
     launcher: &WorkerLauncher,
     workers: usize,
 ) -> Result<Worker, CollectError> {
-    let mut worker = Worker::spawn(workers, launcher, &xdist_identity(0, 1))?;
+    let mut worker = Worker::spawn(
+        workers,
+        launcher,
+        &xdist_identity(0, 1),
+        dispatch.bytecode_dir(),
+    )?;
     let mut init = dispatch.init.clone();
     if let WorkerRequest::Init {
         controller,
@@ -1176,7 +1247,7 @@ pub(crate) fn spawn_probe(
     dispatch: &Dispatch,
     launcher: &WorkerLauncher,
 ) -> Result<(Worker, Vec<String>), CollectError> {
-    let mut worker = Worker::spawn(0, launcher, &xdist_identity(0, 1))?;
+    let mut worker = Worker::spawn(0, launcher, &xdist_identity(0, 1), dispatch.bytecode_dir())?;
     if let Err(err) = worker.send(&dispatch.init) {
         return Err(worker.handshake_error(format!("could not send init: {err}")));
     }
@@ -1273,6 +1344,7 @@ pub(crate) fn spawn_pool(
             index,
             launcher,
             &xdist_identity(index, dispatch.assignments.len() + dispatch.extra_workers),
+            dispatch.bytecode_dir(),
         )?);
     }
     let hooks_run = matches!(
@@ -1333,6 +1405,7 @@ pub(crate) fn spawn_pool(
             return Err(worker.handshake_error(detail));
         }
     }
+    crate::engine::prestart::discard(); // more were started than this pool needed
     Ok((pool, started))
 }
 
@@ -2951,7 +3024,7 @@ pub(crate) fn cut_slices(costs: &[u64], classes: &[Option<&str>], count: usize) 
 /// `kill`, not a prerequisite for running tests, and an environment that refuses it (an
 /// outer job that forbids nesting, a sandbox) must still be able to run a suite.
 #[cfg(windows)]
-struct JobObject(std::os::windows::io::RawHandle);
+pub(crate) struct JobObject(std::os::windows::io::RawHandle);
 
 /// Every open worker job's handle, so [`terminate_workers`] can end the pool from the thread
 /// that waits on it: a worker stuck in a long C call never sees its own Ctrl-C.  A handle is
@@ -2991,7 +3064,7 @@ unsafe impl Send for JobObject {}
 impl JobObject {
     /// Put `child` in a fresh kill-on-close job. `None` if the OS refused at any step, in
     /// which case the worker is reaped the old way and nothing else changes.
-    fn adopt(child: &Child) -> Option<Self> {
+    pub(crate) fn adopt(child: &Child) -> Option<Self> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
@@ -3032,7 +3105,7 @@ impl JobObject {
     }
 
     /// Close the handle, which is what terminates the job's processes.
-    fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         if !self.0.is_null() {
             let mut live = LIVE_JOBS
                 .lock()
@@ -3057,15 +3130,15 @@ impl JobObject {
 /// `PR_SET_PDEATHSIG`/`setsid` design with no failing case to test it against would be
 /// speculative plumbing.
 #[cfg(not(windows))]
-struct JobObject;
+pub(crate) struct JobObject;
 
 #[cfg(not(windows))]
 impl JobObject {
-    fn adopt(_child: &Child) -> Option<Self> {
+    pub(crate) fn adopt(_child: &Child) -> Option<Self> {
         None
     }
 
-    fn close(&mut self) {}
+    pub(crate) fn close(&mut self) {}
 }
 
 /// One worker process and its pipes.
@@ -3163,30 +3236,50 @@ fn testrun_uid() -> &'static str {
     })
 }
 
+/// Start one worker process with `envs` over this process's environment.
+pub(crate) fn spawn_process(
+    launcher: &WorkerLauncher,
+    envs: &[(String, Option<String>)],
+) -> std::io::Result<Child> {
+    let mut command = Command::new(&launcher.program);
+    for (key, value) in envs {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+    command
+        .args(&launcher.args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+}
+
 impl Worker {
+    /// One started beforehand ([`crate::engine::prestart`]) when there is one, else a new one.
     fn spawn(
         index: usize,
         launcher: &WorkerLauncher,
         identity: &[(&'static str, Option<String>)],
+        bytecode_dir: Option<&Path>,
     ) -> Result<Self, CollectError> {
-        let mut command = Command::new(&launcher.program);
-        for (key, value) in identity {
-            match value {
-                Some(value) => command.env(key, value),
-                None => command.env_remove(key),
-            };
-        }
-        let mut child = command
-            .args(&launcher.args)
-            .envs(launcher.envs.iter().map(|(key, value)| (key, value)))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|err| CollectError::Spawn {
-                program: launcher.describe(),
-                message: err.to_string(),
-            })?;
+        let envs = launcher.environment(identity, bytecode_dir);
+        let (mut child, job, environ) = match crate::engine::prestart::take(launcher, &envs) {
+            Some((child, job, line)) => (child, job, Some(line)),
+            None => {
+                let child = spawn_process(launcher, &envs).map_err(|err| CollectError::Spawn {
+                    program: launcher.describe(),
+                    message: err.to_string(),
+                })?;
+                // After `spawn` rather than before, because there is no portable way to create
+                // a process suspended.  The window is the microseconds between `CreateProcess`
+                // returning and this call, during which the child has not finished loading
+                // CPython, let alone run a test that could spawn anything.
+                let job = JobObject::adopt(&child);
+                (child, job, None)
+            }
+        };
 
         let stdin = child.stdin.take().expect("stdin was piped");
         let stdout = BufReader::new(child.stdout.take().expect("stdout was piped"));
@@ -3215,13 +3308,7 @@ impl Worker {
             drop(done);
         });
 
-        // After `spawn` rather than before, because there is no portable way to create a
-        // process suspended.  The window is the microseconds between `CreateProcess`
-        // returning and this call, during which the child has not finished loading
-        // CPython, let alone run a test that could spawn anything.
-        let job = JobObject::adopt(&child);
-
-        Ok(Self {
+        let mut worker = Self {
             index,
             child,
             stdin,
@@ -3242,7 +3329,11 @@ impl Worker {
             handoff: Vec::new(),
             overlapped: 0,
             serial: Vec::new(),
-        })
+        };
+        if let Some(Err(err)) = environ.map(|line| worker.send_line(&line)) {
+            return Err(worker.handshake_error(format!("could not send environ: {err}")));
+        }
+        Ok(worker)
     }
 
     /// Write one request as a **single** `write_all`.
@@ -4309,7 +4400,7 @@ mod tests {
         WorkerLauncher::scripted(&worker_python(), vec!["-c".to_string(), script.to_string()])
     }
 
-    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":19}\n')"#;
+    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":20}\n')"#;
 
     /// A well-behaved stand-in worker that collects nothing but **records itself**: one log
     /// file per process (named by pid, created at startup) listing the files it was asked

@@ -2363,6 +2363,7 @@ fn run_attempt(
                     .filter_map(|test| Some((test.id.clone(), test.call_s?))),
                 complete,
             );
+            crate::engine::cache::record_pool_size(&dispatch.cache_dir, pool_size);
         }
         Ok(Attempt::Report(report))
     })
@@ -4312,7 +4313,7 @@ def test_bails():
     // Scheduling and protocol, against scripted workers
     // =====================================================================
 
-    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":19}\n')"#;
+    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":20}\n')"#;
 
     fn scripted(script: &str) -> WorkerLauncher {
         assert!(

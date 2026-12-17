@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Runs start sooner.** The workers now boot while the command line is still being read,
+  from the second run in a directory on, instead of after it. On Windows they also skip the
+  virtual environment's launcher process, and read the bytecode of installed packages from one
+  file in `.rustest_cache` instead of opening hundreds. A suite whose pytest-env settings
+  change its environment starts its workers as before.
+- **`--watch` reruns start sooner.** The next rerun's workers boot while you read the last
+  result.
+
 ### Fixed
 
 - **`pytest.UsageError` can be raised.** It was a stub derived from `object`, so
