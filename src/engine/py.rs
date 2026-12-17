@@ -605,6 +605,25 @@ pub fn py_run(
     Ok(serde_json::to_string(&report).expect("RunReport is plain data and always serializes"))
 }
 
+/// Start `workers` workers now, for the next `run` in this process to use (zero: end those
+/// waiting). `cache_dir` is where they look for their bytecode bundle.
+#[pyfunction]
+#[pyo3(name = "prestart", signature = (python_executable, workers, cache_dir=None))]
+pub fn py_prestart(
+    py: Python<'_>,
+    python_executable: &str,
+    workers: usize,
+    cache_dir: Option<PathBuf>,
+) {
+    py.detach(|| {
+        if workers == 0 {
+            crate::engine::prestart::discard();
+        } else {
+            crate::engine::prestart::prestart(python_executable, workers, cache_dir.as_deref());
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

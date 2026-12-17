@@ -228,6 +228,13 @@ pub fn record_durations(
     record_into(&durations_path(cache_dir), ran, complete);
 }
 
+/// How many workers the last run in this directory used, for `rustest.__main__` to start that
+/// many before anything else (`crate::engine::prestart`). A failure is swallowed: without it
+/// the workers start when the pool does.
+pub(crate) fn record_pool_size(cache_dir: &Path, workers: usize) {
+    let _ = std::fs::write(cache_dir.join("workers"), workers.to_string());
+}
+
 fn record_into(path: &Path, ran: impl IntoIterator<Item = (String, f64)>, complete: bool) {
     let ran: Vec<(String, u64)> = ran
         .into_iter()

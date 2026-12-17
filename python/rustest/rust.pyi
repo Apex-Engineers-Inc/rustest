@@ -85,6 +85,14 @@ def collect(
     """
     ...
 
+def prestart(python_executable: str, workers: int, cache_dir: str | None = ...) -> None:
+    """Start *workers* workers now, for the next :func:`run` in this process to use.
+
+    ``0`` ends the ones still waiting. ``cache_dir`` is where they look for their bytecode
+    bundle (``rustest._boot``). Best effort: a worker that cannot start is the run's to report.
+    """
+    ...
+
 def run(
     invocation_dir: str,
     args: Sequence[str],

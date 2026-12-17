@@ -33,13 +33,10 @@ with a fake clock, a fake filesystem and a fake keyboard:
 * **Exit codes.** ``0`` when the user quits; ``4`` for a refusal (not a terminal, ``--llm``,
   ``--collect-only``, or a session that needs pytest).  A failing run never ends the watch.
 
-**Pre-booted workers are a seam, not a feature.**  ``watch(..., preboot=...)`` calls the
-function after every run so the next pool can be started while the user is reading.  Python
-cannot do that today: ``rust.run`` spawns its pool itself.  What the engine would have to
-expose is ``rust.prestart(invocation_dir, args, python, workers, ...) -> handle`` -- spawn the
-workers up to ``ready`` and keep them, importing nothing of the user's -- and a ``pool=handle``
-argument on ``rust.run`` that consumes it exactly once (workers are one-shot, so no state leaks
-between reruns).  ``cli.py`` passes ``None`` until then.
+**Pre-booted workers.**  ``watch(..., preboot=...)`` calls the function after every run:
+``cli._watch_main`` boots the next rerun's workers there (``rust.prestart``), so a rerun starts
+with its interpreters up.  They have imported nothing of the user's, and each is used once, so
+no state leaks between reruns.
 
 Imported only for ``--watch``, never on the ``import rustest`` path.
 """
@@ -414,8 +411,7 @@ def watch(
     ``scan_files`` returns the current snapshot; failed node ids are relative to *rootdir* and
     become arguments relative to *cwd*.  ``selected`` says whether a test file is inside what a
     normal run would collect.  ``clear`` / ``dim`` are whether the terminal takes escape codes
-    and colour.  ``preboot`` is called after every run (see the module docstring: nothing
-    implements it yet).
+    and colour.  ``preboot`` is called after every run (see the module docstring).
     """
     state = _State(keyword=keyword)
     snapshot = scan_files()
@@ -500,6 +496,12 @@ def watch(
         carried = [argument(f) for f in state.failed if f.partition("::")[0] not in rerun]
         return RunSpec([*tests, *carried], state.keyword, f"{_short(tests)} changed")
 
+    def ask(text: str) -> str | None:
+        answer = keys.prompt(text)
+        if answer is None and preboot is not None:
+            preboot()  # Ctrl-C reached the waiting workers too, and would stop the next run
+        return answer
+
     def on_key(key: str) -> RunSpec | None | bool:
         if key in ("q", "\x03"):
             return False
@@ -522,13 +524,13 @@ def watch(
             hint()
             return None
         if key == "p":
-            answer = keys.prompt("filter by file name (empty clears, Ctrl-D cancels): ")
+            answer = ask("filter by file name (empty clears, Ctrl-D cancels): ")
             if answer is None:
                 return None
             state.file_filter = answer.strip()
             return everything("file filter changed")
         if key == "t":
-            answer = keys.prompt("filter by test name (-k; empty clears, Ctrl-D cancels): ")
+            answer = ask("filter by test name (-k; empty clears, Ctrl-D cancels): ")
             if answer is None:
                 return None
             state.keyword = answer.strip() or None

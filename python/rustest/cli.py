@@ -11,6 +11,7 @@ naming the change rather than being swallowed by ``nargs="*"`` as a path, which 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -748,12 +749,25 @@ def _hand_files(
     return run_files
 
 
+def _cache_dir(args: argparse.Namespace, resolved: Mapping[str, Any]) -> str | None:
+    """This session's cache directory; ``None`` under ``-p no:cacheprovider``."""
+    if "cacheprovider" in args.hook_context["blocked_plugins"]:
+        return None
+    cache = args.hook_context.get("cache_dir") or _raw_ini(resolved.get("config_file")).get(
+        "cache_dir"
+    )
+    rootdir = str(resolved.get("rootdir") or os.getcwd())
+    return os.path.join(rootdir, str(cache or ".rustest_cache"))
+
+
 def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, Any]) -> int:
     """``--watch``: the engine behind :func:`rustest._watch.watch`, wired to this CLI's run."""
     import json
     import tempfile
 
-    from . import _progress, _watch
+    from . import _progress, _watch, rust
+    from ._boot import install_times
+    from .core import _pool_size
 
     problem = _watch.refusal(
         llm=args.llm,
@@ -777,7 +791,17 @@ def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, 
         os.close(handle)
         report = temporary
 
+    cache_dir = _cache_dir(args, resolved)
+    installed = install_times()
+
+    def preboot() -> None:
+        """Boot the next rerun's workers while the user reads this one's result."""
+        installed[:] = install_times()
+        rust.prestart(sys.executable, _pool_size(args.workers), cache_dir)
+
     def run_spec(spec: _watch.RunSpec) -> tuple[int, list[str]]:
+        if installed != install_times():  # their `sys.path` predates an install
+            rust.prestart(sys.executable, 0)
         code = _run_with(args, spec.paths, keyword=spec.keyword, report_json=report)
         context = getattr(args, "hook_context", None)
         if isinstance(context, dict):  # every later run is a rerun: no file is split for it
@@ -805,10 +829,12 @@ def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, 
             selected=_watch.selection(
                 rootdir, paths, [str(p) for p in resolved.get("testpaths", [])], cwd
             ),
+            preboot=preboot,
             clear=escapes,
             dim=color,
         )
     finally:
+        rust.prestart(sys.executable, 0)
         if temporary is not None:
             try:
                 os.unlink(temporary)
@@ -1114,7 +1140,13 @@ def _hand_to_pytest(
     optout: str | None = None,
 ) -> int:
     """Give the session to pytest, with whichever machine outputs *raw* asked for."""
-    from . import _fallback
+    from . import _fallback, rust
+    from .__main__ import POOL_FILE
+
+    # No pool here, nor in the next run of it: end the workers started for one.
+    rust.prestart(sys.executable, 0)
+    with contextlib.suppress(OSError):
+        os.unlink(POOL_FILE)
 
     try:
         known, _ = parser.parse_known_args(list(raw))
@@ -1823,11 +1855,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     # next time, while nothing it could depend on has changed (`_fallback.recall`).
     rootdir = str(resolved.get("rootdir") or os.getcwd())
     memo = ""
-    if args.pytest_fallback and "cacheprovider" not in blocked_plugins:
-        cache = args.hook_context.get("cache_dir") or _raw_ini(resolved.get("config_file")).get(
-            "cache_dir"
-        )
-        memo = os.path.join(rootdir, str(cache or ".rustest_cache"), "handoff.json")
+    if args.pytest_fallback and (cache_dir := _cache_dir(args, resolved)) is not None:
+        memo = os.path.join(cache_dir, "handoff.json")
     if memo and os.path.isfile(memo):
         from . import _fallback
 
