@@ -1335,7 +1335,7 @@ def test_ready_declares_the_version_the_worker_speaks(tmp_path: Path) -> None:
 def test_ready_line_matches_the_rust_golden() -> None:
     assert (
         encode_response({"op": "ready", "protocol_version": PROTOCOL_VERSION})
-        == '{"op":"ready","protocol_version":19}'
+        == '{"op":"ready","protocol_version":20}'
     )
 
 
