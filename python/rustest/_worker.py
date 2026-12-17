@@ -6034,6 +6034,7 @@ _ERROR_PHASES: Final = tuple(phase for phase in PHASES if phase != "call")
 # :func:`_assert_outcome_aliases_are_identities`), and ``Exit`` is the compat shim's class,
 # the one exception in :data:`ABORT_EXCEPTIONS` a user's test can raise on purpose.
 from rustest.compat.pytest import Exit as _Exit  # noqa: E402
+from rustest.compat.pytest import UsageError as _UsageError  # noqa: E402
 from rustest.decorators import Failed as _Failed, Skipped as _Skipped, XFailed as _XFailed  # noqa: E402
 
 #: Exceptions that end the **session** rather than the test: they are re-raised out of every
@@ -9812,6 +9813,13 @@ def main() -> int:
             # outcome is exactly the false green this replaces.
             print(f"Exit: {exc}", file=sys.stderr)
             _exit_session(emit, exc.returncode)
+            return SESSION_EXIT_EXIT
+        except _UsageError as exc:
+            # A session hook rejected its options (#160): pytest's `main` prints each argument
+            # as `ERROR: <msg>` and exits 4 (`ExitCode.USAGE_ERROR`), running no test.
+            for msg in exc.args:
+                print(f"ERROR: {msg}\n", file=sys.stderr)
+            _exit_session(emit, 4)
             return SESSION_EXIT_EXIT
         except _hook_raised() as exc:
             # A session hook raised under `--no-pytest-fallback` (#159): pytest's

@@ -70,6 +70,7 @@ __all__ = [
     "exit",
     "Exit",
     "ExitCode",
+    "UsageError",
     "Failed",
     "Skipped",
     "XFailed",
@@ -181,6 +182,16 @@ class Exit(Exception):
         self.msg = msg
         self.returncode = returncode
         super().__init__(msg)
+
+
+class UsageError(Exception):
+    """Port of `_pytest/config/exceptions.py::UsageError`: a plugin rejecting its options.
+
+    Defined explicitly (#160): the catch-all ``__getattr__`` stub derived from ``object``, so
+    ``raise pytest.UsageError(...)`` was a ``TypeError``. Raised from ``pytest_configure``,
+    ``pytest_sessionstart`` or ``pytest_collection_modifyitems`` it ends the session as
+    pytest's ``main`` does: ``ERROR: <msg>`` on stderr and exit 4 (``_worker.main``).
+    """
 
 
 def exit(reason: str = "", returncode: int | None = None) -> NoReturn:  # noqa: A001 - pytest's name
@@ -926,7 +937,15 @@ def __getattr__(name: str) -> Any:
     # plugin reaches for that pytest has and this shim does not yet enumerate, so it is at
     # least *shaped* like the thing it stands in for. Everything else keeps the inert
     # `object` stub, which is right for a name that is only ever imported.
-    bases: tuple[type, ...] = (PytestWarning,) if name.endswith("Warning") else ()
+    # Likewise a name ending in "Error" or "Exception" is an exception class: an `object`
+    # stub can be neither raised nor caught (#160).
+    bases: tuple[type, ...] = (
+        (PytestWarning,)
+        if name.endswith("Warning")
+        else (Exception,)
+        if name.endswith(("Error", "Exception"))
+        else ()
+    )
 
     # Create a stub class dynamically
     def stub_init(self: Any, *args: Any, **kwargs: Any) -> None:

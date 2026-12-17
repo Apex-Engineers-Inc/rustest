@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`pytest.UsageError` can be raised.** It was a stub derived from `object`, so
+  `raise pytest.UsageError("...")` in a conftest hook failed with `TypeError`. It is now an
+  `Exception`, and raised from `pytest_configure`, `pytest_sessionstart` or
+  `pytest_collection_modifyitems` it prints `ERROR: <message>` and exits 4, as in pytest,
+  without handing the session to pytest. Any other pytest name ending in `Error` or
+  `Exception` that rustest does not define is now an `Exception` too, so it can be raised and
+  caught.
+
 ## [1.1.1] - 2026-12-16
 
 ### Added

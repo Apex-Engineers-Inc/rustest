@@ -301,6 +301,14 @@ class TestPytestWarningHierarchy:
         assert not issubclass(stub, Warning)
         assert "rustest compat stub" in repr(stub())
 
+    def test_an_error_or_exception_name_is_raisable(self):
+        """#160: an ``object`` stub can be neither raised nor caught."""
+        import rustest.compat.pytest as _compat
+
+        for stub in (_compat.UsageError, _compat.SomeUnenumeratedError, _compat.FooException):
+            with pytest.raises(stub, match="msg"):
+                raise stub("msg")
+
 
 # =============================================================================
 # Tests for pytest.param()
