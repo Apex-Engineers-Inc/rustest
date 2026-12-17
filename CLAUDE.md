@@ -66,6 +66,7 @@ src/                          # Rust core (rustest-core crate)
     ├── static_collect.rs     # Tier S: AST collection without importing
     ├── manifest.rs           # Collection output as data
     ├── manifest_cache.rs     # Tier S's content-addressed cache
+    ├── prestart.rs           # Workers started before the run is configured
     ├── execute.rs            # Run orchestration, the run report
     ├── selection.rs          # -k / -m expression engine
     ├── nodeid.rs             # pytest-byte-identical node ids
@@ -77,6 +78,7 @@ python/rustest/               # Python package (user API)
 ├── __init__.py               # Public API exports (lazy)
 ├── __main__.py               # CLI entry point
 ├── decorators.py             # @fixture, @parametrize, @mark, outcome exceptions
+├── _boot.py                  # A worker's entry point: the bytecode bundle, then _worker
 ├── _worker.py                # The worker: collection + execution inside Python
 ├── _builtins.py              # The engine's builtin fixtures (pytest ports)
 ├── builtin_fixtures.py       # MonkeyPatch
