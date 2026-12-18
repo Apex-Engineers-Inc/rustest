@@ -144,7 +144,7 @@ def test_it_runs_everything_first_then_quits_on_q() -> None:
     session = Session([(0, _snap(test_a=1))], keys=[(1.0, "q")])
 
     assert session.go() == 0
-    assert session.specs == [RunSpec(["tests"], None, "starting")]
+    assert session.specs == [RunSpec(["tests"], None, "starting", record=True)]
     assert "rustest --watch: starting" in session.out.getvalue()
     assert "watching 1 files | press h to show help, q to quit" in session.out.getvalue()
 
@@ -221,7 +221,7 @@ def test_nothing_changing_runs_nothing() -> None:
     assert len(session.specs) == 1
 
 
-def test_a_deleted_test_file_forgets_its_failures_and_runs_nothing() -> None:
+def test_a_deleted_test_file_forgets_its_failures_and_runs_everything() -> None:
     session = Session(
         [(0, _snap(test_a=1, test_b=1)), (2.0, _snap(test_b=1))],
         keys=[(5.0, "f"), (6.0, "q")],
@@ -230,7 +230,9 @@ def test_a_deleted_test_file_forgets_its_failures_and_runs_nothing() -> None:
 
     _ = session.go()
 
-    assert len(session.specs) == 1
+    # Another test file may have imported it: only a run of everything says.
+    assert [(s.paths, s.record) for s in session.specs] == [(["tests"], True)] * 2
+    assert "test_a.py is gone, running everything" in session.out.getvalue()
     assert "no failed tests to rerun" in session.out.getvalue()
 
 
@@ -464,8 +466,61 @@ def test_a_source_change_says_why_everything_reran() -> None:
 
     _ = session.go()
 
-    assert "dependency tracking is not available yet" in session.specs[1].note
-    assert "everything selected reran" in session.out.getvalue()
+    assert session.specs[1].why == "src_mod.py changed, running everything"
+    assert len(session.specs) == 2
+
+
+def _edited_twice(results: list[tuple[int, list[str]]], **options: Any) -> Session:
+    """A test file is saved, then a source file that two unedited tests ran."""
+    session = Session(
+        [
+            (0, _snap(test_a=1, test_b=1, test_c=1, src_mod=1)),
+            (2.0, _snap(test_a=2, test_b=1, test_c=1, src_mod=1)),
+            (6.0, _snap(test_a=2, test_b=1, test_c=1, src_mod=2)),
+        ],
+        keys=[(12.0, "q")],
+        results=results,
+        **options,
+    )
+    assert session.go() == 0
+    return session
+
+
+def test_a_source_change_runs_the_tests_that_ran_it_first_then_everything() -> None:
+    asked: list[set[str]] = []
+
+    def affected(changed: set[str]) -> list[str]:
+        asked.append(set(changed))
+        return ["test_a.py::test_1", "test_b.py::test_2", "gone.py::test_3"]
+
+    session = _edited_twice([(1, ["test_c.py::test_9"]), (0, [])], affected=affected)
+
+    # cumulative since the last complete run; an edited test file runs whole, a deleted one not
+    assert asked == [{_p("test_a.py"), _p("src_mod.py")}]
+    first, everything = session.specs[2:]
+    assert (first.paths, first.first) == ([_p("test_a.py"), "test_b.py::test_2"], True)
+    assert (everything.paths, everything.record) == (["tests"], True)
+    assert "the affected tests pass, running everything" in everything.why
+
+
+def test_an_affected_test_that_fails_is_the_answer_and_older_failures_are_remembered() -> None:
+    session = _edited_twice(
+        [(1, ["test_c.py::test_9"]), (1, ["test_c.py::test_9"]), (1, ["test_b.py::test_2"])],
+        affected=lambda changed: ["test_b.py::test_2"],
+    )
+    assert len(session.specs) == 3
+    assert session.specs[2].kept == ("test_c.py::test_9",)
+    assert "Enter runs everything" in session.out.getvalue()
+
+
+def test_a_config_change_runs_everything_at_once() -> None:
+    session = Session(
+        [(0, _snap(test_a=1, pytest_ini=1)), (2.0, _snap(test_a=1, pytest_ini=2))],
+        keys=[(9.0, "q")],
+        affected=lambda changed: ["test_a.py::test_1"],
+    )
+    _ = session.go()
+    assert [spec.first for spec in session.specs] == [False, False]
 
 
 def test_the_next_scan_waits_after_the_last_one_ended_and_backs_off_when_slow() -> None:

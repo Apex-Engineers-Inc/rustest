@@ -1,4 +1,4 @@
-"""``rustest --watch``: rerun on save (W1: polling, no dependency tracking yet).
+"""``rustest --watch``: rerun on save, the tests that ran the edited code first.
 
 Python-only and stdlib-only.  The loop is a few small pieces, each injectable so it is tested
 with a fake clock, a fake filesystem and a fake keyboard:
@@ -18,9 +18,12 @@ with a fake clock, a fake filesystem and a fake keyboard:
 * **When.** A change starts a ``DEBOUNCE`` window; the run starts when a rescan inside it finds
   nothing new.  Edits made *during* a run are seen by the next scan, so they queue exactly one
   follow-up run.
-* **What a rerun runs** (until dependency tracking exists): changed **test files** run, plus
-  the tests that failed last time, by node id; a changed **non-test** ``.py`` (a source file, a
-  ``conftest.py``) or config file runs everything selected, and the status line says so.
+* **What a rerun runs.** Changed **test files** run, plus the tests that failed last time, by
+  node id.  A changed **non-test** ``.py`` (a source file, a ``conftest.py``) runs the tests that
+  called the changed functions in the last complete run (:mod:`rustest._affected`), and, unless
+  one fails, everything selected after that: the first run is the quick answer, the second is
+  the whole one, and a save during the second stops it.  With no such test known (module-level
+  code, a config file), everything runs at once.
 * **Keys** (read raw from the terminal, no Enter needed; an arrow or function key is one key and
   is ignored): ``Enter`` rerun everything selected, ``a`` run all tests (clears the filters),
   ``f`` failed tests only, ``p`` filter by file name (a substring or glob of the path relative to
@@ -43,10 +46,13 @@ Imported only for ``--watch``, never on the ``import rustest`` path.
 
 from __future__ import annotations
 
+import _thread
 import contextlib
 import fnmatch
+import glob
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -63,6 +69,9 @@ _TICK: Final = 0.05
 _BACKOFF: Final = 3
 
 _PRUNED: Final = frozenset({"__pycache__", "node_modules"})
+#: Files that are code: Python's, and what it imports without a source (an extension module
+#: built in the tree, a `.pyc` shipped alone).
+_CODE: Final = (".py", ".pyc", ".pyd", ".so")
 _CONFIG_FILES: Final = frozenset(
     {
         "pytest.toml",
@@ -113,7 +122,9 @@ def selection(
     if paths:
         bases = [os.path.abspath(os.path.join(cwd, p.partition("::")[0])) for p in paths]
     elif testpaths:
-        bases = [os.path.abspath(os.path.join(rootdir, p)) for p in testpaths]
+        joined = [os.path.join(rootdir, p) for p in testpaths]
+        globbed = [m for p in joined for m in (glob.glob(p, recursive=True) or [p])]  # as pytest
+        bases = [os.path.abspath(p) for p in globbed]
     else:
         bases = [os.path.abspath(rootdir)]
     bases = [os.path.normcase(b) for b in bases]
@@ -156,7 +167,7 @@ def scan(roots: Sequence[str], norecursedirs: Sequence[str] = ()) -> Snapshot:
                         os.path.join(entry.path, "pyvenv.cfg")
                     ):
                         pending.append(entry.path)
-                elif entry.name.endswith(".py") or entry.name in _CONFIG_FILES:
+                elif entry.name.endswith(_CODE) or entry.name in _CONFIG_FILES:
                     info = entry.stat()
                     found[entry.path] = (info.st_mtime_ns, info.st_size)
             except OSError:  # vanished between the listing and the stat
@@ -174,8 +185,8 @@ def test_file_matcher(patterns: Sequence[str]) -> Callable[[str], bool]:
     globs = list(patterns) or ["test_*.py", "*_test.py"]
 
     def matches(path: str) -> bool:
-        name = os.path.basename(path)
-        return any(fnmatch.fnmatch(name, glob) for glob in globs)
+        name = os.path.basename(path)  # a conftest is every test's, whatever the pattern
+        return name != "conftest.py" and any(fnmatch.fnmatch(name, glob) for glob in globs)
 
     return matches
 
@@ -351,12 +362,16 @@ class TerminalKeys:
 @dataclass(frozen=True)
 class RunSpec:
     """One run: what to pass as paths and ``-k``, and why, for the header.  ``note`` is an
-    extra status line for a run that is bigger than the user may expect."""
+    extra status line.  ``record``: everything selected, so worth recording what each test
+    calls.  ``first``: the affected tests, to be followed by everything; ``kept`` are the
+    failures it does not run again."""
 
     paths: list[str]
     keyword: str | None
     why: str
-    note: str = ""
+    record: bool = False
+    first: bool = False
+    kept: tuple[str, ...] = ()
 
 
 @dataclass
@@ -364,6 +379,8 @@ class _State:
     failed: list[str] = field(default_factory=list[str])
     file_filter: str = ""
     keyword: str | None = None
+    #: A save stopped the run of everything that an edit outside the tests called for.
+    owed: bool = False
 
 
 _HINT: Final = "press h to show help, q to quit"
@@ -376,15 +393,52 @@ _KEYS: Final = (
     "h      this help",
     "q      quit (Ctrl-C too)",
 )
-_SOURCE_NOTE: Final = (
-    "a source or config file changed: everything selected reran"
-    + " (per-test dependency tracking is not available yet)"
-)
+_STOPPED_NOTE: Final = "only the tests that ran the changed code ran; Enter runs everything"
+#: Exit codes of a run that executed its tests: all passed, some failed.
+COMPLETE: Final = (0, 1)
+#: Exit codes after which the affected tests are the answer: failures, or an import that broke.
+_ANSWERED: Final = (1, 2)
 
 
 def _short(paths: Sequence[str]) -> str:
     names = sorted({os.path.basename(p) for p in paths})
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def argument(node_id: str, rootdir: str, cwd: str) -> str:
+    """A rootdir-relative node id as a command-line argument (relative to the cwd)."""
+    file, sep, rest = node_id.partition("::")
+    full = os.path.join(rootdir, file)
+    try:
+        return os.path.relpath(full, cwd) + sep + rest
+    except ValueError:  # another drive: the absolute path is the argument
+        return full + sep + rest
+
+
+@contextmanager
+def _interrupted_when(asked: Callable[[], bool]) -> Generator[None]:
+    """Ctrl-C the body as soon as *asked* (called every ``POLL`` seconds, on a thread) is true."""
+    over, lock = threading.Event(), threading.Lock()
+
+    def look() -> None:
+        pause = POLL
+        while not over.wait(pause):
+            began = time.monotonic()
+            if asked():
+                with lock:  # never once the body is over: that Ctrl-C would quit the watch
+                    if not over.is_set():
+                        _thread.interrupt_main()
+                return
+            pause = max(POLL, _BACKOFF * (time.monotonic() - began))
+
+    thread = threading.Thread(target=look, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        with lock:
+            over.set()
+        thread.join()
 
 
 def watch(
@@ -402,6 +456,7 @@ def watch(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
     preboot: Callable[[], None] | None = None,
+    affected: Callable[[set[str]], list[str]] = lambda changed: [],
     clear: bool = True,
     dim: bool = True,
 ) -> int:
@@ -411,10 +466,12 @@ def watch(
     ``scan_files`` returns the current snapshot; failed node ids are relative to *rootdir* and
     become arguments relative to *cwd*.  ``selected`` says whether a test file is inside what a
     normal run would collect.  ``clear`` / ``dim`` are whether the terminal takes escape codes
-    and colour.  ``preboot`` is called after every run (see the module docstring).
+    and colour.  ``preboot`` is called after every run (see the module docstring).  ``affected``
+    answers the node ids that ran what changed in these files since the last complete run.
     """
     state = _State(keyword=keyword)
     snapshot = scan_files()
+    edited: set[str] = set()  # since the last complete run of everything
 
     def say(text: str, *, faint: bool = False) -> None:
         _ = out.write((f"\x1b[2m{text}\x1b[0m" if faint and dim else text) + "\n")
@@ -430,20 +487,34 @@ def watch(
             faint=True,
         )
 
-    def execute(spec: RunSpec) -> None:
-        nonlocal snapshot
+    def saved() -> bool:
+        """Did a watched file change?  Not one that came or went: tests make those."""
+        return any(snapshot.get(p, now) != now for p, now in scan_files().items())
+
+    def execute(spec: RunSpec, *, stoppable: bool = False) -> int:
         _ = out.write("\x1b[2J\x1b[H" if clear else "\n")
         say(f"rustest --watch: {spec.why}", faint=True)
+        code = 2
         try:
-            _, state.failed = run(spec)
+            with _interrupted_when(saved) if stoppable else contextlib.nullcontext():
+                code, failed = run(spec)
+            if not (stoppable and code == 2):  # stopped by a save: no answer
+                state.failed = failed + [f for f in spec.kept if f not in failed]
+            if spec.record and code in COMPLETE:
+                edited.clear()
         except KeyboardInterrupt:  # the run was interrupted; the watch is not
             say("interrupted", faint=True)
-        if spec.note:
-            say(spec.note, faint=True)
+        if spec.record:
+            state.owed = code not in COMPLETE and (stoppable or state.owed)
+        if spec.first and code != 0:
+            state.owed = True  # the tests the record does not name have not run
+        if spec.first and code in _ANSWERED:
+            say(_STOPPED_NOTE, faint=True)
         hint()
         if preboot is not None:
             preboot()
         keys.flush()
+        return code
 
     def rel(path: str) -> str:
         try:
@@ -458,42 +529,58 @@ def watch(
             if is_test_file(p) and selected(p) and matches_filter(rel(p), state.file_filter)
         )
 
-    def everything(why: str, note: str = "") -> RunSpec | None:
+    def everything(why: str) -> RunSpec | None:
         if not state.file_filter:
-            return RunSpec(list(paths), state.keyword, why, note)
+            return RunSpec(list(paths), state.keyword, why, record=True)
         files = candidates()
         if not files:
             say(f"no test file matches {state.file_filter!r}", faint=True)
             return None
-        return RunSpec(files, state.keyword, why, note)
+        return RunSpec(files, state.keyword, why, record=True)
 
-    def argument(node_id: str) -> str:
-        """A rootdir-relative node id as a command-line argument (relative to the cwd)."""
-        file, sep, rest = node_id.partition("::")
-        full = os.path.join(rootdir, file)
-        try:
-            return os.path.relpath(full, cwd) + sep + rest
-        except ValueError:  # another drive: the absolute path is the argument
-            return full + sep + rest
+    def affected_first(others: list[str]) -> RunSpec | None:
+        """The tests that ran what was edited, and the edited test files whole; ``None`` when
+        no test is known to have run it."""
+        if any(not p.endswith(".py") for p in others):
+            return None
+        files = sorted(edited.intersection(candidates()))
+        whole = {rel(p) for p in files}
+        present = {rel(p) for p in snapshot} - {rel(p) for p in edited if is_test_file(p)}
+        ids = [t for t in affected(edited) if t.partition("::")[0] in present]
+        if not ids:
+            return None
+        ran = {*ids}
+        return RunSpec(
+            [*files, *(argument(i, rootdir, cwd) for i in ids)],
+            state.keyword,
+            f"{_short(others)} changed, running the tests that ran it first ({len(ids)})",
+            first=True,
+            kept=tuple(
+                f for f in state.failed if f not in ran and f.partition("::")[0] not in whole
+            ),
+        )
 
     def on_change(changed: set[str]) -> RunSpec | None:
-        tests = sorted(
-            p
-            for p in changed
-            if p in snapshot
-            and is_test_file(p)
-            and selected(p)
-            and matches_filter(rel(p), state.file_filter)
-        )
+        edited.update(changed)
+        tests = sorted(changed.intersection(candidates()))
         others = sorted(p for p in changed if not is_test_file(p))
-        if others:  # a source file, a conftest or config: no dependency records yet
-            return everything(f"{_short(others)} changed, running everything", _SOURCE_NOTE)
+        if others:  # a source file, a conftest or config
+            return affected_first(others) or everything(
+                f"{_short(others)} changed, running everything"
+            )
         gone = {rel(p) for p in changed if p not in snapshot}
         state.failed = [f for f in state.failed if f.partition("::")[0] not in gone]
+        if gone:
+            return everything(f"{_short(sorted(gone))} is gone, running everything")
+        if state.owed:
+            before = sorted(p for p in edited if not is_test_file(p))
+            return everything(f"{_short(before)} changed before, running everything")
         if not tests:
             return None
         rerun = {rel(p) for p in tests}
-        carried = [argument(f) for f in state.failed if f.partition("::")[0] not in rerun]
+        carried = [
+            argument(f, rootdir, cwd) for f in state.failed if f.partition("::")[0] not in rerun
+        ]
         return RunSpec([*tests, *carried], state.keyword, f"{_short(tests)} changed")
 
     def ask(text: str) -> str | None:
@@ -515,7 +602,9 @@ def watch(
                 say("no failed tests to rerun", faint=True)
                 return None
             return RunSpec(
-                [argument(f) for f in state.failed], state.keyword, "rerunning failed tests"
+                [argument(f, rootdir, cwd) for f in state.failed],
+                state.keyword,
+                "rerunning failed tests",
             )
         if key == "h":
             say("")
@@ -569,7 +658,7 @@ def watch(
 
     spec = everything("starting")
     if spec is not None:
-        execute(spec)
+        _ = execute(spec)
     try:
         while True:
             kind, payload = wait()
@@ -580,8 +669,10 @@ def watch(
                 spec = result if isinstance(result, RunSpec) else None
             else:
                 spec = on_change(payload if isinstance(payload, set) else set())
-            if spec is not None:
-                execute(spec)
+            if spec is not None and execute(spec) not in _ANSWERED and spec.first:
+                spec = everything("the affected tests pass, running everything (a save stops it)")
+                if spec is not None:
+                    _ = execute(spec, stoppable=True)
     except KeyboardInterrupt:
         say("")
         return 0

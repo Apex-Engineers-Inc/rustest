@@ -79,6 +79,8 @@ python/rustest/               # Python package (user API)
 ├── __main__.py               # CLI entry point
 ├── decorators.py             # @fixture, @parametrize, @mark, outcome exceptions
 ├── _boot.py                  # A worker's entry point: the bytecode bundle, then _worker
+├── _affected.py              # --affected: which test called what (worker), the record (parent)
+├── _watch.py                 # --watch: the file scan, the keys, the loop
 ├── _worker.py                # The worker: collection + execution inside Python
 ├── _builtins.py              # The engine's builtin fixtures (pytest ports)
 ├── builtin_fixtures.py       # MonkeyPatch

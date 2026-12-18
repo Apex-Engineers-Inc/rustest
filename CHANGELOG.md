@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`--affected` runs only the tests that call what changed.** The first run records which
+  functions each test called; later runs skip a test that passed with all of them unchanged,
+  and say on stderr what they ran and why. Anything that cannot be pinned on single tests
+  (module-level code, a conftest, a shared fixture, a cache, state one test leaves for the
+  next) runs everything. See the CLI guide for what is counted and what is not seen.
+
 ### Changed
 
+- **`--watch` runs the tests that called the edited code first**, then everything selected; a
+  save stops the second run.
 - **Runs start sooner.** The workers now boot while the command line is still being read,
   from the second run in a directory on, instead of after it. On Windows they also skip the
   virtual environment's launcher process, and read the bytecode of installed packages from one

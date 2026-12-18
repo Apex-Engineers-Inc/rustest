@@ -29,6 +29,7 @@ _DROPPED = {
     "--llm": False,
     "--llm-full": False,
     "--ascii": False,
+    "--affected": False,
     "--no-pytest-fallback": False,
     "--codeblocks": False,
     "--no-codeblocks": False,

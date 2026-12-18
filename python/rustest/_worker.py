@@ -3545,6 +3545,9 @@ class FixtureRunner:
 
         hooks = _hookwire_mod.hook_runner() if _hookwire_mod is not None else None
         self._anyio_pending = anyio_backend
+        calls = None
+        if _affected_mod is not None and fixturedef.scope != "function":
+            calls = _affected_mod.shared()  # later tests use the value without calling this
         try:
             if hooks is not None and hooks.runs("pytest_fixture_setup"):
                 value = self._hooked_call(
@@ -3563,8 +3566,12 @@ class FixtureRunner:
             # `FixtureDef.execute` schedules the finalizer "even if the setup failed": a
             # finalizer the body registered, or a hook wrapper raising after the body ran,
             # must not leak the fixture's teardown.
+            if calls is not None and _affected_mod is not None:
+                _ = _affected_mod.switch(calls)
             self._finalizers[_SCOPE_BUCKET[fixturedef.scope]].append(finalizer)
         self._cache[fixturedef] = _Cached(value, param_key, finalizer)
+        if calls is not None and _affected_mod is not None:
+            _affected_mod.root(value)
         return value, fixturedef
 
     def _hooked_call(
@@ -4118,11 +4125,18 @@ class FixtureRunner:
         exceptions: list[BaseException] = []
         for bucket in _BUCKET_ORDER[: limit + 1]:
             stack = self._finalizers[bucket]
+            # `--affected`: a wide fixture's teardown is no one test's (the test that happens
+            # to be last, or a run of some tests that never sets the fixture up).
+            calls = None
+            if _affected_mod is not None and bucket != "function" and stack:
+                calls = _affected_mod.shared()
             while stack:
                 try:
                     self._finish(stack.pop())  # noqa: B023 - popped, not captured
                 except BaseException as exc:  # noqa: BLE001 - re-raised below, never dropped
                     exceptions.append(exc)
+            if calls is not None and _affected_mod is not None:
+                _ = _affected_mod.switch(calls)
         if len(exceptions) == 1:
             raise exceptions[0]
         if exceptions:
@@ -7684,14 +7698,20 @@ def execute_test(test_id: str) -> ResultResponse:
     recorded: list[RecordedWarningDict] = []
     fault_mark = _hookwire_mod.fault_mark() if _hookwire_mod is not None else None
     late = _drain_previous(plan, runner, recorded)
+    if _affected_mod is not None:
+        _affected_mod.begin(test_id)  # after the previous test's wide teardown, which is its
 
     capture = _worker_capture()
     _shipped.clear()
     global _call_s
     _call_s = 0.0  # a test whose body never ran (a skip, a setup error) costs no call time
     started = time.perf_counter()
-    with capture.window(), warnings_window(plan.id, plan.marks, recorded), _timeout(plan.marks):
-        reports = _run_phases(plan, runner, capture)
+    try:
+        with capture.window(), warnings_window(plan.id, plan.marks, recorded), _timeout(plan.marks):
+            reports = _run_phases(plan, runner, capture)
+    finally:
+        if _affected_mod is not None:
+            _affected_mod.end()  # what runs until the next test begins is no one test's
     duration = time.perf_counter() - started
     result = _result_for(
         plan, reports, duration, _call_s, capture.drain(), recorded, _faults_since(fault_mark)
@@ -8227,6 +8247,9 @@ def _install_warning_filters(lines: Sequence[str]) -> None:
 #: ``--cov`` must not pay an import on its shutdown path, and `False` here is the whole check.
 _coverage_started: bool = False
 
+#: :mod:`rustest._affected` while this run records what each test calls, else ``None``.
+_affected_mod: types.ModuleType | None = None
+
 #: Execution plans for every test this worker has collected, keyed by manifest id.
 #: Worker-local by design: the orchestrator routes an ``execute_test`` back to the worker
 #: that collected the file (``src/engine/collect.rs`` stem-hash routing), so the plan — and the
@@ -8412,6 +8435,11 @@ def handle_init(message: Mapping[str, object]) -> ReadyResponse:
 
         _ = _coverage.start(cast("Mapping[str, object]", coverage_wire))
         _coverage_started = True
+    if os.environ.get("RUSTEST_AFFECTED_RECORD") is not None:
+        global _affected_mod
+        from . import _affected
+
+        _affected_mod = _affected if _affected.start(str(rootdir)) else None
 
     naming = Naming(
         python_files=_pattern_tuple(message.get("python_files"), DEFAULT_PYTHON_FILES),
@@ -9853,6 +9881,9 @@ def main() -> int:
                 _ = _coverage.stop_and_write()
             except Exception as exc:  # noqa: BLE001 - a broken write must not hide the results
                 print(f"rustest worker: could not write coverage data: {exc}", file=sys.stderr)
+        if _affected_mod is not None:
+            with contextlib.suppress(OSError):  # the next run is not narrowed, nothing else
+                _affected_mod.write()
         # **Every** exit path flushes, including the two that leave through an exception:
         # `pytest.exit()` above and a `KeyboardInterrupt` that propagates out of `main`.  A
         # batch writes its results with `emit_buffered`, so an abort mid-batch can be holding
