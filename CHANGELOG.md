@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A test file run from another directory no longer stalls.** With no config file, its
+  rootdir is the common parent of the file and the working directory, often the home
+  directory. Once one such run had handed over to pytest, every later one looked at every
+  `.py` file under that rootdir before starting (measured: 2 min 11 s for a three-test file,
+  2.5 s now). Past 5,000 directories a hand-over is no longer remembered.
 - **`pytest.UsageError` can be raised.** It was a stub derived from `object`, so
   `raise pytest.UsageError("...")` in a conftest hook failed with `TypeError`. It is now an
   `Exception`, and raised from `pytest_configure`, `pytest_sessionstart` or
