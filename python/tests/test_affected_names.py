@@ -96,6 +96,32 @@ CASES: dict[str, Case] = {
         set(),
     ),
     "new_function_nobody_calls": Case({"lib.py": _lib(more=FRESH)}, set()),
+    # Unpickled data names a class by its module: none of the project's, nothing looked up ...
+    "data_unpickled_names_nothing_of_the_project": Case(
+        {"lib.py": _lib(more=FRESH)},
+        set(),
+        {
+            "test_data.py": "import pickle\n\n"
+            "def test_data():\n"
+            '    assert pickle.loads(pickle.dumps({"a": [1, 2]})) == {"a": [1, 2]}\n'
+        },
+    ),
+    # ... and one of the project's: whatever its class gains, the test can tell.
+    "data_unpickled_names_a_class_of_the_project": Case(
+        {
+            "lib.py": _lib(
+                "    def size(self, pad=0):",
+                "    def __eq__(self, other):\n        return True\n\n    def size(self, pad=0):",
+            )
+        },
+        {SIZE, "test_data.py::test_data"},
+        {
+            "test_data.py": "import pickle\n\n"
+            "def test_data():\n"
+            '    stored = b"clib\\nThing\\n(tR."\n'
+            "    assert pickle.loads(stored) != pickle.loads(stored)\n"
+        },
+    ),
     "new_function_called": Case(
         {"lib.py": _lib("def a():\n    return 1", "def a():\n    return fresh(1)", FRESH)}, {A}
     ),

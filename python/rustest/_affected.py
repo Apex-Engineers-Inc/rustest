@@ -1425,12 +1425,16 @@ def start(rootdir: str) -> bool:
         # ... and what finds every object there is, whatever names it
         getters = (operator.attrgetter, operator.methodcaller, gc.get_objects, gc.get_referrers)
     unpickler: type | None = None
+    loads: object = None
+    mine: list[bytes] = []  # the project's modules by their first names, as pickled data has them
+    counted = [0]
     with contextlib.suppress(Exception):
         import _pickle
 
         # ... and what makes objects of the classes its data names
-        getters = (*getters, _pickle.loads, _pickle.load)
+        getters = (*getters, _pickle.load)
         unpickler = _pickle.Unpickler
+        loads = _pickle.loads
     running = (eval, exec)
     formats = (str.format, str.format_map)
     # The standard library's own that run text the project hands them.
@@ -1529,8 +1533,17 @@ def start(rootdir: str) -> bool:
                 owner = getattr(target, "__self__", missing)
                 _current.update(space(first if owner is missing else owner))
                 return None
+            if target is loads and type(first) in (bytes, bytearray):
+                # Data names a class by its module: none of the project's, none looked up.
+                if counted[0] != len(_began):
+                    counted[0] = len(_began)
+                    mine[:] = {name.partition(".")[0].encode() for name in _began}
+                if any(name in cast(bytes, first) for name in mine):
+                    _current.add(_number(anywhere))
+                return None
             if (
-                any(target is getter for getter in getters)
+                target is loads
+                or any(target is getter for getter in getters)
                 or (type(first) is builtin and first in looking)
                 or getattr(target, "__name__", "") == "__subclasses__"  # finds a new class
                 or (unpickler is not None and type(getattr(target, "__self__", None)) is unpickler)
