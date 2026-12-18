@@ -150,12 +150,17 @@ def matches_filter(relative: str, pattern: str) -> bool:
     return pattern in relative
 
 
-def scan(roots: Sequence[str], norecursedirs: Sequence[str] = ()) -> Snapshot:
-    """``{path: (mtime_ns, size)}`` for every watched file under *roots*."""
+def scan(roots: Sequence[str], norecursedirs: Sequence[str] = (), most: int = 0) -> Snapshot:
+    """``{path: (mtime_ns, size)}`` for every watched file under *roots*.  ``ValueError`` past
+    *most* directories, when it is given."""
     found: Snapshot = {}
     pending = list(roots)
+    seen = 0
     while pending:
         directory = pending.pop()
+        seen += 1
+        if most and seen > most:
+            raise ValueError(f"more than {most} directories under {roots}")
         try:
             entries = list(os.scandir(directory))
         except OSError:
