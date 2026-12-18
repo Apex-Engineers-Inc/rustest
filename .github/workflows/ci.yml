@@ -13,6 +13,8 @@ jobs:
   test:
     name: Test Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    # A test that waits for ever must not hold a runner for the six hours GitHub allows.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

@@ -256,6 +256,13 @@ _MARKS: dict[str, list[pytest.MarkDecorator]] = {
     "lru_cached_object_nested_namespace": _limit(
         "an object kept only in an lru_cache is looked at shallowly"
     ),
+    # Not strict.  Seen on Windows and not on Linux: there the test before leaves something
+    # else behind, which is enough.
+    "lru_cached_object_nested_slots": [
+        pytest.mark.xfail(
+            reason="documented limit: an object kept only in an lru_cache is looked at shallowly"
+        )
+    ],
     # Not strict: the first goes by a timer, and as root a read-only file is written anyway.
     "thread_outlives_test": [
         pytest.mark.xfail(

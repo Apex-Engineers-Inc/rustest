@@ -6,6 +6,7 @@ Most of these try to make ``--affected`` skip a test whose result changed.
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -474,9 +475,9 @@ def test_watch_runs_the_affected_tests_first_and_a_save_stops_the_rest(tmp_path:
             "lib.py": lib.format(1),
             "test_a.py": "import lib\ndef test_a(): assert lib.a() < 10\n",
             "test_b.py": "import lib\ndef test_b(): assert lib.b() == 2\n",
-            "test_slow.py": (
-                "import os, time\ndef test_slow():\n    if os.path.exists('slow'): time.sleep(60)\n"
-            ),
+            # Long enough for a save to land in a run of everything, and no longer: what the
+            # recorder sees of a file it could ask about differs by platform.
+            "test_slow.py": "import time\ndef test_slow():\n    time.sleep(4)\n",
         },
     )
     code = f"""
@@ -490,7 +491,6 @@ def edit(value):
     Path("lib.py").write_text(lib.format(value) + "#" * value)
 
 def save_again():
-    os.unlink("slow")
     edit(3)
 
 class Keys:
@@ -506,7 +506,6 @@ class Keys:
         if runs < self.waiting:
             return None
         if runs == 1:
-            Path("slow").touch()
             edit(2)
             self.waiting = 5   # affected, everything (stopped), affected, everything
         elif runs == 5:
@@ -521,7 +520,15 @@ from rustest.cli import main
 sys.argv = ["rustest", "--watch", "-n", "2"]
 sys.exit(main())
 """
-    result = run([sys.executable, "-c", code], tree, clean_env())
+    result = subprocess.run(  # a sequence that slips would wait for ever
+        [sys.executable, "-c", code],
+        cwd=str(tree),
+        capture_output=True,
+        text=True,
+        env=clean_env(),
+        check=False,
+        timeout=300,
+    )
     shown = result.stdout + result.stderr
     assert result.returncode == 0, shown
     assert result.stdout.count("lib.py changed, running the tests that ran it first (1)") == 3, (

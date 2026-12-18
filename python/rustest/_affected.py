@@ -89,7 +89,9 @@ import contextvars
 import copy
 import functools
 import gc
+import glob
 import importlib.machinery
+import importlib.util
 import io
 import itertools
 import marshal
@@ -928,6 +930,18 @@ def stamp(path: str) -> tuple[int, int]:
     except OSError:
         return (0, -1)
     return (info.st_mtime_ns, info.st_size)
+
+
+def _uncache(path: str) -> None:
+    """Drop the bytecode Python kept for the source file *path*, which has changed.  Python
+    takes a ``.pyc`` for current when the source has the size and the second it was compiled
+    from: an edit that keeps the size, within a second of the last, would run as it was."""
+    try:
+        kept = importlib.util.cache_from_source(path)
+        for name in glob.glob(glob.escape(kept[:-4]) + "*.pyc"):  # and the `-O` ones
+            os.unlink(name)
+    except (OSError, ValueError, NotImplementedError):
+        pass
 
 
 def _alive(pid: int) -> bool:
@@ -1923,6 +1937,8 @@ class Record:
         now = stamp(path)
         held = self._parsed.get(path)
         if held is None or held[0] != now:
+            if held is not None:
+                _uncache(path)
             try:
                 held = (now, parse(Path(path).read_bytes()))
             except (OSError, SyntaxError, ValueError, RecursionError):

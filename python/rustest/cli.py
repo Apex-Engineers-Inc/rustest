@@ -813,7 +813,6 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
     import hashlib
     import io
     import json
-    import time
 
     from . import _affected, _watch, rust
     from ._boot import install_times
@@ -884,7 +883,9 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
     def go(targets: list[str], whole: list[str] | None) -> tuple[int, str | None]:
         """Run *targets*; the exit code, and why a run of only some tests was not enough."""
         report = args.report_json or os.path.join(directory, "report.json")
-        began = time.time()
+        # By what the file is, not by the clock: a clock set back in a run would make this
+        # run's report an earlier run's, and what it showed would be lost.
+        before = _affected.stamp(report)
         if whole is None:
             code = _run_with(args, targets, keyword=args.pattern, report_json=report)
         else:
@@ -898,7 +899,7 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
                 _ = os.environ.pop(_POOL_ENV, None)
         document = None
         with contextlib.suppress(OSError, ValueError):
-            if os.path.getmtime(report) >= began:  # this run's, not one an earlier run left
+            if _affected.stamp(report) != before:  # this run's, not one an earlier run left
                 with open(report, encoding="utf-8") as handle:
                     document = json.load(handle)
         if document is None:
