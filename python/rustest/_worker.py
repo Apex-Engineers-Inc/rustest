@@ -876,6 +876,17 @@ def import_test_module(path: Path, rootdir: Path) -> types.ModuleType:
 # ---------------------------------------------------------------------------
 
 
+def _signature(func: object) -> inspect.Signature:
+    """``inspect.signature`` without evaluating the annotations: a test or a fixture may name
+    in one what only a type checker imports (``if TYPE_CHECKING:``), which from Python 3.14 is
+    not looked up until someone asks.  pytest does not ask either (``getfuncargnames``)."""
+    if sys.version_info >= (3, 14):
+        import annotationlib
+
+        return inspect.signature(cast(Any, func), annotation_format=annotationlib.Format.STRING)
+    return inspect.signature(cast(Any, func))
+
+
 def _safe_getattr(obj: object, name: str, default: object) -> object:
     """Port of `_pytest/compat.py::safe_getattr` — a property that raises is not a veto."""
     try:
@@ -1510,7 +1521,7 @@ def _requested_argnames(
     test, which is what the self-suite's ``test_patch_decorator.py`` was reporting.
     """
     try:
-        signature = inspect.signature(cast(Any, func))
+        signature = _signature(func)
     except (TypeError, ValueError):  # pragma: no cover - builtins never reach here
         return []
     parameters = list(signature.parameters.values())
@@ -1546,7 +1557,7 @@ def _default_arg_names(func: object) -> frozenset[str]:
     The bound-method first argument is not stripped here because it never has a default.
     """
     try:
-        signature = inspect.signature(cast(Any, func))
+        signature = _signature(func)
     except (TypeError, ValueError):  # pragma: no cover - builtins never reach here
         return frozenset()
     return frozenset(
@@ -4259,7 +4270,7 @@ def _format_fixturedef_line(fixturedef: FixtureDef) -> str:
     except (OSError, TypeError, AttributeError):  # pragma: no cover - exotic callables
         path, lineno = "<unknown>", 1
     try:
-        signature = str(inspect.signature(cast(Any, func)))
+        signature = str(_signature(func))
     except (TypeError, ValueError):  # pragma: no cover - builtins never reach here
         signature = "(...)"
     return f"{path}:{lineno}:  def {getattr(func, '__name__', fixturedef.name)}{signature}"
