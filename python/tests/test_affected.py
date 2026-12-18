@@ -95,15 +95,29 @@ def test_only_the_callers_of_an_edited_function_run_until_they_pass(tree: Path) 
     assert _affected_run(tree) == (0, "")
 
 
-def test_a_comment_reruns_nothing_and_a_new_name_reruns_everything(tree: Path) -> None:
+def test_a_comment_or_a_new_name_reruns_nothing_and_a_new_statement_everything(tree: Path) -> None:
     _edit(tree, "lib.py", "def a():", "# a comment\n\ndef a():")
     assert _affected_run(tree) == (0, "")
-    # A new import can change what an older one finds; a new function can be what `getattr`,
-    # a star import or a module's `__getattr__` hands a test that never named it.
+    # A new name is seen by the code that names it and by whoever looks names up where it is
+    # (`test_affected_names.py`): here, no test.
     _edit(tree, "lib.py", "import os\n", "import os\nimport json\n")
-    assert _affected_run(tree) == (0, "everything: lib.py changed outside its functions")
+    assert _affected_run(tree) == (0, "")
     _edit(tree, "lib.py", "def b():", "def fresh():\n    return json\n\ndef b():")
-    assert _affected_run(tree) == (0, "everything: lib.py changed outside its functions")
+    assert _affected_run(tree) == (0, "")
+    # A new method is seen by whoever holds one of the class: the test that made one.
+    _edit(
+        tree,
+        "lib.py",
+        "    def size(self):",
+        "    def more(self):\n        return 0\n\n    def size(self):",
+    )
+    assert _affected_run(tree) == (0, "1 passed")
+    # What a file does when it is imported, every test may see.
+    _edit(tree, "lib.py", "LIMIT = 5", "LIMIT = 5\nos.environ.setdefault('LIB', '1')")
+    assert _affected_run(tree) == (
+        0,
+        "everything: lib.py changed outside its functions: what it runs when imported",
+    )
     assert _affected_run(tree) == (0, "")
 
 

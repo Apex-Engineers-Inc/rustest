@@ -851,9 +851,17 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
         [str(p) for p in resolved.get("norecursedirs", [])],
     )
     is_test = _watch.test_file_matcher([str(p) for p in resolved.get("python_files", [])])
-    # Config files by their stamp.  Modules by being there: a new one can be what an import finds.
+    # Config files by what they say to a run; what is compiled by its stamp.  Modules by being
+    # there: a new one can be what an import finds.
     layout = sorted(
-        (path, None if path.endswith(".py") else stamp)
+        (
+            path,
+            None
+            if path.endswith(".py")
+            else _affected.settings(path)
+            if os.path.basename(path) in _watch._CONFIG_FILES
+            else stamp,
+        )
         for path, stamp in snapshot.items()
         if not is_test(path)
     )
@@ -864,6 +872,8 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
         (sys.version, [_affected.stamp(m.__file__ or "") for m in (rust, _affected)])
         + (install_times(), layout, os.environ.get("PYTHONPATH", "")),
     )
+    # A name the configuration gives (a warning class to filter by) is used by the run itself.
+    record.settings = [path for path in snapshot if os.path.basename(path) in _watch._CONFIG_FILES]
     chosen = _watch.selection(rootdir, scope, [str(p) for p in resolved.get("testpaths", [])], cwd)
 
     def relative(path: str) -> str:
