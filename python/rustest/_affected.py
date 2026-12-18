@@ -6,9 +6,21 @@ parent (:class:`Record`) keeps, per test, the *text* of each of those functions 
 the test last ran, and compares it with the files as they are now.
 
 ``--affected`` skips a test only if it passed with the functions it calls exactly as they are
-now.  What cannot be pinned on single tests runs everything (:meth:`Record.select`): a change to
-module- or class-level code, or to the order of a file's definitions and imports; to a function
-called while importing, by a fixture wider than one test (its teardown too), under a cache
+now.  A change beside the function bodies that only gives names another meaning (a new function,
+class, constant or import; a signature, a default, a docstring; a method of a class made by
+nobody's code) is pinned on the tests that can tell (:meth:`Record._narrow`,
+:meth:`Record._named`): those that ran code naming the name, bare, as an attribute or in a
+string, and those that looked names up as they ran (:data:`_NAMES`: ``getattr``, ``dir``,
+``vars``, ``eval``; text, a format template or pickled data not written in the code finds
+names anywhere).  Nothing there is taken on trust: a new header must be sure to evaluate, a
+new import sure to work and to start no module of the project where none started
+(:meth:`Record._bring`, :meth:`Record._early`), by the names the workers imported files under.
+
+What cannot be pinned on single tests runs everything (:meth:`Record.select`): a change to
+what a file runs when imported, to a class's bases, to a function or its annotations under a
+decorator that is not the runner's, to anything beside the bodies of a file with lazy
+imports, or to the order of a file's definitions and imports; to a function called while
+importing, by a fixture wider than one test (its teardown too), under a cache
 (``@cache``, ``@cached_property``, ``lru_cache(...)(f)``: the tests after the first get the
 value without the call) or by a test that *left something behind* (:func:`_settle`: an object
 that outlives it, a module's globals, the environment, the working directory, ``sys.path``,
@@ -20,7 +32,8 @@ packages, ``PYTHONPATH``, Python or rustest.  A test file's own tests and import
 business (:func:`_local`); whatever else it does when imported is every test's, and so is a
 directory's first test file or its last.
 
-Always run: a test that failed; one that starts a process or another interpreter, or runs while
+Always run: a test that failed; one that calls a function reading where code is with no
+call to show it (``co_firstlineno``, ``tb_lineno``, ``f_lineno``); one that starts a process or another interpreter, or runs while
 one started earlier lives (the code that runs there is not seen); one that draws on chance
 (Hypothesis, the ``random`` module's own generator unless the test seeds it first: what it
 called once is not what it calls next); one that reads a file another test wrote, or one
@@ -45,8 +58,9 @@ A bug in here costs the record and never the run (:func:`_fail`).
 
 Not seen: environment variables set outside the run; files read by C code without ``open``, or
 only looked for with ``os.stat`` (``os.path.exists`` where that is compiled, as on Windows);
-a line number read off a frame while importing, off a code object, or off a traceback by hand
-(``tb_lineno``); a test that passes only because of which other test files share its worker; a
+a line number read off a frame while importing; a name read straight out of a namespace
+(``module.__dict__``, a frame's ``f_globals``) or looked up by compiled code of another
+package; a module imported by a name put together at run time; a test that passes only because of which other test files share its worker; a
 test whose calls differ from run to run by themselves (hash order, the time, ``uuid4``,
 ``secrets``, ``os.urandom``, a ``random.Random()`` of its own); what a thread that outlives its
 test runs later (recorded as the later test's); edits inside installed packages, a project
@@ -92,6 +106,7 @@ import gc
 import glob
 import importlib.machinery
 import importlib.util
+from importlib.machinery import ModuleSpec
 import io
 import itertools
 import marshal
@@ -236,6 +251,8 @@ _lazy: set[str] = set()
 _directory = ""
 #: What each file was when it was first seen running: `(mtime_ns, size)`.
 _stamps: dict[str, tuple[int, int]] = {}
+#: The name each of the project's files began under as a module ("" for more than one file).
+_began: dict[str, str] = {}
 #: Called outside any one test: while importing and collecting, and by fixtures wider than one.
 _loading: set[int] = set()
 _shared: set[int] = set()
@@ -1282,7 +1299,13 @@ def start(rootdir: str) -> bool:
             name = code.co_filename
             path = _own.get(name)
             if path is None:
-                path = _own[name] = place(name, _getframe(1))
+                frame = _getframe(1)
+                path = _own[name] = place(name, frame)
+                if code.co_name == "<module>" and path in _stamps:
+                    # Under which name: a test can take it out of `sys.modules` again.
+                    began = frame.f_globals.get("__name__")
+                    if type(began) is str:
+                        _began[began] = path if _began.get(began, path) == path else ""
             making = code.co_argcount and code.co_name == "__init__"
             if code.co_argcount:
                 first = _getframe(1).f_locals.get(code.co_varnames[0])
@@ -1401,7 +1424,17 @@ def start(rootdir: str) -> bool:
 
         # ... and what finds every object there is, whatever names it
         getters = (operator.attrgetter, operator.methodcaller, gc.get_objects, gc.get_referrers)
+    unpickler: type | None = None
+    with contextlib.suppress(Exception):
+        import _pickle
+
+        # ... and what makes objects of the classes its data names
+        getters = (*getters, _pickle.loads, _pickle.load)
+        unpickler = _pickle.Unpickler
     running = (eval, exec)
+    formats = (str.format, str.format_map)
+    # The standard library's own that run text the project hands them.
+    texts = tuple(stdlib + name for name in ("doctest.py", "timeit.py", "code.py"))
     missing = monitoring.MISSING
     this = started.__code__.co_filename
     runner = this[: -len("_affected.py")] + "_worker.py"
@@ -1483,6 +1516,13 @@ def start(rootdir: str) -> bool:
                 path = _own.get(code.co_filename, "")
                 if path and path[:1] not in "<?":
                     _current.add(_number((path, _NAMES, "")))
+                    if type(first) is not str or first not in code.co_consts:
+                        # Not written there, where its words can be read: it can name what
+                        # any module has (`eval(file.read())`, `eval(f"lib.{name}")`).
+                        _current.add(_number(anywhere))
+                    return None
+                if _normcase(code.co_filename).startswith(texts):
+                    _current.add(_number(anywhere))
                     return None
                 return monitoring.DISABLE if epoch == _epoch else None
             if kind in slots and getattr(target, "__name__", "") in asking_all:
@@ -1493,9 +1533,22 @@ def start(rootdir: str) -> bool:
                 any(target is getter for getter in getters)
                 or (type(first) is builtin and first in looking)
                 or getattr(target, "__name__", "") == "__subclasses__"  # finds a new class
+                or (unpickler is not None and type(getattr(target, "__self__", None)) is unpickler)
             ):
                 _current.add(_number(anywhere))  # looks later, where this cannot see
                 return None
+            if getattr(target, "__name__", "") in ("format", "format_map"):
+                # A template that is not written there (read from a file, put together) can
+                # name what any object it is given has: `"{cfg.LIMIT}".format(cfg=module)`.
+                template = first if any(target is f for f in formats) else None
+                if template is None and kind is builtin:
+                    template = getattr(target, "__self__", None)
+                if type(template) is str:
+                    if template in code.co_consts:
+                        return monitoring.DISABLE if epoch == _epoch else None
+                    if _FIELD.search(template):
+                        _current.add(_number(anywhere))
+                    return None  # the next one through here may be another
             return monitoring.DISABLE if epoch == _epoch else None
         except Exception:  # noqa: BLE001 - never the test's problem
             _fail()
@@ -1840,15 +1893,27 @@ def write(directory: str = "") -> None:
                         )
                     )
         # What is imported, whole, and under which name: the project's files, and the rest.
-        named: dict[str, str] = {}
+        # A name is the project's with no file ("") where it cannot be told what importing
+        # it does: a module without its source, one kept from being imported (`None`).  The
+        # rest only where the import system put it there: under its own name, installed.
+        named: dict[str, str] = dict(_began)
         outside: list[str] = []
-        for name, module in list(sys.modules.items()):
+        held: list[tuple[str, object]] = list(sys.modules.items())  # `None`: kept from it
+        for name, module in held:
             file = _file(module)
             path = _real(file) if file else ""
             if path in _stamps:
-                named[name] = path
-            else:
-                outside.append(name)
+                if named.setdefault(name, path) != path:
+                    named[name] = ""
+                continue
+            if module is None or (path and not _installed(path) and not path.startswith(own)):
+                named.setdefault(name, "")
+            elif (
+                type(spec := _spec(module)) is ModuleSpec
+                and spec.name == name
+                and (path or spec.origin in ("built-in", "frozen"))
+            ):
+                outside.append(name)  # not a package of folders alone, which may be anyone's
         data = marshal.dumps(
             (
                 names,
@@ -1885,7 +1950,7 @@ Parsed = tuple[dict[str, str], dict[str, str], dict[str, str], list[str]]
 #: An import at the top of a file: its key, the modules it names, what it binds.
 _Asked = tuple[str, list[str], list[tuple[str, str, str]]]
 _Entry = tuple[str, str, str]  # path, qualified name, body digest
-_FORMAT: Final = 7
+_FORMAT: Final = 8
 #: The body, or the shape, of something edited while the run was using it: equal to nothing.
 _UNKNOWN: Final = "?"
 _SUFFIXES: Final = tuple(importlib.machinery.all_suffixes())
@@ -1913,9 +1978,21 @@ _WORD: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 #: Where a decorator comes from that does nothing to the project when it is applied.
 _TAME: Final = sys.stdlib_module_names | {"pytest", "rustest"}
 #: The calls that import the module their first argument names.
-_IMPORTERS: Final = frozenset({"import_module", "__import__", "importorskip"})
+#: Where Python keeps the line a function, a frame or a traceback is at: read with no call.
+_LINE_ATTRS: Final = frozenset(
+    {"co_firstlineno", "tb_lineno", "f_lineno", "co_lines", "co_positions", "co_linetable"}
+    | {"co_lnotab"}
+)
+#: A field of a format string that takes an attribute of what it is given.
+_FIELD: Final = re.compile(r"\{[^{}!:]*\.")
+#: A string that can be the name of a module.
+_DOTTED: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\Z")
+#: What a file does when imported besides giving names, in its ``order``.
+_ACTS: Final = ("decorated ", "evaluated ", "type ")
 #: The keys of a shape that are no name's: what importing the file does, as a whole.
-_WHOLE: Final = frozenset({"coding", "order", "code", "stmts", "unsure", "doc", "warns", "unbound"})
+_WHOLE: Final = frozenset(
+    {"coding", "order", "code", "stmts", "unsure", "doc", "warns", "unbound", "lazily"}
+)
 #: The modules of Python's own that do something to be seen when they are imported.
 _LOUD: Final = frozenset({"antigravity", "this", "idlelib", "test", "turtledemo", "__hello__"})
 
@@ -2024,6 +2101,7 @@ def parse(source: bytes) -> Parsed:
     places: dict[str, str] = {}
     order: list[str] = []
     stems: set[str] = set()
+    liners: set[str] = set()  # the functions that read where code is, with no call to show it
     if warned:  # under `-W error` it is an error, where the file is compiled anew
         shape["warns"] = _digest("\n".join(sorted(str(warning.message) for warning in warned)))
     if (told := ast.get_docstring(tree, clean=False)) is not None:
@@ -2040,29 +2118,45 @@ def parse(source: bytes) -> Parsed:
             owned.add(node.name)
         elif isinstance(node, ast.ExceptHandler) and node.name is not None:
             unbound.add(node.name)
+    # `typing`'s own `TYPE_CHECKING`, by the names this file has for it.
+    never: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in ("typing", "typing_extensions"):
+            never.update(a.asname or a.name for a in node.names if a.name == "TYPE_CHECKING")
+        elif isinstance(node, ast.Import):
+            never.update(
+                (a.asname or a.name) + ".TYPE_CHECKING"
+                for a in node.names
+                if a.name in ("typing", "typing_extensions")
+            )
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and getattr(node, "is_lazy", 0):
+            shape["lazily"] = "1"  # loaded where it is first used: by whom cannot be told
+    if "__lazy_modules__" in owned:
+        shape["lazily"] = "1"
     todo: list[ast.AST] = [tree]
     while todo:
         node = todo.pop()
         if isinstance(node, ast.If):
             test = node.test
-            word = getattr(test, "id", getattr(test, "attr", ""))
-            if word == "TYPE_CHECKING" and word not in owned:
+            word = ast.unparse(test) if isinstance(test, (ast.Name, ast.Attribute)) else ""
+            if word in never and word.partition(".")[0] not in owned:
                 todo.extend(node.orelse)  # never run: what it imports loads nothing
                 continue
+        # Every part of a name: importing `a.b` imports `a`.  And any name handed to a call,
+        # which may be importing it (`import_module`, under whatever name).
         if isinstance(node, ast.Import):
-            stems.update(alias.name.rpartition(".")[2] for alias in node.names)
+            stems.update(part for alias in node.names for part in alias.name.split("."))
         elif isinstance(node, ast.ImportFrom):
             stems.update(alias.name for alias in node.names)
-            stems.add((node.module or "").rpartition(".")[2])
+            stems.update((node.module or "").split("."))
         elif isinstance(node, ast.Call) and node.args:
-            called = getattr(node.func, "id", getattr(node.func, "attr", ""))
             first = node.args[0]
             if (
-                called in _IMPORTERS
-                and isinstance(first, ast.Constant)
+                isinstance(first, ast.Constant)
                 and isinstance(first.value, str)
+                and _DOTTED.match(first.value)
             ):
-                stems.add(first.value.rpartition(".")[2])
+                stems.update(first.value.split("."))
         todo.extend(ast.iter_child_nodes(node))
     bound: dict[str, str] = {}  # a name the module imports, and the package it is from
     typed: dict[str, str] = {}  # those from `typing`, and what they are there
@@ -2132,9 +2226,9 @@ def parse(source: bytes) -> Parsed:
         if isinstance(node, (ast.Tuple, ast.List)):
             return all(sure(part, note) for part in node.elts)
         if isinstance(node, ast.UnaryOp):
-            if isinstance(node.op, ast.Not):
-                return sure(node.operand, note)
             value = node.operand.value if isinstance(node.operand, ast.Constant) else None
+            if isinstance(node.op, ast.Not):  # of anything else, it asks the object
+                return isinstance(node.operand, ast.Constant)
             if isinstance(node.op, ast.Invert):
                 return type(value) is int
             return type(value) in (int, float, complex)
@@ -2266,6 +2360,12 @@ def parse(source: bytes) -> Parsed:
                 else:
                     rest = "\0".join(_dump(statement) for statement in code)
                     bodies[name] = _digest(bodies.get(name, "") + rest)
+                    if any(
+                        isinstance(part, ast.Attribute) and part.attr in _LINE_ATTRS
+                        for statement in code
+                        for part in ast.walk(statement)
+                    ):
+                        liners.add(name)
                     # Where it is, and how it is laid out: a line of it can be read off a
                     # traceback.
                     places[name] = places.get(name, "") + f"@{first}:{_digest(text_of(first, end))}"
@@ -2304,7 +2404,7 @@ def parse(source: bytes) -> Parsed:
                 isinstance(node, ast.Pass)
                 or (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant))
             ):  # a docstring, `...` and `pass` do nothing
-                chain("stmts", statement)
+                chain("stmts", prefix + "\0" + statement)  # whose it is: a class's, or not
                 order.append("=")
             if not prefix:
                 targets: list[ast.expr] = []
@@ -2319,6 +2419,8 @@ def parse(source: bytes) -> Parsed:
                 ever.update(have)
 
     walk(tree.body, "")
+    if liners:
+        places[_LINES] = " ".join(sorted(liners))
     shape["order"] = "\n".join(order)
     if unsure:
         shape["unsure"] = " ".join(unsure)
@@ -2342,16 +2444,22 @@ def parse(source: bytes) -> Parsed:
     return bodies, shape, places, sorted(stems - {""})
 
 
-def _loads(shape: Mapping[str, str]) -> set[str]:
+def _loads(shape: Mapping[str, str], mine: Collection[str] = ()) -> set[str]:
     """The modules the imports of *shape* can load, Python's own top-level ones aside (taking
-    ``import xml.dom.minidom`` away can cost another file its ``xml.dom``)."""
+    ``import xml.dom.minidom`` away can cost another file its ``xml.dom``) unless the project
+    has one of that name (*mine*)."""
     return {
         module
         for key, value in shape.items()
         if key.startswith("import ")
         for module in value.partition("|")[2].split()
-        if "." in module or module not in sys.stdlib_module_names
+        if "." in module or module not in sys.stdlib_module_names or module in mine
     }
+
+
+def _acts(entry: str) -> bool:
+    """Does *entry*, of a shape's ``order``, run something as the file is imported?"""
+    return entry == "=" or entry.lstrip("!").startswith(_ACTS)
 
 
 def _beyond(shape: Mapping[str, str]) -> bool:
@@ -2359,16 +2467,48 @@ def _beyond(shape: Mapping[str, str]) -> bool:
     return any(not key.startswith(_OWN) and key != "coding" for key in shape)
 
 
-def _local(old: Mapping[str, str], new: Mapping[str, str]) -> bool:
+def _local(old: Mapping[str, str], new: Mapping[str, str], mine: Collection[str] = ()) -> bool:
     """Do *old* and *new*, one test file's shapes, differ only in what is the file's own: its
-    tests and classes, and imports that load nothing less than before?  (A module they load
-    that no run has loaded yet is seen after the run: :meth:`Record.update`; one loaded later
-    in the run before: :meth:`Record._sooner`.)"""
+    tests and classes, and imports that load nothing less than before?  With what else it
+    runs when imported in the order it was.  (A module they load that no run has loaded yet
+    is seen after the run: :meth:`Record.update`; one loaded later in the run before:
+    :meth:`Record._sooner`.)  *mine*: :func:`_loads`."""
 
     def rest(shape: Mapping[str, str]) -> dict[str, str]:
         return {key: value for key, value in shape.items() if not key.startswith(_OWN)}
 
-    return rest(old) == rest(new) and _loads(old) <= _loads(new)
+    def run(shape: Mapping[str, str]) -> list[str]:
+        return [entry for entry in shape.get("order", "").split("\n") if _acts(entry)]
+
+    return (
+        rest(old) == rest(new) and run(old) == run(new) and _loads(old, mine) <= _loads(new, mine)
+    )
+
+
+def _tests_only(old: Mapping[str, str], new: Mapping[str, str], leaving: Collection[str]) -> bool:
+    """Do *old* and *new*, one test file's shapes, differ only by tests that are not among
+    *leaving* (those that left something behind when they ran), and by imports?  Then what
+    its other tests do, and leave, is what it was.
+
+    ponytail: a helper or a fixture beside the tests counts as a change to all of them; by
+    who calls it, if adding one with a test turns out to be common."""
+    for key in old.keys() | new.keys():
+        if old.get(key) == new.get(key) or key in ("order", "unsure"):
+            continue
+        kind, _, name = key.partition(" ")
+        if kind == "import":
+            continue
+        owner, _, last = name.rpartition(".")
+        held = f"class {owner}"
+        if (
+            kind in ("def", "marked")
+            and last.startswith("test")
+            and name not in leaving
+            and (not owner or (held in old and old[held] == new.get(held)))
+        ):
+            continue
+        return False
+    return True
 
 
 def _above(path: str) -> set[str]:
@@ -2420,6 +2560,38 @@ def _mentions(tree: ast.Module) -> dict[str, set[tuple[str | None, bool]]]:
     string.  Docstrings, the strings of ``__all__`` and the name a constant is given do not
     count."""
     found: dict[str, set[tuple[str | None, bool]]] = {}
+    # The names that are the runner's, which does not evaluate an annotation, and those that
+    # say how a function is reached and nothing else.
+    given_here = {
+        *(n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and type(n.ctx) is not ast.Load),
+        *(
+            n.name
+            for n in ast.walk(tree)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        ),
+    }
+    quiet = set(_PLAINLY)
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            quiet.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in ("pytest", "rustest")
+            )
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            if (node.module or "").partition(".")[0] in ("pytest", "rustest"):
+                quiet.update(alias.asname or alias.name for alias in node.names)
+    quiet -= given_here
+
+    def unread(decorators: list[ast.expr]) -> bool:
+        """Is a function under *decorators* handed to no one who may read its annotations as
+        the file is imported?"""
+        for root in decorators:
+            while isinstance(root, (ast.Call, ast.Attribute)):
+                root = root.func if isinstance(root, ast.Call) else root.value
+            if not (isinstance(root, ast.Name) and root.id in quiet):
+                return False
+        return True
 
     def note(
         region: str | None, nodes: Iterable[ast.AST | None], given: ast.AST | None = None
@@ -2455,7 +2627,10 @@ def _mentions(tree: ast.Module) -> dict[str, set[tuple[str | None, bool]]]:
                 held = node.args
                 every = [*held.posonlyargs, *held.args, *held.kwonlyargs, held.vararg, held.kwarg]
                 notes = [*(a.annotation for a in every if a is not None), node.returns]
-                note(f"{_NOTE} {prefix}{node.name}", notes)
+                # Under a decorator, the decorator has them when the file is imported
+                # (`inspect.signature`, `singledispatch`, a web framework's routes).
+                lazily = unread(node.decorator_list)
+                note(f"{_NOTE} {prefix}{node.name}" if lazily else _NOTE, notes)
                 note(None, [*node.decorator_list, *held.defaults, *held.kw_defaults])
                 note(None, getattr(node, "type_params", ()))
                 inside = node.body[1:] if documented(node.body) else node.body
@@ -2880,7 +3055,7 @@ class Record:
         """A module the imports of *new*, a test file's shape, load and those of *old* did not,
         which the recorded tests first imported after collection: what it does when imported,
         it would now do before every test."""
-        for module in sorted(_loads(new) - _loads(old)):
+        for module in sorted(_loads(new, self._modules) - _loads(old, self._modules)):
             tail = os.path.normcase(module.strip(".").replace(".", os.sep))
             ends = (f"{os.sep}{tail}.py", f"{os.sep}{tail}{os.sep}__init__.py")
             if tail and any(path.endswith(ends) for path in self._lazy):
@@ -2890,7 +3065,7 @@ class Record:
     def _users(self, path: str, name: str) -> set[str] | None:
         """The test files that import the test file *path* (*name*), or one that does, by any
         spelling: they see what it defines.  ``None`` when something else uses it: a file that
-        is not a test file, or a test of a file that does not import it."""
+        is not a test file, or a test of a file that does not import it and ran its code."""
         mine = {self._path(file): file for file in self._files}
         users: set[str] = set()
         todo = [path]
@@ -2907,7 +3082,13 @@ class Record:
                     if user != name and user not in users:
                         users.add(user)
                         todo.append(other)
-        inside = {number for entry, number in self._entries.items() if entry[0] == path}
+        # Not by having looked names up in it (a tool that goes through every module): that
+        # test holds the file's names, and runs when they change.
+        inside = {
+            number
+            for entry, number in self._entries.items()
+            if entry[0] == path and not entry[1].startswith(_NAMES)
+        }
         seen = users | {name}
         for test, called in self._tests.items():
             if test.partition("::")[0] not in seen and not inside.isdisjoint(called):
@@ -2917,8 +3098,9 @@ class Record:
     def _reaching(self, goal: str) -> set[str]:
         """The recorded files that can come to import the file *goal* while they are being
         imported themselves: when it runs, they may be half imported, with half their names.
-        By the last part of every name a file imports, anywhere in it.  Not by a package the
-        file is in itself: that one is imported before it, whoever asks."""
+        By every part of every name a file imports or hands to a call, anywhere in it.  Not
+        by a package the file is in itself, by the name a run imported it under: that one is
+        imported before it, whoever asks."""
         if goal in self._reach:
             return self._reach[goal]
         stems: dict[str, list[str]] = {}
@@ -2934,7 +3116,8 @@ class Record:
             if now is None:
                 found.add(file)
                 continue
-            above = _above(file)
+            parts = [part for part in (self._package(file) or "").split(".") if part]
+            above = {self._modules.get(".".join(parts[: n + 1])) for n in range(len(parts))}
             for stem in now[3]:
                 for target in stems.get(os.path.normcase(stem), ()):
                     if target not in above:
@@ -2964,8 +3147,11 @@ class Record:
     def _asked(self, path: str, shape: Mapping[str, str]) -> list[_Asked] | None:
         """The imports at the top of the file *path* of *shape*, in order: each with the
         modules it names, by their whole names and parents first, and what it binds:
-        ``(name, module, what of the module)``.  ``None`` when one is relative and the file
-        has no one package (:meth:`_package`)."""
+        ``(name, module, what of the module)``.  ``None`` when that cannot be told: one is
+        relative and the file has no one package (:meth:`_package`); one is lazy; one names a
+        module that more than one file was, or that is the project's by no file seen."""
+        if "lazily" in shape:
+            return None
         package = self._package(path)
         found: list[_Asked] = []
         for entry in shape.get("order", "").split("\n"):
@@ -2997,6 +3183,8 @@ class Record:
                 binds += [(alias.asname or alias.name, module, alias.name) for alias in node.names]
             else:
                 return None
+            if any(self._modules.get(module) == "" for module in modules):
+                return None
             found.append((entry, modules, binds))
         return found
 
@@ -3010,7 +3198,9 @@ class Record:
         """Does the project's *module* bind *name* at its top itself, other than by importing
         its own module of that name?  Then ``from module import name`` is that, and loads
         nothing."""
-        file = self._modules.get(module, "")
+        file = self._modules.get(module)
+        if file is None:
+            return False  # a package of folders alone: nothing but its modules
         shape = self._shapes.get(file)
         if shape is None:
             return True
@@ -3095,7 +3285,8 @@ class Record:
         """Each import at the top of a file, with where it is: after how many of the other
         things the file does when imported, and whether it is one of *moved* (the keys that
         are new, or gone).  Without *moved* (a test file, whose tests may be in any order):
-        after how many statements that are not definitions, and every import as moved."""
+        after how many things that run something (:func:`_acts`), and every import as
+        moved."""
         slot = 0
         imports = iter(asked)
         for entry in shape.get("order", "").split("\n"):
@@ -3105,7 +3296,7 @@ class Record:
                 if not fresh:
                     slot += 1
             elif moved is None:
-                slot += entry == "="
+                slot += _acts(entry)
             elif entry and entry.lstrip("!") not in moved:
                 slot += 1
 
@@ -3124,7 +3315,7 @@ class Record:
 
         def doing(shape: Mapping[str, str]) -> list[str]:
             entries = shape.get("order", "").split("\n")
-            return [entry for entry in entries if entry == "=" or entry[:7] == "import "]
+            return [entry for entry in entries if _acts(entry) or entry[:7] == "import "]
 
         if doing(was) == doing(now):
             return None
@@ -3207,7 +3398,7 @@ class Record:
         as the import system would, if that turns out to be common."""
         old, new = self._asked(path, was), self._asked(path, now)
         if old is None or new is None:
-            return "an import, in a file no run imported under one name"
+            return "an import of a module that cannot be told"
         gone: dict[int, list[_Asked]] = {}
         for slot, held, fresh in self._placed(was, old, moved):
             if fresh:
@@ -3229,8 +3420,13 @@ class Record:
         brought: list[tuple[str, str, str]] = []
         for slot, more in coming.items():
             had = {bind for _, _, binds in gone.get(slot, ()) for bind in binds}
-            for key, _, binds in more:
+            for key, modules, binds in more:
                 statement = f"`{key[7:]}`"
+                for module in modules:  # each is imported, whatever name the statement gives
+                    if module not in self._modules and (
+                        module.partition(".")[0] in tops or not self._outside(module, "")
+                    ):
+                        return f"{statement}, which is not sure to work"
                 for bind in binds:
                     if bind in had:
                         continue
@@ -3279,6 +3475,10 @@ class Record:
         keys -= {"code", "order", "unsure"}
         if not keys:
             return "what it runs when imported"
+        if "lazily" in was or "lazily" in now:
+            # ponytail: any use of a name can be what loads its module; by following the
+            # names lazy imports give, if such files come to be edited often.
+            return "its lazy imports"
         for key in sorted(keys):
             kind, _, name = key.partition(" ")
             if key == "stmts":
@@ -3339,7 +3539,7 @@ class Record:
                 parts = {
                     part
                     for index, part in enumerate(whole)
-                    if index and ".".join(whole[: index + 1]) not in loaded
+                    if ".".join(whole[: index + 1]) not in loaded
                 }
                 if any(n.startswith("pytest") for n in (given, *parts)):
                     return f"an import of {given}, which the runner may look for"
@@ -3388,7 +3588,9 @@ class Record:
             return "an import of a name it had"
         return names
 
-    def _named(self, narrowed: Mapping[str, Mapping[str, str]]) -> tuple[str | None, set[int]]:
+    def _named(
+        self, narrowed: Mapping[str, Mapping[str, str]], ran: Collection[str] = ()
+    ) -> tuple[str | None, set[int]]:
         """Who names the names of *narrowed* (:meth:`_narrow`, per file)?  Why everything runs,
         when code that runs as a file is imported does, or a function every test shares; else
         the entries of the functions that do, which the tests that call them are held to.
@@ -3454,11 +3656,16 @@ class Record:
             for path, tree in trees.items():
                 where = os.path.basename(path)
                 shape = self._now(path)
+                # An import that is new itself: in a file narrowed, or in a test file that
+                # runs whole (*ran*), where taking the name is that file's own business.
                 fresh = [
                     node
                     for node in tree.body
                     if isinstance(node, ast.ImportFrom)
-                    and f"import {ast.unparse(node)}" in narrowed.get(path, ())
+                    and (
+                        (key := f"import {ast.unparse(node)}") in narrowed.get(path, ())
+                        or (path in ran and key not in self._shapes.get(path, {}))
+                    )
                 ]
                 if any(
                     _from(node, home) for node in imports[path] for a in node.names if a.name == "*"
@@ -3495,12 +3702,11 @@ class Record:
                         ):
                             continue  # a name of its own
                         if region is not None and region.startswith(_NOTE):
-                            if how == "used":
-                                continue  # the class it was: nothing looks at what it has
                             # Not evaluated until someone asks the function for it: whoever
-                            # has the function can, as with its docstring.
+                            # has the function can, as with its docstring (and can make one
+                            # of the class it names).
                             asked = region[len(_NOTE) + 1 :]
-                            if asked and not eager[path]:
+                            if asked and (not eager[path] or how == "used"):
                                 again = (path, asked, "described")
                                 if again not in done:
                                     done.add(again)
@@ -3574,7 +3780,7 @@ class Record:
                     users = self._users(path, name)
                     if users is None or not users <= present:
                         return f"{name} changed, and other files use it"
-                    if now is not None and not _local(was, now[1]):
+                    if now is not None and not _local(was, now[1], self._modules):
                         return f"{name} changed outside its tests, and {every}"
                     if now is not None and (module := self._sooner(was, now[1])) is not None:
                         return f"{name} now imports {module} before any test, as none did"
@@ -3587,7 +3793,12 @@ class Record:
                             f"{name} now imports {module} where it did not: what that does"
                             + " when imported is every test's"
                         )
-                    if any(test.partition("::")[0] == name for test in self._setters):
+                    leaving = {
+                        test.partition("::")[2].partition("[")[0].replace("::", ".")
+                        for test in self._setters
+                        if test.partition("::")[0] == name
+                    }
+                    if leaving and (now is None or not _tests_only(was, now[1], leaving)):
                         return (
                             f"{name} changed around its tests, and one of them leaves"
                             + " something behind for the tests after it"
@@ -3604,8 +3815,8 @@ class Record:
                 return f"{name} is gone, and what it ran when imported was every test's"
             kept: set[str] = set()
             for other in present:
-                kept |= _loads(self._shapes.get(self._path(other), {}))
-            if _loads(self._shapes.get(path, {})) - kept:
+                kept |= _loads(self._shapes.get(self._path(other), {}), self._modules)
+            if _loads(self._shapes.get(path, {}), self._modules) - kept:
                 return f"{name} is gone, and it imported what no other test file does"
         tests = {self._path(name) for name in self._files}
         narrowed: dict[str, dict[str, str]] = {}
@@ -3656,7 +3867,7 @@ class Record:
                         return f"{name} in {where} changed, and the configuration names it"
             # The names that changed: whoever names them, and whoever looked names up where
             # this could not see the object.
-            problem, naming = self._named(narrowed)
+            problem, naming = self._named(narrowed, {self._path(name) for name in whole})
             if problem is not None:
                 return problem
             stale |= naming
@@ -3692,6 +3903,14 @@ class Record:
             number
             for (path, name, _), number in self._entries.items()
             if name == "<module>" and path in narrowed
+        }
+        # A function that reads the line code is at, with no call that shows it: every edit
+        # above it moves that line.  ponytail: its tests run every time; by which files they
+        # read lines of, if a suite has many.
+        again |= {
+            number
+            for (path, name, _), number in self._entries.items()
+            if path in self._parsed and name in self._parsed[path][1][2].get(_LINES, "").split()
         }
         ids = [
             test

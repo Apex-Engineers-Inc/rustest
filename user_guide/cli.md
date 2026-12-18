@@ -83,21 +83,33 @@ stderr says what ran and why, and the exit code is that of the tests that ran.
 - **Counted for a test:** the functions it called, in your code and your tests; the files it
   opened and the directories it listed, in the project or outside it; the paths it asked about
   through `pathlib`.
-- **Everything runs** when a change cannot be pinned on single tests: code at module or class
-  level, a `conftest.py` or config file, anything an import or a fixture wider than one test
-  runs, code behind a cache, a module that came or went, a test that left state behind for the
-  tests after it, or a change of Python, rustest or the installed packages. The line on stderr
-  names the reason.
+- **A change to a name runs the tests that use the name.** A new function, class, constant
+  or import, a changed signature, default or docstring, a new or changed method: these change
+  what a name means, not what a file does when it is imported. The tests that run are those
+  that call code naming it (`helper`, `module.helper`, `"helper"` in a string) and those that
+  look names up as they run (`getattr`, `dir`, `vars`, `eval`, a format template or pickled
+  data read from a file). A comment or a reformat runs nothing.
+- **Everything runs** when a change cannot be pinned on single tests: a statement a file runs
+  when it is imported, a decorator of your own (or a name in the annotations of a function
+  under one), a class's bases, an import that is not sure to work or that loads a module of
+  yours where none did, any change beside its functions in a file with `lazy` imports, a
+  `conftest.py` or config file, anything an import or a fixture wider than one test runs, code
+  behind a cache, a module that came or went, a test that left state behind for the tests
+  after it, or a change of Python, rustest or the installed packages. The line on stderr names
+  the reason.
 - **A result that changes is checked by everything** in a suite whose tests leave state
   behind. When a test there fails that passed before, or passes that failed before, in a run
   of only some tests, `--affected` runs everything before it answers: among fewer tests, a
   test can fail or pass for want of the ones that ran before it.
 - **Always run:** a test that failed, one that starts a process, one that uses randomness
-  (Hypothesis, or `random` without seeding it first), and one that reads a file another test
-  or a child process wrote during the run.
+  (Hypothesis, or `random` without seeding it first), one that reads a file another test
+  or a child process wrote during the run, and one that reads line numbers off code or a
+  traceback (`co_firstlineno`, `tb_lineno`).
 - **Not seen:** environment variables, files a C extension reads without Python's `open`, a
   path only checked with `os.stat`, edits inside installed packages, and randomness from
-  `uuid4`, `secrets`, `os.urandom` or a `random.Random()` of the test's own.
+  `uuid4`, `secrets`, `os.urandom` or a `random.Random()` of the test's own. Nor a name read
+  straight out of `module.__dict__` or a frame's `f_globals`, or a module imported by a name
+  put together at run time.
 - **Tests that depend on each other:** like `--lf`, `-k` and `-n`, `--affected` expects a
   test's result not to depend on which tests ran before it. As a safety net it watches what
   each test leaves behind (module globals, class attributes, objects that outlive the test,

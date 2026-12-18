@@ -11,9 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`--affected` runs only the tests that call what changed.** The first run records which
   functions each test called; later runs skip a test that passed with all of them unchanged,
-  and say on stderr what they ran and why. Anything that cannot be pinned on single tests
-  (module-level code, a conftest, a shared fixture, a cache, state one test leaves for the
-  next) runs everything. See the CLI guide for what is counted and what is not seen.
+  and say on stderr what they ran and why. A change to a name (a new function, class,
+  constant or import, a signature, a docstring, a method) runs the tests that use the name; a
+  comment or a reformat runs nothing. Anything that cannot be pinned on single tests (a
+  statement a file runs when imported, a conftest, a shared fixture, a cache, state one test
+  leaves for the next) runs everything. See the CLI guide for what is counted and what is not
+  seen.
 
 ### Changed
 
@@ -29,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An annotation only a type checker can resolve no longer stops collection** on Python 3.14
+  and later. A test or fixture annotated with a name imported under `if TYPE_CHECKING:` was a
+  collection error (`NameError`), because rustest evaluated the annotations to find the
+  arguments; pytest does not, and now neither does rustest.
 - **A test file run from another directory no longer stalls.** With no config file, its
   rootdir is the common parent of the file and the working directory, often the home
   directory. Once one such run had handed over to pytest, every later one looked at every

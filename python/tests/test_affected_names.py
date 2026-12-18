@@ -57,6 +57,11 @@ TESTS = (
 FRESH = "\n\ndef fresh(x=None, *, y=LIMIT):\n    return x\n"
 ERROR = "\n\nclass LibError(Exception):\n    pass\n"
 UTIL = "def helper():\n    return 1\n"
+KEEP = (
+    "import pytest\n\nimport lib\n\nSEEN = []\n\n"
+    "def test_leaves():\n    SEEN.append(1)\n    assert lib.a() == 1\n\n"
+    "def test_plain():\n    assert lib.b() == 2\n"
+)
 TEST_UTIL = "import util\n\ndef test_helper():\n    assert util.helper() == 1\n"
 
 
@@ -426,6 +431,38 @@ CASES: dict[str, Case] = {
         {"pyproject.toml": '[tool.pytest.ini_options]\naddopts = "-q"\n'},
         None,
         {"pyproject.toml": "[tool.pytest.ini_options]\n"},
+    ),
+    # ---- a test is added: the file's business, whoever else is in it
+    "test_added_beside_one_that_leaves_something": Case(
+        {"test_keep.py": KEEP + "\ndef test_new():\n    assert lib.limit() == 5\n"},
+        {f"test_keep.py::test_{name}" for name in ("leaves", "plain", "new")},
+        {"test_keep.py": KEEP},
+    ),
+    "helper_added_beside_one_that_leaves_something": Case(
+        {"test_keep.py": KEEP + "\ndef helper():\n    return 1\n"}, None, {"test_keep.py": KEEP}
+    ),
+    "the_test_that_leaves_something_under_another_mark": Case(
+        {"test_keep.py": KEEP.replace("def test_leaves", "@pytest.mark.slow\ndef test_leaves")},
+        None,
+        {"test_keep.py": KEEP, "pytest.ini": "[pytest]\nmarkers = slow\n"},
+    ),
+    "test_added_where_another_file_looks_names_up": Case(
+        {"test_lib.py": TESTS + "\ndef test_zz():\n    assert lib.a()\n"},
+        {A, B, LIM, SIZE, "test_lib.py::test_zz", "test_scan.py::test_scan"},
+        {
+            "test_scan.py": "import sys\n\n"
+            "def test_scan():\n"
+            '    held = dir(sys.modules["test_lib"])\n'
+            '    assert not [name for name in held if name.startswith("test_" + "zz")]\n'
+        },
+    ),
+    "new_function_and_a_test_that_imports_it": Case(
+        {
+            "lib.py": _lib(more=FRESH),
+            "test_lib.py": TESTS.replace("import lib\n", "import lib\nfrom lib import fresh\n")
+            + "\ndef test_fresh():\n    assert fresh(1) == 1\n",
+        },
+        {A, B, LIM, SIZE, "test_lib.py::test_fresh"},
     ),
     # ---- a stated limit
     "the_modules_dict_read_directly": Case(

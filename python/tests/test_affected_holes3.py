@@ -550,7 +550,6 @@ def _limit(reason: str) -> list[pytest.MarkDecorator]:
 
 
 _MARKS: dict[str, list[pytest.MarkDecorator]] = {
-    "lines_tb_lineno": _limit("a traceback's tb_lineno read by hand"),
     "stdlib_class_attribute": _limit("a class attribute set on a standard-library class"),
     "stdlib_class_attribute_template": _limit("a class attribute set on a standard-library class"),
     "stdlib_mimetypes": _limit("a registry in a standard-library module"),
