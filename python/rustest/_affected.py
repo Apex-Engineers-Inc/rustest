@@ -77,6 +77,15 @@ below the first level of a container once 2,048 items have been looked at, in a 
 more than 65,536 items, or below the first level of an object that no module, class or wide
 fixture holds (one a call was made on is followed, by what it holds itself).
 
+Where a look at all of that takes two milliseconds or more (thousands of classes), the net
+looks after each test at what the code that ran reaches by a name it spells or by a call that
+asks for one (``getattr``, ``setattr``, ``vars``), and at all of it once in a while
+(:func:`_roots_changed`): what only that finds is one of the tests' since the last such look.
+Out of reach there: a change made by no name (``module.__dict__[key]`` with a key made up as
+it runs, compiled code of another package, a thread already running) that a later test undoes
+before the next look at everything.  ``RUSTEST_AFFECTED_LOOK=all`` looks at everything after
+every test.
+
 It costs speed, never an answer, where: a project takes ``sys.monitoring``'s tool ids 3 and 4
 for itself (nothing is recorded; a test that asks for id 4 while the recorder holds it fails);
 a process is started while importing or by a wide fixture, or a test that starts one also
@@ -297,6 +306,31 @@ _globals: dict[str, dict[str, int]] = {}
 _rooted: set[str] = set()
 #: Per module, the modules its globals name (:func:`_binds`).
 _bound: dict[str, dict[str, int]] = {}
+#: Every code object seen to start, by ``id``: itself (its ``id`` stays its own), the names
+#: it can get at something by (:func:`_reach`), and whether it is the runner's own or Python's
+#: (:func:`_inner`).
+#: ponytail: kept for the run; a suite that compiles code without end holds it all.
+_codes: dict[int, tuple[CodeType, frozenset[str], bool]] = {}
+#: Since the last :func:`_record`: the code objects that started; the objects a call looked a
+#: name up on (``getattr(thing, name)``: no name to go by), with their classes and, for
+#: ``globals()``, the globals; whether text was run as code, which can name anything.
+_starts: set[int] = set()
+_asked: set[int] = set()
+_everywhere = False
+#: Since the last :func:`_record`: did code start that is not the runner's own or Python's?
+_outside = False
+#: Per root and per module's globals, by ``id``, as of its last look: how many names it holds
+#: (one more is a new name), or what a function is made of.
+_sizes: dict[int, Any] = {}
+#: The last look at everything: how many tests had begun, when it ended, the seconds it took.
+_whole: list[float] = [0, 0.0, 0.0]
+#: ``all``: look at everything after every test; ``names``: only when 64 tests are due (to test
+#: the looks in between).
+_LOOK: Final = os.environ.get("RUSTEST_AFFECTED_LOOK", "")
+#: The names a function's defaults are reached by (``memo.__defaults__[0].clear()``).
+_MADE: Final = frozenset({"__defaults__", "__kwdefaults__"})
+#: In a tuple: a library that freezes time swaps the clock in every module that names it.
+_TIME: Final = (time.perf_counter,)
 #: Counts the switches of what is recorded into (:func:`_record`).
 _epoch = 0
 #: How a type's instances are followed as first arguments: 0 not at all, 1 or 2 followed, 2
@@ -538,6 +572,10 @@ def _shape(value: Any, depth: int, room: list[int]) -> Any:
         held = _held(value)
         if held is None:
             return (id(value), id(kind))
+        if "__objclass__" in held:
+            # An enum's member: its class is looked at on its own, not once for every member
+            # of every enum (and all its members with it).
+            held = {name: item for name, item in held.items() if name != "__objclass__"}
         return (id(value), id(kind), _shape(held, depth, room))
     if how not in _HELD:
         return how(value)
@@ -624,12 +662,15 @@ def _attributes(thing: object) -> Mapping[str, Any]:
     return own
 
 
-def _look(thing: object, deep: bool = False) -> int:
+def _look(thing: object, deep: bool = False) -> Any:
     """:func:`_print` of what *thing* holds, and its class; equal to nothing when it cannot be
     looked at.  *deep*: into the objects it holds too (a root; an object followed as a first
-    argument is not: what it holds is followed on its own)."""
+    argument is not: what it holds is followed on its own), and name by name, for
+    :func:`_glance` to look at some of it."""
     global _odd
     try:
+        if deep:
+            return (id(type(thing)), _prints(_attributes(thing), True, True))
         return hash((id(type(thing)), _print(_attributes(thing), True, deep)))
     except Exception:  # noqa: BLE001 - a proxy to something gone, a `__dict__` that raises
         _odd += 1
@@ -659,6 +700,7 @@ def _guarded(function: Callable[..., Any]) -> Callable[..., Any]:
 
 def _forget(ident: int) -> None:
     _ = _roots.pop(ident, None)
+    _ = _sizes.pop(ident, None)
     _ = _old.pop(ident, None)
     _ = _fresh.pop(ident, None)
 
@@ -711,6 +753,150 @@ def _differs(known: list[Any]) -> bool:
     return bool(was != known[1])
 
 
+def _holds(thing: object) -> Mapping[str, Any]:
+    """:func:`_attributes`, but for what an abstract class was given: that is a copy of all
+    the class holds, and :func:`_glance` asks for it only when something registered."""
+    if _base(type(thing)) is None:
+        own: Any = _class_dict(thing) if issubclass(type(thing), type) else _held(thing)
+        if own is not None:
+            return own
+    return _attributes(thing)
+
+
+def _sized(ident: int, thing: object) -> None:
+    """Note, at a look at all of the root *thing*, what tells a name more from none."""
+    try:
+        if type(thing) is FunctionType:  # what it is made of, and how many attributes
+            code, defaults, keywords = thing.__code__, thing.__defaults__, thing.__kwdefaults__
+            given = (*(defaults or ()), *(keywords or {}).values())
+            _sizes[ident] = (
+                *(code, defaults, keywords, len(thing.__dict__)),
+                frozenset(code.co_freevars) - {"__class__"},  # `super()`'s: the class is a root
+                any(type(item) not in _FLAT for item in given),
+            )
+        else:
+            _sizes[ident] = len(_holds(thing))
+    except Exception:  # noqa: BLE001 - cannot be looked at: every look is at all of it
+        _ = _sizes.pop(ident, None)
+
+
+def _again(ident: int, known: list[Any]) -> bool:
+    """:func:`_differs` for a root: looks at all of it."""
+    changed = _differs(known)
+    thing = known[0]()
+    if thing is not None:
+        _sized(ident, thing)
+    return changed
+
+
+def _inner(name: str) -> bool:
+    """Is the file *name* the runner's own or the standard library's, and not the project's?"""
+    name = _normcase(name)
+    if "site-packages" in name or name.startswith(_normcase(_top)):
+        return False
+    return name.startswith((_normcase(_here), _stdlib)) or name[:8] == "<frozen "
+
+
+def _reach(code: CodeType) -> frozenset[str]:
+    """The names *code* can get at something by: the globals and attributes it names, the
+    variables it shares with the functions around it, and the names it spells in a string
+    (``getattr(module, "LIMIT")``, ``patch("package.module.LIMIT")``)."""
+    names = {*code.co_names, *code.co_freevars, *code.co_cellvars}
+    for const in code.co_consts:
+        if type(const) is str and len(const) <= 128 and _DOTTED.match(const):
+            names.update(const.split("."))
+    return frozenset(names)
+
+
+def _glance(ident: int, known: list[Any], names: set[str]) -> bool:
+    """Is the root of *known* no longer what it was, as far as code that gets at things by
+    *names* can have changed it?  Looks at that much of it: what it holds under one of them,
+    all of it if it holds a name more, a call looked a name up on it, or it is a container
+    (reached as an argument, by no name).  A function: all of it if it ran, else its
+    variables, attributes or defaults where one of them is named.
+
+    ponytail: what is changed with no name to go by and no call that asks (compiled code of
+    another package, ``thing.__dict__[name]`` with a name not written there, an object held
+    under another name four levels down) waits for the next look at everything, and is then
+    one of the tests' since the last one."""
+    thing = known[0]()
+    if thing is None:
+        return False
+    was = known[1]
+    size = _sizes.get(ident)
+    if type(was) is not tuple or size is None or ident in _asked or was[0] != id(type(thing)):
+        return _again(ident, known)
+    try:
+        parts = cast("dict[str, int]", was[1])
+        if type(thing) is FunctionType:
+            code, defaults, keywords, count, free, mutable = size
+            if (
+                code is not thing.__code__
+                or defaults is not thing.__defaults__
+                or keywords is not thing.__kwdefaults__
+                or len(thing.__dict__) != count
+                or id(code) in _starts
+            ):
+                return _again(ident, known)
+            keys: set[str] = set()
+            if not names.isdisjoint(free):
+                keys.add("cells")
+            if not names.isdisjoint(thing.__dict__):
+                keys.add("attributes")
+            if mutable and not names.isdisjoint(_MADE):
+                keys.update(("defaults", "kwdefaults"))
+            held = _attributes(thing) if keys else {}
+        else:
+            held = _holds(thing)
+            if len(held) != size:
+                return _again(ident, known)
+            keys = names.intersection(parts)
+            if "" in parts:
+                if not issubclass(type(thing), type):
+                    keys.add("")  # a container itself
+                elif "register" in names:  # what an abstract class was given
+                    return _again(ident, known)
+        if not keys:
+            return False
+        now = {key: hash(_shape(held[key], _DEPTH, [_ROOM, True])) for key in keys}
+        if all(parts[key] == value for key, value in now.items()):
+            return False
+    except Exception:  # noqa: BLE001 - a name gone, changing under another thread
+        return _again(ident, known)
+    known[1] = (was[0], {**parts, **now})
+    return True
+
+
+def _some(
+    name: str, held: dict[str, Any], names: set[str]
+) -> tuple[dict[str, int], dict[str, int]] | None:
+    """The prints and the binds of the module *name*, looked at again under *names* only;
+    ``None``: all of it has to be looked at (a name more or gone, a call that asked it)."""
+    was, bound = _globals.get(name), _bound.get(name)
+    if was is None or bound is None or "" in was or id(held) in _asked:
+        return None
+    if len(held) != _sizes.get(id(held)):
+        return None
+    keys, rebinds = names.intersection(was), names.intersection(bound)
+    if not keys and not rebinds:
+        return was, bound
+    now, binds = dict(was), dict(bound)
+    try:
+        for key in keys:
+            value = held[key]
+            if issubclass(type(value), ModuleType):
+                return None
+            now[key] = hash(_shape(value, _DEPTH, [_ROOM, True]))
+        for key in rebinds:
+            value = held[key]
+            if not issubclass(type(value), ModuleType):
+                return None
+            binds[key] = id(value)
+    except Exception:  # noqa: BLE001 - a name gone, changing under another thread
+        return None
+    return now, binds
+
+
 def _meet(thing: object, from_before: bool) -> None:
     """*thing* is a call's first argument, not met since the last :func:`_settle`.
 
@@ -746,11 +932,14 @@ def _root(value: object, wide: bool) -> None:
     logger = getattr(sys.modules.get("logging"), "Logger", None)
     if logger is not None and issubclass(kind, logger):
         return  # fills a cache as it logs; what matters of it: `_interpreter`
+    if not wide and not _flags(kind) & (1 << 9) and _held(value) is None:
+        return  # not a class in Python, and no attributes: a descriptor, compiled code's own
     try:
         reference: Any = _watch(value)
     except TypeError:  # no weak reference to a dict, or to an object with `__slots__`
         reference = functools.partial(_itself, value)
     _roots[id(value)] = [reference, _look(value, True)]
+    _sized(id(value), value)
     _ = _old.pop(id(value), None)
 
 
@@ -768,6 +957,7 @@ def _class(klass: type) -> None:
         _roots[id(klass)] = [_watch(klass), _look(klass, True)]
     except TypeError:
         return
+    _sized(id(klass), klass)
     for value in list(_class_dict(klass).values()):
         if type(value) in (staticmethod, classmethod):
             value = value.__func__
@@ -861,19 +1051,59 @@ def _interpreter() -> dict[str, Any]:
     return held
 
 
-def _roots_changed() -> set[str]:
+def _roots_changed(everything: bool = False, between: bool = False) -> set[str]:
     """The roots, project modules' globals and interpreter's state that are no longer what
-    they were, by a name the next run gives them too.  Looks at them all.
+    they were, by a name the next run gives them too.
 
-    ponytail: every one after every test.  If that shows up in a profile, look only at the
-    modules and classes whose code ran, and take the cost of a global set from elsewhere."""
+    Looks at what the code that ran since the last :func:`_record` can reach by a name
+    (:func:`_glance`), and at everything when text was run as code, when *everything*, and
+    when it is due: after every test where that takes under two milliseconds, else when it
+    has cost a twentieth of the time since, or 64 tests began.  What only the look at
+    everything finds is one of the tests' since the last one (a wide fixture's setup among
+    them: that costs speed).  *between*: no test or fixture ran since the last
+    :func:`_record`; where the runner's own code and Python's ran alone, and asked for no
+    name, the roots are as they were.
+
+    ponytail: the look at what is named still walks every root (58 ms for 7,900 of them);
+    an index of roots by the names they hold, if that shows up in a profile."""
+    names: set[str] = set()
+    for ident in list(_starts):
+        names.update(_codes.get(ident, (None, ()))[1])
+    for ident in list(_asked):  # a name looked up on a class is found on its bases
+        known = _roots.get(ident)
+        thing = known[0]() if known is not None else None
+        if thing is not None and issubclass(type(thing), type):
+            _asked.update(map(id, _mro(thing)))
+    loaded = sys.modules
+    _asked.update(id(held) for name, held in _modules if id(loaded.get(name)) in _asked)
+    cost, clock = _whole[2], _TIME[0]
+    due = everything or _everywhere or _LOOK == "all" or len(_ran) - _whole[0] >= 64
+    if not due and _LOOK != "names":
+        due = cost < 0.002 or clock() - _whole[1] >= 20 * cost
+    changed = _passed(names, not between or _outside or bool(_asked))
+    if due:
+        began = clock()
+        since = _ran[int(_whole[0]) :]
+        more = _passed(None) - changed
+        if since in ([], [_test]):
+            changed |= more  # looked at before this test, or before what ran since no test
+        elif more:
+            _leave(since, ["?" + what for what in more])
+        _whole[:] = [len(_ran), clock(), clock() - began]
+    return changed
+
+
+def _passed(names: set[str] | None, roots: bool = True) -> set[str]:
+    """What :func:`_roots_changed` finds changed, looking at what *names* reach (``None``: at
+    everything).  *roots*: at the roots too, not at the modules and the interpreter alone."""
     global _imported
     changed: set[str] = set()
-    for ident, known in list(_roots.items()):
-        if _differs(known):
+    for ident, known in list(_roots.items()) if roots else ():
+        if _again(ident, known) if names is None else _glance(ident, known, names):
             changed.add(_called(known[0]()))
         if type(known[0]) is functools.partial and sys.getrefcount(known[0].args[0]) <= 2:
             del _roots[ident]  # held here alone: its fixture is over
+            _ = _sizes.pop(ident, None)
     if _imported != len(sys.modules):
         _imported = len(sys.modules)
         _modules[:] = [
@@ -882,8 +1112,13 @@ def _roots_changed() -> set[str]:
             if (_own.get(_file(module)) or "<")[:1] != "<" and (held := _held(module)) is not None
         ]
     for name, held in [("", _interpreter()), *_modules]:
-        now = _prints(held, False)
-        binds = _binds(held) if name else {}
+        some = _some(name, held, names) if name and names is not None else None
+        if some is None:
+            now = _prints(held, False)
+            binds = _binds(held) if name else {}
+            _sizes[id(held)] = len(held)
+        else:
+            now, binds = some
         named = _bound.get(name, binds)
         rebound = [key for key, to in binds.items() if named.get(key, to) != to]
         was = _globals.get(name)
@@ -894,7 +1129,6 @@ def _roots_changed() -> set[str]:
                 label = f"module {name}" if name else "the interpreter's state"
                 before = was or {}
                 keys = [k for k in now.keys() | before.keys() if now.get(k) != before.get(k)]
-                # which of its globals: another test leaving another is another matter
                 if was is None:
                     changed.add(label)
                 else:  # which of its globals: another test leaving another is another matter
@@ -907,10 +1141,10 @@ def _roots_changed() -> set[str]:
     return changed
 
 
-def _settle() -> None:
+def _settle(everything: bool = False, between: bool = False) -> None:
     """The end of a test, or of an import or a wide fixture's setup (:data:`_test` is ``None``):
     did it change an object that outlives it?  Then it left something behind."""
-    changed = _roots_changed()
+    changed = _roots_changed(everything, between)
     met = list(_met)  # another thread's call may add to it
     for ident in met:
         known = _old.get(ident)
@@ -1297,6 +1531,15 @@ def start(rootdir: str) -> bool:
             # A thread still in here when the recording moves on must not turn the event off
             # for whoever is recorded next.
             epoch = _epoch
+            ident = id(code)
+            if ident not in _starts:  # what it can reach by a name: `_glance`
+                known = _codes.get(ident)
+                if known is None:
+                    known = _codes[ident] = (code, _reach(code), _inner(code.co_filename))
+                _starts.add(ident)
+                if not known[2]:
+                    global _outside
+                    _outside = True
             name = code.co_filename
             path = _own.get(name)
             if path is None:
@@ -1510,6 +1753,7 @@ def start(rootdir: str) -> bool:
                     names = code.co_names
                     whole = code.co_name == "<module>" or target is globals
                     if whole:
+                        _asked.add(id(_getframe(1).f_globals))
                         path = _own.get(code.co_filename, "")
                         if path and path[:1] not in "<?":
                             _current.add(_number((path, _NAMES, "")))
@@ -1519,8 +1763,12 @@ def start(rootdir: str) -> bool:
                         return None
                     return monitoring.DISABLE  # a function's own variables
                 _current.update(space(first))
+                _asked.add(id(first))
+                _asked.add(id(type(first)))
                 return None
             if kind is builtin and target in running:
+                global _everywhere
+                _everywhere = True  # for the look after the test: `_roots_changed`
                 # Text run as code finds the names of the module it is run in, which is the
                 # caller's unless it says otherwise (`vars(module)`: seen above).
                 path = _own.get(code.co_filename, "")
@@ -1537,7 +1785,10 @@ def start(rootdir: str) -> bool:
                 return monitoring.DISABLE if epoch == _epoch else None
             if kind in slots and getattr(target, "__name__", "") in asking_all:
                 owner = getattr(target, "__self__", missing)
-                _current.update(space(first if owner is missing else owner))
+                asked = first if owner is missing else owner
+                _current.update(space(asked))
+                _asked.add(id(asked))
+                _asked.add(id(type(asked)))
                 return None
             if target is loads and type(first) in (bytes, bytearray):
                 # Data names a class by its module: none of the project's, none looked up.
@@ -1555,6 +1806,7 @@ def start(rootdir: str) -> bool:
                 or (unpickler is not None and type(getattr(target, "__self__", None)) is unpickler)
             ):
                 _current.add(_number(anywhere))  # looks later, where this cannot see
+                _everywhere = True
                 return None
             if getattr(target, "__name__", "") in ("format", "format_map"):
                 # A template that is not written there (read from a file, put together) can
@@ -1746,9 +1998,12 @@ def start(rootdir: str) -> bool:
 
 def _record(calls: set[int]) -> set[int]:
     """Record into *calls* from here on; answers where the recording went until now."""
-    global _current, _keeping, _epoch
+    global _current, _keeping, _epoch, _everywhere, _outside
     before, _current, _keeping = _current, calls, False
     _epoch += 1
+    _starts.clear()
+    _asked.clear()
+    _everywhere = _outside = False
     sys.monitoring.restart_events()
     return before
 
@@ -1794,7 +2049,7 @@ def begin(test_id: str) -> None:
     """What runs from here on is *test_id*'s."""
     global _test
     _drew()
-    _settle()
+    _settle(False, True)  # between tests
     _test = test_id
     _ran.append(test_id)
     _ = _record(_tests.setdefault(test_id, set()))
@@ -1849,7 +2104,7 @@ def write(directory: str = "") -> None:
                 _ = sys.monitoring.register_callback(_tool, event, None)
             sys.monitoring.free_tool_id(_tool)
             _tool = None
-        _settle()
+        _settle(True)
         for known in list(_old.values()):  # changed by tests that called nothing on it since
             if _differs(known):
                 _one_of(_ran[known[2] :], known[0]())

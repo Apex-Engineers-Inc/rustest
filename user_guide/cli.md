@@ -116,7 +116,12 @@ stderr says what ran and why, and the exit code is that of the tests that ran.
   the environment, the working directory, loggers), runs the tests that left something
   along with whatever else it runs, in order, and runs everything when one of them changed
   or a test leaves something it did not before. It cannot see state left inside another
-  package or the standard library, in C, or deep inside large containers.
+  package or the standard library, in C, or deep inside large containers. In a project with
+  thousands of classes it checks after each test what the test's code names, and everything
+  only every so often; a change made without naming it (`module.__dict__[key]` with a
+  computed key) that a later test undoes before the next full check is not seen. Set
+  `RUSTEST_AFFECTED_LOOK=all` to check everything after every test: the recording run is
+  slower.
 - **Runs everything every time:** a project that starts a process while it is imported or in
   a session fixture (reading a version from `git` in `conftest.py`, say); and a suite where
   most tests leave something behind (a counter they all bump) while one test always runs.

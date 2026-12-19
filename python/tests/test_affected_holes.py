@@ -90,13 +90,14 @@ def _oracle(
     after_record: Callable[[Path], None] | None = None,
     later_args: tuple[str, ...] = (),
     subdir: str = "",
+    env: dict[str, str] | None = None,
 ) -> None:
     """Record, edit, ``--affected``, ground truth; fail when a changed test did not run."""
     root = tmp_path / "proj"
     pytest_ini = f"{subdir}/pytest.ini" if subdir else "pytest.ini"
     _make(root, {pytest_ini: "[pytest]\n", **files})
     cwd = root / subdir if subdir else root
-    first, before = _rustest(cwd, "--affected", *args)
+    first, before = _rustest(cwd, "--affected", *args, env=env)
     assert "no record of a complete run" in first.stderr, first.stdout + first.stderr
     if after_record:
         after_record(root)
@@ -105,8 +106,8 @@ def _oracle(
     else:
         for name, content in edit.items():
             _put(root / name, content)
-    second, ran = _rustest(cwd, "--affected", *args, *later_args)
-    truth_run, truth = _rustest(cwd, *args, *later_args)
+    second, ran = _rustest(cwd, "--affected", *args, *later_args, env=env)
+    truth_run, truth = _rustest(cwd, *args, *later_args, env=env)
     if truth_run.returncode == 2:  # a collection error: --affected must report it too
         assert second.returncode == 2, (
             f"--affected exits {second.returncode} ({_affected_line(second)}), "
