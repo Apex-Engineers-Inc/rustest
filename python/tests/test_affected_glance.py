@@ -1,10 +1,10 @@
-"""``--affected``: what a test leaves behind is found by a look at what its code names.
+"""``--affected``: the look at what a test's code names, an experiment.
 
-After a test the recorder looks at the objects that outlive it.  Where a look at all of them
-takes long (thousands of classes), it looks at what the code that ran reaches by a name, and at
-all of them only now and then: what that finds is one of the tests' since the last such look.
-``RUSTEST_AFFECTED_LOOK=names`` leaves the look at everything to the end of the run, so these
-tests see what the first look finds alone; ``all`` looks at everything after every test.
+After a test the recorder looks at every object that outlives it.  With
+``RUSTEST_AFFECTED_LOOK=names`` it looks at what the code that ran reaches by a name, and at
+everything every 64 tests and at the end, which pins what only that finds on all the tests
+since.  These tests hold what that look finds and one of the things it does not; a review found
+more (an object reached by a name bound earlier, keyword names), so it is not the default.
 """
 
 from __future__ import annotations
@@ -164,7 +164,7 @@ def test_a_change_by_no_name_is_one_of_the_tests_since_the_last_look(tmp_path: P
     left = _left(tmp_path, body, "names")
     assert set(left) == {"test_1.py::test_x", "test_2.py::test_a", "test_3.py::test_b"}, left
     assert all(what[:1] == "?" for found in left.values() for what in found), left
-    assert list(_left(tmp_path / "all", body, "all")) == ["test_2.py::test_a"]
+    assert list(_left(tmp_path / "all", body, "")) == ["test_2.py::test_a"]
 
 
 _UNDONE: dict[str, Content] = {
@@ -181,8 +181,7 @@ _UNDONE: dict[str, Content] = {
 @pytest.mark.parametrize(
     "look",
     [
-        pytest.param("", id="a_small_suite"),
-        pytest.param("all", id="all"),
+        pytest.param("", id="every_look_at_everything"),
         pytest.param(
             "names",
             id="names",
@@ -192,8 +191,8 @@ _UNDONE: dict[str, Content] = {
 )
 def test_a_change_by_no_name_that_a_later_test_undoes(look: str, tmp_path: Path) -> None:
     """test_a sets a global by a name made up as it runs, test_c sets it back, test_b between
-    them reads it.  Looking at everything after every test (a suite where that is quick, or
-    ``all``) sees it; looking only at what the code names does not."""
+    them reads it.  Looking at everything after every test sees it; looking only at what
+    the code names does not."""
     files = _files("app.tweak()") | {
         "test_3.py": "import app\n\ndef test_b():\n    assert app.LIMIT == 1\n",
         "test_4.py": "import app\n\ndef test_c():\n    app.restore()\n",

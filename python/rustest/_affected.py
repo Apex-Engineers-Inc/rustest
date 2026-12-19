@@ -79,15 +79,6 @@ below the first level of a container once 2,048 items have been looked at, in a 
 more than 65,536 items, or below the first level of an object that no module, class or wide
 fixture holds (one a call was made on is followed, by what it holds itself).
 
-Where a look at all of that takes two milliseconds or more (thousands of classes), the net
-looks after each test at what the code that ran reaches by a name it spells or by a call that
-asks for one (``getattr``, ``setattr``, ``vars``), and at all of it once in a while
-(:func:`_roots_changed`): what only that finds is one of the tests' since the last such look.
-Out of reach there: a change made by no name (``module.__dict__[key]`` with a key made up as
-it runs, compiled code of another package, a thread already running) that a later test undoes
-before the next look at everything.  ``RUSTEST_AFFECTED_LOOK=all`` looks at everything after
-every test.
-
 It costs speed, never an answer, where: a project takes ``sys.monitoring``'s tool ids 3 and 4
 for itself (nothing is recorded; a test that asks for id 4 while the recorder holds it fails);
 a process is started while importing or by a wide fixture, or a test that starts one also
@@ -326,8 +317,7 @@ _outside = False
 _sizes: dict[int, Any] = {}
 #: The last look at everything: how many tests had begun, when it ended, the seconds it took.
 _whole: list[float] = [0, 0.0, 0.0]
-#: ``all``: look at everything after every test; ``names``: only when 64 tests are due (to test
-#: the looks in between).
+#: ``names``: an experiment, see :func:`_roots_changed`.
 _LOOK: Final = os.environ.get("RUSTEST_AFFECTED_LOOK", "")
 #: The variables Python gives a method (for ``super()``) and a class's ``__annotate__`` (the
 #: names of its body): the class is looked at on its own, not once for each of them.
@@ -1062,17 +1052,17 @@ def _roots_changed(everything: bool = False, between: bool = False) -> set[str]:
     """The roots, project modules' globals and interpreter's state that are no longer what
     they were, by a name the next run gives them too.
 
-    Looks at what the code that ran since the last :func:`_record` can reach by a name
-    (:func:`_glance`), and at everything when text was run as code, when *everything*, and
-    when it is due: after every test where that takes under two milliseconds, else when it
-    has cost a twentieth of the time since, or 64 tests began.  What only the look at
-    everything finds is one of the tests' since the last one (a wide fixture's setup among
-    them: that costs speed).  *between*: no test or fixture ran since the last
-    :func:`_record`; where the runner's own code and Python's ran alone, and asked for no
-    name, the roots are as they were.
-
-    ponytail: the look at what is named still walks every root (58 ms for 7,900 of them);
-    an index of roots by the names they hold, if that shows up in a profile."""
+    ponytail: every one after every test, which is most of what recording costs where there
+    are thousands of classes (0.3 to 0.8 s a test with 7,900 roots).  The upgrade is the
+    same look made faster (:func:`_shape` in compiled code), not a narrower one:
+    ``RUSTEST_AFFECTED_LOOK=names`` tries that (after each test only what the code that ran
+    reaches by a name, :func:`_glance`, and everything every 64 tests, pinned on all of
+    them; between tests nothing where the runner's own code ran alone) and a review found
+    what it misses: an object reached by a name bound earlier (``add = REGISTRY.append``,
+    a cached accessor), keyword names, the rest of a test after ``getfixturevalue``.  It is
+    there to measure with, and is not documented for users."""
+    if _LOOK != "names":
+        return _passed(None)
     names: set[str] = set()
     for ident in list(_starts):
         names.update(_codes.get(ident, (None, ()))[1])
@@ -1083,10 +1073,8 @@ def _roots_changed(everything: bool = False, between: bool = False) -> set[str]:
             _asked.update(map(id, _mro(thing)))
     loaded = sys.modules
     _asked.update(id(held) for name, held in _modules if id(loaded.get(name)) in _asked)
-    cost, clock = _whole[2], _TIME[0]
-    due = everything or _everywhere or _LOOK == "all" or len(_ran) - _whole[0] >= 64
-    if not due and _LOOK != "names":
-        due = cost < 0.002 or clock() - _whole[1] >= 20 * cost
+    clock = _TIME[0]
+    due = everything or _everywhere or len(_ran) - _whole[0] >= 64
     changed = _passed(names, not between or _outside or bool(_asked))
     if due:
         began = clock()
