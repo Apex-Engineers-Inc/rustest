@@ -16,6 +16,7 @@ import io
 import marshal
 import os
 import py_compile
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -1411,6 +1412,49 @@ def test_a_thread_calling_methods_as_a_test_ends_does_not_break_the_record(tmp_p
     assert len(ran) == 120 and set(ran.values()) == {"passed"}, first.stdout + first.stderr
     second, _ = _rustest(root, "--affected", "-n", "1")
     assert "no record of a complete run" not in second.stderr, second.stderr
+
+
+def test_a_fixture_that_sweeps_the_temporary_directory_does_not_run_everything(
+    tmp_path: Path,
+) -> None:
+    """A session fixture makes its folder in the system's temporary directory and first
+    deletes the folders of its kind whose owner is gone.  Another run's folder was there
+    during the first run and is gone at the second (two sessions at once, a run that was
+    stopped): that it came or went ran everything, every time."""
+    prefix = f"rustest-sweep-{os.getpid()}-{tmp_path.name}-"
+    conftest = (
+        "import os, shutil, tempfile\nfrom pathlib import Path\n\nimport pytest\n\n"
+        f"PREFIX = {prefix!r}\n\n\n"
+        "@pytest.fixture(scope='session')\ndef service():\n"
+        "    for folder in Path(tempfile.gettempdir()).glob(PREFIX + '*'):\n"
+        "        if folder.is_dir() and not (folder / 'alive').exists():\n"
+        "            shutil.rmtree(folder, ignore_errors=True)\n"
+        "    folder = Path(tempfile.mkdtemp(prefix=PREFIX))\n"
+        "    (folder / 'alive').write_text('1')\n    yield folder\n    shutil.rmtree(folder)\n"
+    )
+    tests = (
+        "def test_a(service):\n    assert service.is_dir()\n\n"
+        "def test_b(service):\n    assert (service / 'alive').read_text() == '1'\n\n"
+        "def test_c():\n    assert True\n"
+    )
+    root = _make(
+        tmp_path / "proj", {"pytest.ini": "[pytest]\n", "conftest.py": conftest, "test_s.py": tests}
+    )
+    system = Path(tempfile.gettempdir())
+    alive, stale = system / f"{prefix}other", system / f"{prefix}stale"
+    try:
+        (alive / "sub").mkdir(parents=True)
+        (alive / "alive").write_text("1")
+        (stale / "sub").mkdir(parents=True)
+        first, ran = _rustest(root, "--affected", "-n", "1")
+        assert set(ran.values()) == {"passed"} and len(ran) == 3, first.stdout + first.stderr
+        assert not stale.exists()
+        shutil.rmtree(alive)
+        second, again = _rustest(root, "--affected", "-n", "1")
+        assert not again, f"{_affected_line(second)} ran={again}"
+    finally:
+        shutil.rmtree(alive, ignore_errors=True)
+        shutil.rmtree(stale, ignore_errors=True)
 
 
 def test_cached_properties_turn_the_events_back_on_once_a_test(tmp_path: Path) -> None:

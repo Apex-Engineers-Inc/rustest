@@ -65,7 +65,9 @@ test whose calls differ from run to run by themselves (hash order, the time, ``u
 ``secrets``, ``os.urandom``, a ``random.Random()`` of its own); what a thread that outlives its
 test runs later (recorded as the later test's); edits inside installed packages, a project
 linked into ``site-packages`` among them; an edit to a ``.py`` file that keeps its size and
-its time.
+its time; whether something from before the run is in the system's temporary directory, and
+what a folder there lists (another run's folders come and go: what a file there holds is
+gone by).
 
 Like ``--lf``, ``-k`` and ``-n``, it takes a test's result not to depend on the tests that ran
 before it.  What it sees a test leave behind is a net under that, not a proof.  Out of the
@@ -327,6 +329,9 @@ _whole: list[float] = [0, 0.0, 0.0]
 #: ``all``: look at everything after every test; ``names``: only when 64 tests are due (to test
 #: the looks in between).
 _LOOK: Final = os.environ.get("RUSTEST_AFFECTED_LOOK", "")
+#: The variables Python gives a method (for ``super()``) and a class's ``__annotate__`` (the
+#: names of its body): the class is looked at on its own, not once for each of them.
+_CLASS: Final = frozenset({"__class__", "__classdict__"})
 #: The names a function's defaults are reached by (``memo.__defaults__[0].clear()``).
 _MADE: Final = frozenset({"__defaults__", "__kwdefaults__"})
 #: In a tuple: a library that freezes time swaps the clock in every module that names it.
@@ -531,7 +536,7 @@ def _shape(value: Any, depth: int, room: list[int]) -> Any:
             return made
         inside: list[object] = []
         for name, cell in zip(value.__code__.co_freevars, cells or (), strict=False):
-            if name != "__class__":  # `super()`'s
+            if name not in _CLASS:
                 with contextlib.suppress(ValueError):  # not filled yet
                     inside.append(cell.cell_contents)
         return (
@@ -632,9 +637,10 @@ def _attributes(thing: object) -> Mapping[str, Any]:
     if type(thing) is FunctionType:
         function = thing
         cells: list[object] = []
-        for cell in function.__closure__ or ():
-            with contextlib.suppress(ValueError):  # not filled yet
-                cells.append(cell.cell_contents)
+        for name, cell in zip(function.__code__.co_freevars, function.__closure__ or ()):
+            if name not in _CLASS:
+                with contextlib.suppress(ValueError):  # not filled yet
+                    cells.append(cell.cell_contents)
         return {
             "cells": cells,
             "defaults": function.__defaults__,
@@ -771,7 +777,7 @@ def _sized(ident: int, thing: object) -> None:
             given = (*(defaults or ()), *(keywords or {}).values())
             _sizes[ident] = (
                 *(code, defaults, keywords, len(thing.__dict__)),
-                frozenset(code.co_freevars) - {"__class__"},  # `super()`'s: the class is a root
+                frozenset(code.co_freevars) - _CLASS,
                 any(type(item) not in _FLAT for item in given),
             )
         else:
@@ -925,7 +931,8 @@ def _root(value: object, wide: bool) -> None:
     if kind is FunctionType:
         function = cast("FunctionType", value)
         mutable = any(_base(type(d)) is not None for d in function.__defaults__ or ())
-        if function.__closure__ is None and function.__kwdefaults__ is None and not mutable:
+        closed = not _CLASS.issuperset(function.__code__.co_freevars)
+        if not closed and function.__kwdefaults__ is None and not mutable:
             return  # holds nothing but attributes: looked at with what holds it (`_shape`)
     elif not wide and _base(kind) is not None:
         return
@@ -1382,8 +1389,10 @@ def start(rootdir: str) -> bool:
         if test and writer == _test:
             return  # its own: what it holds is what the test ran
         value = state(path) if name is _OPENED else _kind(path)
-        # Not known to be written here (in a directory a fixture made is not by the fixture).
-        unknown = writer is None or (writer == "" and path not in _writer)
+        # Not known to be written here (in a directory a fixture made is not by the fixture;
+        # that the directory is there is).
+        ours = path in _writer or (name is _PROBED and path in _dirs)
+        unknown = writer is None or (writer == "" and not ours)
         if unknown and value != "-" and unseen(path, name is _PROBED):
             writer = "?"
         if writer is not None:
@@ -1391,6 +1400,12 @@ def start(rootdir: str) -> bool:
                 _current.add(_number((_LEFT, "", "")))  # what another test left there
             if not (path + os.sep).startswith(root):
                 return  # made by this run: nothing from before it to compare with
+        elif path.startswith(temporary) and not (path + os.sep).startswith(root):
+            if name is _PROBED or _is(path, stat_module.S_ISDIR):
+                # From before the run, in the system's temporary directory: what is there
+                # changes by itself (another run's folders, which a fixture sweeps).  What
+                # a file there holds is still gone by.
+                return
         number = _number((path, name, value))
         _current.add(number)
         if _keeping and _current is not _loading and kept(1):

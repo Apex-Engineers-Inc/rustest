@@ -109,7 +109,8 @@ stderr says what ran and why, and the exit code is that of the tests that ran.
   path only checked with `os.stat`, edits inside installed packages, and randomness from
   `uuid4`, `secrets`, `os.urandom` or a `random.Random()` of the test's own. Nor a name read
   straight out of `module.__dict__` or a frame's `f_globals`, or a module imported by a name
-  put together at run time.
+  put together at run time. Nor whether a folder from an earlier run is still in the system's
+  temporary directory (the contents of a file there are seen).
 - **Tests that depend on each other:** like `--lf`, `-k` and `-n`, `--affected` expects a
   test's result not to depend on which tests ran before it. As a safety net it watches what
   each test leaves behind (module globals, class attributes, objects that outlive the test,
