@@ -1384,14 +1384,19 @@ def start(rootdir: str) -> bool:
                 if _current is _loading:
                     pass
                 elif name == "<module>" or (path, name) in _keeps:
-                    _keeping = True
                     _loading.add(number)
                     if name == "<module>":
                         _lazy.add(path)
                         if _tool is not None:  # looked at as its import ends: `returned`
                             monitoring.set_local_events(_tool, code, events.PY_RETURN)
-                    monitoring.restart_events()  # what the test called before may run again for it
-                elif _keeping and number not in _loading and kept():
+                    if not _keeping:
+                        # Once a test: turning them on stops every thread, and a suite of
+                        # cached properties starts thousands of these.
+                        _keeping = True
+                        monitoring.restart_events()  # what the test called before may run again for it
+                elif _keeping and number not in _loading:
+                    if not kept():
+                        return None  # may yet run under one of them: seen until it does
                     _loading.add(number)  # later tests use the result without calling this
             if making or epoch != _epoch:
                 return None  # every object's making is seen

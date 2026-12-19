@@ -560,6 +560,27 @@ CASES: dict[str, Case] = {
             "    return _value()\n\nuse = functools.lru_cache(maxsize=None)(_use)\n"
         },
     ),
+    # Called by the test itself after one cache started, then under a second cache: the events
+    # come back on once a test, so what ran outside a cache has to stay seen until it runs
+    # under one.
+    "left_lru_cache_after_another_and_a_plain_call": Case(
+        {
+            "app.py": "import functools\n\ndef _value():\n    return 1\n\n"
+            "@functools.lru_cache(maxsize=None)\ndef first():\n    return 0\n\n"
+            "@functools.lru_cache(maxsize=None)\ndef use():\n    return _value()\n",
+            "test_app.py": (
+                "import app\n\ndef test_a():\n    assert app.first() == 0\n"
+                "    assert app._value() in (1, 2)\n    assert app.use() in (1, 2)\n\n"
+                "def test_b():\n    assert app.use() == 1\n\n"
+            )
+            + _pad(5),
+        },
+        {
+            "app.py": "import functools\n\ndef _value():\n    return 2\n\n"
+            "@functools.lru_cache(maxsize=None)\ndef first():\n    return 0\n\n"
+            "@functools.lru_cache(maxsize=None)\ndef use():\n    return _value()\n"
+        },
+    ),
     # A mutable default argument used as a memo (`def use(_memo={})`).
     "left_mutable_default_memo": Case(
         {
@@ -1359,6 +1380,37 @@ def test_every_file_read_from_a_thread_pool_is_recorded(tmp_path: Path) -> None:
         seen |= {os.path.basename(path) for path, name, _ in entries if name == "<opened>"}
     missing = [f"f{i}.txt" for i in range(count) if f"f{i}.txt" not in seen]
     assert not missing, f"{len(missing)} of {count} opens not recorded: {missing[:5]} ..."
+
+
+def test_cached_properties_turn_the_events_back_on_once_a_test(tmp_path: Path) -> None:
+    """300 objects with two cached properties in one test.  Each start of one turned every event
+    back on, the other's too, which then did the same: once a call, and that stops every thread
+    (a suite of them never finished recording)."""
+    files: dict[str, Content] = {
+        "conftest.py": (
+            "import pathlib, sys\n\nCOUNT = [0]\n_restart = sys.monitoring.restart_events\n\n"
+            "def _counted():\n    COUNT[0] += 1\n    _restart()\n\n"
+            "sys.monitoring.restart_events = _counted\n\n"
+            "def pytest_sessionfinish(session, exitstatus):\n"
+            "    pathlib.Path(__file__).with_name('restarts.txt').write_text(str(COUNT[0]))\n"
+        ),
+        "app.py": (
+            "import functools\n\nclass Thing:\n    @functools.cached_property\n"
+            "    def size(self):\n        return 1\n\n    @functools.cached_property\n"
+            "    def area(self):\n        return 1\n"
+        ),
+        "test_app.py": (
+            "import app\n\ndef test_many():\n"
+            "    things = [app.Thing() for _ in range(300)]\n"
+            "    assert sum(thing.size + thing.area for thing in things) == 600\n\n"
+        )
+        + _pad(5),
+    }
+    root = _make(tmp_path / "proj", files)
+    proc, _ = _rustest(root, "--affected", "-n", "1")
+    assert "no record of a complete run" in proc.stderr, proc.stdout + proc.stderr
+    restarts = int((root / "restarts.txt").read_text())
+    assert restarts < 60, f"{restarts} restarts for 6 tests"
 
 
 def test_data_read_through_the_resolved_path_of_a_linked_project(tmp_path: Path) -> None:
