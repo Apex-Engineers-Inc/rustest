@@ -911,13 +911,14 @@ def _settle() -> None:
     """The end of a test, or of an import or a wide fixture's setup (:data:`_test` is ``None``):
     did it change an object that outlives it?  Then it left something behind."""
     changed = _roots_changed()
-    for ident in _met:
+    met = list(_met)  # another thread's call may add to it
+    for ident in met:
         known = _old.get(ident)
         if known is not None:
             if _differs(known):
                 changed.add(_called(known[0]()))
             known[2] = len(_ran)
-    _met.clear()
+    _met.difference_update(met)
     for ident, (ref, was) in list(_fresh.items()):
         thing = ref()
         if thing is not None and ident not in _roots:
@@ -1799,7 +1800,7 @@ def begin(test_id: str) -> None:
     _ = _record(_tests.setdefault(test_id, set()))
     _orphans.intersection_update([pid for pid in _orphans if _alive(pid)])
     running = bool(_orphans)
-    for child in _children:
+    for child in list(_children):
         process = child()
         if process is not None and getattr(process, "returncode", None) is None:
             running = running or getattr(process, "exitcode", None) is None

@@ -1382,6 +1382,37 @@ def test_every_file_read_from_a_thread_pool_is_recorded(tmp_path: Path) -> None:
     assert not missing, f"{len(missing)} of {count} opens not recorded: {missing[:5]} ..."
 
 
+def test_a_thread_calling_methods_as_a_test_ends_does_not_break_the_record(tmp_path: Path) -> None:
+    """A session fixture's thread calls methods on objects made at import, a new method every
+    fraction of a millisecond, while tests begin and end.  The recorder looked through the
+    objects met since the last test as the thread added to them: ``Set changed size during
+    iteration``, and the run was no record (a suite with a database client's heartbeat)."""
+    methods = "".join(f"    def m{i}(self):\n        return 1\n\n" for i in range(40))
+    files: dict[str, Content] = {
+        "app.py": "class Thing:\n    def __init__(self):\n        for i in range(300):\n"
+        f"            setattr(self, f'a{{i}}', i)\n\n{methods}\n"
+        "THINGS = [Thing() for _ in range(40)]\nOTHERS = [Thing() for _ in range(40)]\n"
+        "CALLS = [getattr(thing, f'm{i}') for i, thing in enumerate(OTHERS)]\n",
+        "conftest.py": "import threading\nimport time\n\nimport pytest\n\nimport app\n\n\n"
+        "@pytest.fixture(scope='session', autouse=True)\ndef _busy():\n"
+        "    stop = threading.Event()\n\n    def spin():\n        while not stop.is_set():\n"
+        "            for call in app.CALLS:\n                call()\n"
+        "                time.sleep(0.0003)\n\n"
+        "    thread = threading.Thread(target=spin, daemon=True)\n    thread.start()\n"
+        "    yield\n    stop.set()\n    thread.join()\n",
+        "test_many.py": "import app\n\n"
+        + "".join(
+            f"def test_{i}():\n    assert all(thing.m0() for thing in app.THINGS)\n\n"
+            for i in range(120)
+        ),
+    }
+    root = _make(tmp_path / "proj", {"pytest.ini": "[pytest]\n", **files})
+    first, ran = _rustest(root, "--affected", "-n", "1")
+    assert len(ran) == 120 and set(ran.values()) == {"passed"}, first.stdout + first.stderr
+    second, _ = _rustest(root, "--affected", "-n", "1")
+    assert "no record of a complete run" not in second.stderr, second.stderr
+
+
 def test_cached_properties_turn_the_events_back_on_once_a_test(tmp_path: Path) -> None:
     """300 objects with two cached properties in one test.  Each start of one turned every event
     back on, the other's too, which then did the same: once a call, and that stops every thread
