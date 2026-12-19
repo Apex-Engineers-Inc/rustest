@@ -29,6 +29,7 @@ _DROPPED = {
     "--llm": False,
     "--llm-full": False,
     "--ascii": False,
+    "--affected": False,
     "--no-pytest-fallback": False,
     "--codeblocks": False,
     "--no-codeblocks": False,
@@ -38,11 +39,18 @@ _DROPPED = {
 _EXIT_USAGE_ERROR = 4
 
 
+#: Past this many directories a hand-off is not remembered: looking through them would cost
+#: more than finding out again.
+_MOST = 5000
+
+
 def _memo_key(
     rootdir: str, argv: Sequence[str], paths: Sequence[str], environ: Mapping[str, str]
 ) -> str:
     """What a remembered hand-off is good for: these arguments, this rustest and Python, the
     environment, and every ``.py`` and config file under the rootdir exactly as it is now.
+    ``ValueError`` for a rootdir too big to look through each time (a file run from another
+    directory, with no config file, has the two's common parent for one: a home directory).
 
     The environment is in it because a hook can decide on it: a conftest that exits unless
     ``PYTHON_GIL=1`` hands off without it and runs with it.
@@ -54,7 +62,9 @@ def _memo_key(
 
     # ponytail: the whole environment, so a new terminal tab (WT_SESSION) re-checks once;
     # an allowlist would miss the variable a suite actually reads.
-    files = sorted(scan(choose_roots(rootdir, paths, os.getcwd())).items())
+    # ponytail: a count, the same for every tree; the time it took last time if this is
+    # ever the wrong size for a real project.
+    files = sorted(scan(choose_roots(rootdir, paths, os.getcwd()), most=_MOST).items())
     blob = repr((package_version(), sys.version, list(argv), sorted(environ.items()), files))
     return hashlib.sha256(blob.encode()).hexdigest()
 
@@ -92,12 +102,12 @@ def remember(
 
     # ponytail: one entry, the last session's; a second argv overwrites it. Keep several
     # if alternating invocations ever matter.
-    key = _memo_key(rootdir, argv, paths, os.environ if environ is None else environ)
     try:
+        key = _memo_key(rootdir, argv, paths, os.environ if environ is None else environ)
         os.makedirs(os.path.dirname(memo), exist_ok=True)
         with open(memo, "w", encoding="utf-8") as handle:
             json.dump({"key": key, "reasons": list(reasons)}, handle)
-    except OSError:
+    except (OSError, ValueError):
         pass
 
 

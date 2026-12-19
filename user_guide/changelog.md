@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`--affected` runs only the tests that call what changed.** The first run records which
+  functions each test called; later runs skip a test that passed with all of them unchanged,
+  and say on stderr what they ran and why. A change to a name (a new function, class,
+  constant or import, a signature, a docstring, a method) runs the tests that use the name; a
+  comment or a reformat runs nothing. Anything that cannot be pinned on single tests (a
+  statement a file runs when imported, a conftest, a shared fixture, a cache, state one test
+  leaves for the next) runs everything. See the CLI guide for what is counted and what is not
+  seen.
+
 ### Changed
 
+- **`--watch` runs the tests that called the edited code first**, then everything selected; a
+  save stops the second run.
 - **Runs start sooner.** The workers now boot while the command line is still being read,
   from the second run in a directory on, instead of after it. On Windows they also skip the
   virtual environment's launcher process, and read the bytecode of installed packages from one
@@ -19,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An annotation only a type checker can resolve no longer stops collection** on Python 3.14
+  and later. A test or fixture annotated with a name imported under `if TYPE_CHECKING:` was a
+  collection error (`NameError`), because rustest evaluated the annotations to find the
+  arguments; pytest does not, and now neither does rustest.
+- **A test file run from another directory no longer stalls.** With no config file, its
+  rootdir is the common parent of the file and the working directory, often the home
+  directory. Once one such run had handed over to pytest, every later one looked at every
+  `.py` file under that rootdir before starting (measured: 2 min 11 s for a three-test file,
+  2.5 s now). Past 5,000 directories a hand-over is no longer remembered.
 - **`pytest.UsageError` can be raised.** It was a stub derived from `object`, so
   `raise pytest.UsageError("...")` in a conftest hook failed with `TypeError`. It is now an
   `Exception`, and raised from `pytest_configure`, `pytest_sessionstart` or

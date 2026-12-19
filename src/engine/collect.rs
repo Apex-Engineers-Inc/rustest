@@ -3185,7 +3185,15 @@ pub(crate) struct Worker {
 /// (`xdist/remote.py`: set before anything of the project is imported). A pool of one is
 /// serial pytest, which has none of it: the variables are removed, in case the parent itself
 /// runs under xdist.
+///
+/// `RUSTEST_AFFECTED_POOL`: `--affected` runs a few tests of a suite it recorded on a pool, and
+/// they are to see a pool of that size still, however few workers they need.
 fn xdist_identity(index: usize, size: usize) -> Vec<(&'static str, Option<String>)> {
+    let floor = std::env::var("RUSTEST_AFFECTED_POOL")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let size = size.max(floor);
     if size < 2 {
         return [
             "PYTEST_XDIST_WORKER",

@@ -14,9 +14,9 @@ import argparse
 import contextlib
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TYPE_CHECKING, cast, override
+from typing import Any, Final, TYPE_CHECKING, cast, override
 
 from .core import NeedsPytest, terminal_columns, collect_only, run
 
@@ -438,8 +438,17 @@ def build_parser() -> _Parser:
         action="store_true",
         help=(
             "Run the tests, then rerun on every save (changed test files plus last time's"
-            " failures; everything when a source file changes). Keys: Enter rerun, a all,"
-            " f failed, p file filter, t name filter, q quit. Needs a terminal."
+            " failures; for a source file, the tests that call what changed, then everything)."
+            " Keys: Enter rerun, a all, f failed, p file filter, t name filter, q quit. Needs a"
+            " terminal."
+        ),
+    )
+    _ = parser.add_argument(
+        "--affected",
+        action="store_true",
+        help=(
+            "Run only the tests that failed last time or call code that changed since they"
+            " passed; everything when that cannot be told. The first use runs everything."
         ),
     )
     _ = parser.add_argument(
@@ -760,12 +769,220 @@ def _cache_dir(args: argparse.Namespace, resolved: Mapping[str, Any]) -> str | N
     return os.path.join(rootdir, str(cache or ".rustest_cache"))
 
 
+@contextlib.contextmanager
+def _recording() -> Generator[str]:
+    """The workers started in here record what each test calls, into the directory answered."""
+    import tempfile
+
+    from ._affected import ENV
+
+    with tempfile.TemporaryDirectory(prefix="rustest-affected-") as directory:
+        os.environ[ENV] = directory
+        try:
+            yield directory
+        finally:
+            del os.environ[ENV]
+            if keep := os.environ.get("RUSTEST_AFFECTED_KEEP", ""):  # for checking the selection
+                import shutil
+
+                _ = shutil.copytree(directory, keep, dirs_exist_ok=True)
+
+
+#: The options that change which tests run or what they do, so each value has its own record,
+#: and those that do not.  (``conftest_args``: what a conftest's own options were given.)
+_OTHER_TESTS: Final = (
+    "asyncio_concurrency", "capture_output", "conftest_args", "cov", "cov_branch", "cov_fail_under", "cov_report",
+    "deselect", "enable_codeblocks", "failed_first", "ignore", "ignore_glob", "last_failed",
+    "mark_expr", "no_cov", "override_ini", "pattern", "pytest_fallback", "strict_markers",
+)  # fmt: skip
+_SAME_TESTS: Final = frozenset(
+    {
+        "affected", "ascii", "collect_only", "color", "fail_fast", "llm",
+        "llm_full", "llm_schema", "maxfail", "paths", "quiet", "report_json", "verbose",
+        "version", "watch", "workers",
+    }
+)  # fmt: skip
+
+
+#: Read by the engine: the pool a run of one worker says it is part of.
+_POOL_ENV = "RUSTEST_AFFECTED_POOL"
+
+
+def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, Any]) -> int:
+    """``--affected``: run the tests that call what changed since they last passed."""
+    import hashlib
+    import io
+    import json
+
+    from . import _affected, _watch, rust
+    from ._boot import install_times
+    from .core import _pool_size
+
+    cwd = os.getcwd()
+    rootdir = str(resolved.get("rootdir") or cwd)
+    cache_dir = _cache_dir(args, resolved)
+    problem = None
+    if args.last_failed or args.failed_first or args.cov is not None:
+        problem = "cannot be combined with --lf, --ff or --cov"
+    elif any("::" in path for path in paths):
+        problem = "chooses the tests itself; give it files or directories, not node ids"
+    elif cache_dir is None:
+        problem = "needs the cache that -p no:cacheprovider turns off"
+    if problem is not None or cache_dir is None:
+        print(f"ERROR: --affected {problem}.", file=sys.stderr)
+        return 4
+
+    # One record per selection: a run of one directory says nothing about the others, nor one
+    # with `--deselect` about the tests it left out.  Like pytest, no path means `testpaths`
+    # only from the rootdir, and the directory rustest is run from anywhere else.
+    scope = paths
+    if not paths and os.path.normcase(os.path.abspath(cwd)) != os.path.normcase(
+        os.path.abspath(rootdir)
+    ):
+        scope = [cwd]
+    options = [(key, getattr(args, key, None)) for key in _OTHER_TESTS]
+    # One worker or several: a test can see which (`PYTEST_XDIST_WORKER`).
+    several = _pool_size(args.workers) > 1
+    own = (getattr(args, "hook_context", None) or {}).get("unknown_args")  # a conftest's options
+    asked = repr((sorted(os.path.abspath(path) for path in scope), options, cwd, several, own))
+    name = f"affected-{hashlib.sha256(asked.encode()).hexdigest()[:12]}.bin"
+    snapshot = _watch.scan(
+        _watch.choose_roots(rootdir, paths, cwd),
+        [str(p) for p in resolved.get("norecursedirs", [])],
+    )
+    is_test = _watch.test_file_matcher([str(p) for p in resolved.get("python_files", [])])
+    # Config files by what they say to a run; what is compiled by its stamp.  Modules by being
+    # there: a new one can be what an import finds.
+    layout = sorted(
+        (
+            path,
+            None
+            if path.endswith(".py")
+            else _affected.settings(path)
+            if os.path.basename(path) in _watch._CONFIG_FILES
+            else stamp,
+        )
+        for path, stamp in snapshot.items()
+        if not is_test(path)
+    )
+    record = _affected.Record(
+        rootdir,
+        os.path.join(cache_dir, name),
+        # rustest by its files, not its version: reading that costs an `importlib.metadata`
+        (sys.version, [_affected.stamp(m.__file__ or "") for m in (rust, _affected)])
+        + (install_times(), layout, os.environ.get("PYTHONPATH", "")),
+    )
+    # A name the configuration gives (a warning class to filter by) is used by the run itself.
+    record.settings = [path for path in snapshot if os.path.basename(path) in _watch._CONFIG_FILES]
+    chosen = _watch.selection(rootdir, scope, [str(p) for p in resolved.get("testpaths", [])], cwd)
+
+    def relative(path: str) -> str:
+        try:
+            return os.path.relpath(path, rootdir).replace(os.sep, "/")
+        except ValueError:  # another drive
+            return path.replace(os.sep, "/")
+
+    files = [relative(path) for path in snapshot if is_test(path) and chosen(path)]
+
+    def say(text: str) -> None:
+        sys.stdout.flush()
+        print(f"--affected: {text}", file=sys.stderr, flush=True)
+
+    held = io.StringIO()  # `--llm`: what a run of some tests printed, until it is the answer
+
+    def go(targets: list[str], whole: list[str] | None) -> tuple[int, str | None]:
+        """Run *targets*; the exit code, and why a run of only some tests was not enough."""
+        report = args.report_json or os.path.join(directory, "report.json")
+        # By what the file is, not by the clock: a clock set back in a run would make this
+        # run's report an earlier run's, and what it showed would be lost.
+        before = _affected.stamp(report)
+        if whole is None:
+            code = _run_with(args, targets, keyword=args.pattern, report_json=report)
+        else:
+            # A few tests of a suite recorded on a pool see a pool still (`worker_id`).
+            if several:
+                os.environ[_POOL_ENV] = str(_pool_size(args.workers))
+            try:
+                with contextlib.redirect_stdout(held) if args.llm else contextlib.nullcontext():
+                    code = _run_with(args, targets, keyword=args.pattern, report_json=report)
+            finally:
+                _ = os.environ.pop(_POOL_ENV, None)
+        document = None
+        with contextlib.suppress(OSError, ValueError):
+            if _affected.stamp(report) != before:  # this run's, not one an earlier run left
+                with open(report, encoding="utf-8") as handle:
+                    document = json.load(handle)
+        if document is None:
+            return code, None
+        if code not in _watch.COMPLETE or document.get("stopped_early", False):
+            # Interrupted, or `-x`: what it did not reach is unknown, and what it showed
+            # failing is not forgotten for that.
+            record.failing(_affected.statuses(document))
+            _ = record.save()
+            return code, None
+        try:
+            more = record.update(directory, _affected.statuses(document), whole, files)
+        except _affected.Unrecorded as exc:
+            say(f"could not record this run ({exc}): the next run starts from the last record")
+            return code, None
+        if more is None and (problem := record.save()) is not None:
+            say(f"could not keep its record ({problem}): the next run starts from the last one")
+        return code, more
+
+    picked = record.select(files)
+    with _recording() as directory:
+        if not isinstance(picked, str):
+            whole, ids = picked
+            if not whole and not ids:
+                say(f"nothing the {len(record)} tests call has changed since they passed")
+                counts = dict.fromkeys(
+                    ("total", "passed", "failed", "skipped", "xfailed", "xpassed", "error"), 0
+                )
+                document: Any = {
+                    "version": 2,
+                    "rootdir": rootdir.replace(os.sep, "/"),
+                    "exit_code": 0,
+                    "summary": counts | {"deselected": len(record), "duration": 0.0},
+                    "tests": [],
+                    "collection_errors": [],
+                }
+                if args.report_json:  # not the one an earlier run left there
+                    with open(args.report_json, "w", encoding="utf-8") as handle:
+                        json.dump(document, handle, indent=2)
+                if args.llm:  # stdout is a JSONL document whatever ran
+                    from ._llm import render
+
+                    render(document, verbosity=_verbosity(args), full=args.llm_full)
+                return 0
+            targets = [
+                _watch.argument(target, rootdir, cwd) for target in record.ordered(whole, ids)
+            ]
+            code, picked = go(targets, whole)
+            if code == 4:
+                picked = "a recorded test is gone"
+            elif code == 5:
+                picked = "an edited test file holds no test any more"
+            if picked is None:
+                ran = f"{len(ids)} tests" + (f" and {len(whole)} test files" if whole else "")
+                say(
+                    f"ran only what calls the code changed since it last passed ({ran});"
+                    + " run without --affected for the whole suite"
+                )
+                _ = sys.stdout.write(held.getvalue())
+                return code
+        say(f"running everything: {picked}")
+        for part in os.scandir(directory):  # what the run of some tests wrote is not this run's
+            with contextlib.suppress(OSError):
+                os.unlink(part.path)
+        return go(paths, None)[0]
+
+
 def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, Any]) -> int:
     """``--watch``: the engine behind :func:`rustest._watch.watch`, wired to this CLI's run."""
     import json
     import tempfile
 
-    from . import _progress, _watch, rust
+    from . import _affected, _progress, _watch, rust
     from ._boot import install_times
     from .core import _pool_size
 
@@ -793,6 +1010,7 @@ def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, 
 
     cache_dir = _cache_dir(args, resolved)
     installed = install_times()
+    record = _affected.Record(rootdir)
 
     def preboot() -> None:
         """Boot the next rerun's workers while the user reads this one's result."""
@@ -802,7 +1020,17 @@ def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, 
     def run_spec(spec: _watch.RunSpec) -> tuple[int, list[str]]:
         if installed != install_times():  # their `sys.path` predates an install
             rust.prestart(sys.executable, 0)
-        code = _run_with(args, spec.paths, keyword=spec.keyword, report_json=report)
+        if spec.record and args.cov is None:  # recording re-arms `--cov`'s events at every test
+            with _recording() as directory:
+                code = _run_with(args, spec.paths, keyword=spec.keyword, report_json=report)
+                if code in _watch.COMPLETE:
+                    with open(report, encoding="utf-8") as handle:
+                        document = json.load(handle)
+                    # A run that could not be recorded: the last record goes on answering.
+                    with contextlib.suppress(_affected.Unrecorded):
+                        _ = record.update(directory, _affected.statuses(document), None)
+        else:
+            code = _run_with(args, spec.paths, keyword=spec.keyword, report_json=report)
         context = getattr(args, "hook_context", None)
         if isinstance(context, dict):  # every later run is a rerun: no file is split for it
             cast("dict[str, object]", context)["watch_rerun"] = True
@@ -830,6 +1058,7 @@ def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, 
                 rootdir, paths, [str(p) for p in resolved.get("testpaths", [])], cwd
             ),
             preboot=preboot,
+            affected=record.calling,
             clear=escapes,
             dim=color,
         )
@@ -1160,6 +1389,8 @@ def _hand_to_pytest(
             quiet=False,
             watch=False,
         )
+    if getattr(known, "affected", False):
+        print("--affected: pytest runs this session, so everything runs", file=sys.stderr)
     if known.watch:
         from ._watch import needs_pytest
 
@@ -1778,6 +2009,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.hook_context["unknown_args"] = unknown_args
     args.conftest_args = conftest_args
 
+    if args.affected and args.collect_only:
+        print("ERROR: --affected cannot be combined with --collect-only.", file=sys.stderr)
+        return 4
+    if args.affected and args.watch:
+        print("ERROR: --watch already runs the affected tests first.", file=sys.stderr)
+        return 4
     if args.watch:
         try:
             return _watch_main(args, paths, resolved)
@@ -1866,7 +2103,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         args.hand_files = _hand_files(args, user_argv, parser, resolved)
-        code = _run_with(args, paths, keyword=args.pattern, report_json=args.report_json)
+        if args.affected:
+            code = _affected_main(args, paths, resolved)
+        else:
+            code = _run_with(args, paths, keyword=args.pattern, report_json=args.report_json)
     except NeedsPytest as needs:
         if memo:
             from . import _fallback
