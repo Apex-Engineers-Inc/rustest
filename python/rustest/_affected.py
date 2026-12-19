@@ -1809,7 +1809,7 @@ def start(rootdir: str) -> bool:
                 # Data names a class by its module: none of the project's, none looked up.
                 if counted[0] != len(_began):
                     counted[0] = len(_began)
-                    mine[:] = {name.partition(".")[0].encode() for name in _began}
+                    mine[:] = {name.partition(".")[0].encode() for name in list(_began)}
                 if any(name in cast(bytes, first) for name in mine):
                     _current.add(_number(anywhere))
                 return None
@@ -2068,7 +2068,7 @@ def begin(test_id: str) -> None:
     _test = test_id
     _ran.append(test_id)
     _ = _record(_tests.setdefault(test_id, set()))
-    _orphans.intersection_update([pid for pid in _orphans if _alive(pid)])
+    _orphans.intersection_update([pid for pid in list(_orphans) if _alive(pid)])
     running = bool(_orphans)
     for child in list(_children):
         process = child()
