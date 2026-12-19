@@ -264,6 +264,9 @@ _current: set[int] = _loading
 _keeping = False
 #: The functions under a decorator that keeps their result, by `(path, qualified name)`.
 _keeps: set[tuple[str, str]] = set()
+#: By thread, the frames known to be under no cache and no import since the thread's last
+#: cached function started (which is when a frame at the same address could come under one).
+_free: dict[int, set[int]] = {}
 #: The ``sys.monitoring`` tool id while recording, else ``None``.
 _tool: int | None = None
 #: The tests of this process in the order they began, and those that *left something behind*:
@@ -1631,6 +1634,7 @@ def start(rootdir: str) -> bool:
                 if _current is _loading:
                     pass
                 elif name == "<module>" or (path, name) in _keeps:
+                    _free.pop(_thread.get_ident(), None)  # what it calls is under it
                     _loading.add(number)
                     if name == "<module>":
                         _lazy.add(path)
@@ -1640,9 +1644,17 @@ def start(rootdir: str) -> bool:
                         # Once a test: turning them on stops every thread, and a suite of
                         # cached properties starts thousands of these.
                         _keeping = True
+                        _free.clear()
                         monitoring.restart_events()  # what the test called before may run again for it
+                    return None  # every start of one is seen: `_free` is right by it
                 elif _keeping and number not in _loading:
-                    if not kept():
+                    # ponytail: a call seen every time from here to the test's end (3 µs:
+                    # a loop of 300,000 calls takes a second).  Turning the event off
+                    # needs it back on at the next cached call, which stops every thread.
+                    free = _free.setdefault(_thread.get_ident(), set())
+                    back = id(_getframe(1).f_back)
+                    if back in free or not kept():
+                        free.add(back)  # the caller is under none: no walk for its next call
                         return None  # may yet run under one of them: seen until it does
                     _loading.add(number)  # later tests use the result without calling this
             if making or epoch != _epoch:
