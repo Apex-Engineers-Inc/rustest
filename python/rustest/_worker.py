@@ -6846,9 +6846,9 @@ class _Capture:
         # pytest's `CaptureManager.item_capture`: a capsys/capfd set up in an earlier window
         # (the hooked path has one per phase) goes back on top of the `sys.stdout` the resume
         # just rebound, and comes off before the suspend (#174).
-        if (fixture := _builtins._capture_fixture) is not None:
-            fixture._resume()
         try:
+            if (fixture := _builtins._capture_fixture) is not None:
+                fixture._resume()
             yield
         finally:
             if (fixture := _builtins._capture_fixture) is not None:

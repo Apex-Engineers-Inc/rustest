@@ -302,7 +302,19 @@ def test_with_n_a_workerinput_check_gets_a_controller(tmp_path: Path) -> None:
 
 
 _CAPTURING = """
+import os
 import sys
+
+def test_capfd_os_write(capfd):
+    os.write(1, b"raw\\n")
+    assert capfd.readouterr().out == "raw\\n"
+
+def test_capsys_disabled(capsys):
+    print("captured")
+    with capsys.disabled():
+        print("shown")
+    print("more")
+    assert capsys.readouterr().out == "captured\\nmore\\n"
 
 def test_capsys_stdout(capsys):
     print("hello")
@@ -338,7 +350,7 @@ def test_capsys_and_capfd_capture_on_the_hooked_path(
     result = _rustest(tree, workers=workers)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "6 passed" in result.stderr
+    assert "10 passed" in result.stderr
 
 
 # -- the controller under -n -------------------------------------------------------------
