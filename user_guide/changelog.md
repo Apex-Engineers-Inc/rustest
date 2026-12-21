@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without handing the session to pytest. Any other pytest name ending in `Error` or
   `Exception` that rustest does not define is now an `Exception` too, so it can be raised and
   caught.
+- **`capsys` and `capfd` capture again when a conftest has hooks.** They read nothing when
+  a conftest defined a session-end hook (`pytest_unconfigure`, `pytest_sessionfinish`) and
+  the run used two or more workers. A per-test hook such as `pytest_runtest_setup` caused
+  the same failure with any number of workers. (#174)
 
 ## [1.1.1] - 2026-12-16
 

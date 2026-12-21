@@ -301,6 +301,58 @@ def test_with_n_a_workerinput_check_gets_a_controller(tmp_path: Path) -> None:
     assert "running on one worker" not in result.stderr
 
 
+_CAPTURING = """
+import os
+import sys
+
+def test_capfd_os_write(capfd):
+    os.write(1, b"raw\\n")
+    assert capfd.readouterr().out == "raw\\n"
+
+def test_capsys_disabled(capsys):
+    print("captured")
+    with capsys.disabled():
+        print("shown")
+    print("more")
+    assert capsys.readouterr().out == "captured\\nmore\\n"
+
+def test_capsys_stdout(capsys):
+    print("hello")
+    assert capsys.readouterr().out == "hello\\n"
+
+def test_capsys_stderr(capsys):
+    print("oops", file=sys.stderr)
+    assert capsys.readouterr().err == "oops\\n"
+
+def test_capfd_stdout(capfd):
+    print("hello")
+    assert capfd.readouterr().out == "hello\\n"
+"""
+
+
+@pytest.mark.parametrize(
+    ("conftest", "workers"),
+    [
+        ("def pytest_unconfigure(config):\n    pass\n", 2),  # a controller: #174
+        ("def pytest_sessionfinish(session):\n    pass\n", 2),
+        ("def pytest_runtest_setup(item):\n    pass\n", 1),  # a per-test hook, same path
+    ],
+    ids=["unconfigure-n2", "sessionfinish-n2", "runtest_setup-n1"],
+)
+def test_capsys_and_capfd_capture_on_the_hooked_path(
+    tmp_path: Path, conftest: str, workers: int
+) -> None:
+    """Each phase resumes the worker's capture, which rebinds ``sys.stdout``; the fixture's
+    capture is re-activated inside it, as pytest's ``CaptureManager.item_capture`` does."""
+    files = {"conftest.py": conftest, "test_a.py": _CAPTURING, "test_b.py": _CAPTURING}
+    tree = make_tree(tmp_path, "capturing", files)
+
+    result = _rustest(tree, workers=workers)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "10 passed" in result.stderr
+
+
 # -- the controller under -n -------------------------------------------------------------
 
 _CONTROLLER = """
