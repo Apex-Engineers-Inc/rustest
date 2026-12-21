@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-21
+
 ### Changed
 
 - **Runs start sooner.** The workers now boot while the command line is still being read,
