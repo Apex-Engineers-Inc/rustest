@@ -161,6 +161,16 @@ static CALLED: AtomicPtr<ffi::PyObject> = AtomicPtr::new(std::ptr::null_mut());
 /// Is the `__name__` of `target`, a callable of Python's own (asking runs no code), one of
 /// `names`? `None` where it has none to read.
 unsafe fn is_named(target: *mut ffi::PyObject, names: &[String]) -> Option<bool> {
+    if ffi::PyCFunction_Check(target) != 0 {
+        // A builtin's `__name__` is made anew from its definition at every asking: read
+        // there, where a call through a variable (`match = pattern.match`) is asked about
+        // a million times.
+        let definition = (*target.cast::<ffi::PyCFunctionObject>()).m_ml;
+        if !definition.is_null() && !(*definition).ml_name.is_null() {
+            let said = std::ffi::CStr::from_ptr((*definition).ml_name).to_bytes();
+            return Some(names.iter().any(|known| known.as_bytes() == said));
+        }
+    }
     let name = ffi::PyObject_GetAttrString(target, c"__name__".as_ptr());
     if name.is_null() {
         ffi::PyErr_Clear();

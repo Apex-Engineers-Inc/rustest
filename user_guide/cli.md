@@ -85,7 +85,9 @@ It is a selection for the loop of editing and running. Run the whole suite, with
 
 - **Counted for a test file:** the functions its tests called, in your code and your tests;
   the files they opened, the paths they asked about (`os.path.exists`, `Path.is_file`,
-  `os.stat`) and the directories they listed, in the project or outside it.
+  `os.stat`, `entry.stat()` of an `os.scandir` entry) and the directories they listed, in
+  the project or outside it. A file a test made in the project and left there counts as the
+  run left it.
 - **A change to a name runs the test files that use the name.** A new function, class,
   constant or import, a changed signature, default or docstring: these change what a name
   means, not what a file does when it is imported. The test files that run are those that call
@@ -103,14 +105,15 @@ It is a selection for the loop of editing and running. Run the whole suite, with
 - **Everything runs** when a change cannot be pinned on single test files: a statement a file
   that is not a test file runs when it is imported, a decorator of your own (or a name in the annotations of a
   function under one), a class's bases, a value in a class that a metaclass or a base's
-  `__init_subclass__` builds (an `Enum`) or that the class's own body reads, a field or a
+  `__init_subclass__` builds (an `Enum`), that a field of your own is handed as the class is
+  made (`__set_name__`) or that the class's own body reads, a field or a
   `__dunder__` method more or less in a class Python checks as it is made (a `NamedTuple`, a
   class with `__slots__`, a dataclass with bases or subclasses; a field added to a plain
   dataclass in an order it takes runs the class's users), an import that is not sure to work or that loads a
   module of yours where none did, any change beside its functions in a file with `lazy`
   imports, a `conftest.py` or config file, anything an import or a session fixture runs, code
   behind a cache (a decorator named like one, such as `lru_cache`, `cache` or `memoize`, or a
-  function that fills a `global` the first time it is called), a module that came or went, a
+  function that fills a `global` in one of its first calls), a module that came or went, a
   change that half the test files or more call, or a change of Python, rustest or the
   installed packages. The line on stderr names the reason.
 - **Always run:** a test file with a test that failed, and one that starts a program which
@@ -128,7 +131,9 @@ It is a selection for the loop of editing and running. Run the whole suite, with
 - **Not seen:** environment variables; files a C extension reads without Python's `open`;
   edits inside installed packages; a test that calls different code from run to run
   (Hypothesis, `random`); a cache of your own that is not named like one and fills no
-  `global` (a module-level dict, a class attribute); a line number a test compares, when the
+  `global` (a module-level dict, a class attribute), or a `global` filled by another
+  function than the one that made the value, or by a generator after it has yielded; a
+  module's docstring read with `inspect.getdoc` or `help`; a line number a test compares, when the
   lines moved in another file; a name read straight out of `module.__dict__` or a frame's
   `f_globals`; a module imported by a name put together at run time.
 - **Runs everything every time:** a project that starts Python or a shell while it is

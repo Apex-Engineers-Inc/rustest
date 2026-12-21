@@ -165,6 +165,8 @@ _OPENED: Final = "<opened>"
 #: As a path: a lookup whose object is not known (``map(getattr, ...)``, ``attrgetter``): any
 #: module.
 _NAMES: Final = "<names>"
+#: ... by the runner, listing what a conftest or a test file holds: for fixtures and hooks.
+_LISTED: Final = _NAMES + " listed"
 #: In the parent only: the functions that read the line code is at (:func:`parse`).
 _LINES: Final = "<lines>"
 
@@ -221,16 +223,21 @@ _shared: set[int] = set()
 _current: set[int] = _loading
 #: The operation that gives a module's global a value, as a function's code has it.
 _STORES: Final = __import__("opcode").opmap["STORE_GLOBAL"]
-#: How many calls of a function that sets a global are followed until one does.
-_TRIES: Final = 3
-#: ``inspect.CO_GENERATOR``: a function with a ``yield`` that is no coroutine.
+#: How many calls of a function that sets a global are followed until one does: a call that
+#: returns counts two, one that raises counts one.
+_TRIES: Final = 6
+_EXTENDED: Final = __import__("opcode").opmap["EXTENDED_ARG"]
+#: ``inspect.CO_GENERATOR``: a function with a ``yield`` that is no coroutine; and the rest
+#: of what can be put aside and go on (a coroutine, an async generator).
 _GENERATOR: Final = 0x20
+_WAITS: Final = 0x80 | 0x100 | 0x200
 #: How many cached functions and imports are running (:func:`_keeps_it`), where the recording
 #: went before the first of them, how often the events were turned back on for one since the
 #: last :func:`_record`, and whether that was once too often.
 _under = 0
-#: The calls of cached functions and the imports that are under way, by their frames' ``id``.
-_inside: set[int] = set()
+#: The calls of cached functions and the imports that are under way, by their frames' ``id``;
+#: of a function that sets a global, with what its globals were (by ``id``) as it started.
+_inside: dict[int, tuple[int, ...] | None] = {}
 _outer: set[int] = _loading
 _restarts = 0
 _spilled = False
@@ -470,9 +477,9 @@ def _keeps_it(code: CodeType, scope: dict[str, Any]) -> bool:
     cache is around is told as the cache is called, wherever it is bound: ``keep``.)
 
     ponytail: by name, and by the ``global`` statement (what ran in the call that first sets
-    one, if that is among the function's first :data:`_TRIES` calls; a coroutine or an async
-    generator that does is under it until it ends, whatever runs meanwhile); a cache whose
-    name does not say so, one
+    one, if that is among the function's first few calls, :data:`_TRIES`; a generator that
+    sets it after its first ``yield`` is not seen, nor is a value another function made and
+    this one only stores); a cache whose name does not say so, one
     kept in a dictionary or on a class, and what an object holds for as long as it lives (a
     ``cached_property``, an attribute set at the first call) are not seen: the test files
     after the first get the value without the call.
@@ -607,13 +614,24 @@ def start(rootdir: str) -> bool:
     cache: Any = type(__import__("functools").lru_cache(start))
     mro = type.__dict__["__mro__"].__get__
 
+    partial: Any = __import__("functools").partial
+
+    def bare(made: Any) -> Any:
+        """What is called in the end: ``lru_cache(partial(read, name))``."""
+        for _ in range(4):
+            if type(made) is not partial:
+                break
+            made = made.func
+        return made
+
     def keep(wrapped: object) -> None:
         """A cache of `functools`' is called, around *wrapped*: a function, or a class (then
         what makes one of it).  Wherever the cache is bound: another module, an attribute."""
+        wrapped = bare(wrapped)
         kind = type(wrapped)
         found: list[object] = [wrapped]
         if kind is method:
-            found = [cast("Any", wrapped).__func__]
+            found = [wrapped.__func__]
         elif issubclass(kind, type):
             found = [
                 next((d[name] for c in mro(wrapped) if name in (d := _class_dict(c))), None)
@@ -646,7 +664,7 @@ def start(rootdir: str) -> bool:
             found = set[int]()
             for value in list(scope.values()):
                 if type(value) is cache:
-                    made: Any = getattr(value, "__wrapped__", None)  # (none: made by hand)
+                    made: Any = bare(getattr(value, "__wrapped__", None))  # (none: by hand)
                     if type(made) is method:
                         made = made.__func__
                     if type(made) is function:
@@ -728,38 +746,38 @@ def start(rootdir: str) -> bool:
         after this get what it makes without the call, so what runs until it ends is theirs
         too."""
         global _under, _outer, _current, _restarts, _spilled, _filled
-        stores = False
+        names: tuple[str, ...] | None = None
         if code.co_name == "<module>":
             _lazy.add(_placed.get(code.co_filename, ""))
         elif _STORES in code.co_code[::2]:
-            stores = True
+            names = stored.get(id(code))
+            if names is None:
+                raw, found, more = code.co_code, set[str](), 0
+                for at in range(0, len(raw), 2):
+                    arg = raw[at + 1] | more
+                    more = arg << 8 if raw[at] == _EXTENDED else 0
+                    if raw[at] == _STORES:
+                        found.add(code.co_names[arg])
+                names = stored[id(code)] = tuple(found)
+                tries[id(code)] = _TRIES
         if id(code) not in hooked:
             hooked.add(id(code))
             wanted = events.PY_RETURN
-            if stores:
-                storing[id(code)] = frozenset(
-                    line
-                    for first, last, line in code.co_lines()
-                    if line is not None and _STORES in code.co_code[first:last:2]
-                )
-                tries[id(code)] = _TRIES
-                wanted |= events.LINE
-                if code.co_flags & _GENERATOR:
-                    # A fixture that sets a global and yields: the test that runs until it
-                    # goes on is not what made the value.
-                    wanted |= events.PY_YIELD
+            if names is not None and code.co_flags & (_GENERATOR | _WAITS):
+                # A fixture that sets a global and yields: the test that runs until it goes
+                # on is not what made the value.
+                wanted |= events.PY_YIELD
             monitoring.set_local_events(tool, code, wanted)
-        if stores:
-            # What it keeps is made by the call that sets the global (`lined`): the first,
+        frame = _getframe(2)  # this call of it: another may return before it does
+        if names is None:
+            _filled = True
+            _inside[id(frame)] = None
+        else:
+            # What it keeps is made by the call that sets the global (`left`): the first,
             # mostly (`if _conf is None: _conf = load()`).  A call that sets none kept
             # nothing, and what ran under it stays the test file's own.
-            # ponytail: its first calls only; a global first set after them is not seen
-            left = tries[id(code)] = tries.get(id(code), 1) - 1
-            if left <= 0:
-                seen[id(code)] = (code, number, False)
-        else:
-            _filled = True
-        _inside.add(id(_getframe(2)))  # this call of it: another may return before it does
+            scope = frame.f_globals
+            _inside[id(frame)] = tuple(id(scope.get(name)) for name in names)
         if _under == 0:
             # (Asked for only now: an exception leaves a function very often.)
             _ = monitoring.register_callback(tool, events.PY_UNWIND, unwound)
@@ -775,44 +793,60 @@ def start(rootdir: str) -> bool:
         _current.add(number)
         return None  # every start of one is seen
 
-    #: The lines that set a global, of each function that does and has not come to one yet;
-    #: and how many more of its calls are watched for one.
-    storing: dict[int, frozenset[int]] = {}
+    #: The globals each function that sets one names, and how much longer its calls are
+    #: followed for one that does (:data:`_TRIES`).
+    stored: dict[int, tuple[str, ...]] = {}
     tries: dict[int, int] = {}
 
-    def lined(code: CodeType, line: int) -> Any:
-        """A function that sets a global comes to a line that does, for the first time: what
-        ran under this call, and runs until it ends, made what the later test files get."""
+    def left(code: CodeType, weight: int) -> None:
+        """A call that is followed returns (*weight* 2), raises (1) or is put aside (0: a
+        coroutine at an ``await``, which is followed on until it has set its global).  One
+        that set a global made what the later test files get, with all that ran under it;
+        the function is not followed again.
+
+        ponytail: its first calls only (a global first set after them is not seen), and by
+        the global being another object than before"""
         global _filled
-        try:
-            lines = storing.get(id(code))
-            if lines is not None and line in lines:
-                # ponytail: one global per function; the second of `global a, b`, set by a
-                # later call than the first, is not seen
-                _ = storing.pop(id(code), None)
+        frame = _getframe(2)
+        key = id(frame)
+        if key not in _inside:
+            return
+        was = _inside[key]
+        if was is not None:
+            scope = frame.f_globals
+            done = was != tuple(id(scope.get(name)) for name in stored[id(code)])
+            if done:
+                _filled = True
+            elif weight == 0:
+                return
+            else:
+                tries[id(code)] = tries.get(id(code), 0) - weight
+            if done or tries[id(code)] <= 0:
                 known = seen.get(id(code))
                 if known is not None:
                     seen[id(code)] = (code, known[1], False)
-                if id(_getframe(1)) in _inside:
-                    _filled = True
-        except Exception:  # noqa: BLE001 - never the test's problem
-            _fail()
-        return DISABLE
+        _ = _inside.pop(key, None)
+        _leave()
 
     def returned(code: CodeType, _offset: int, _value: object) -> Any:
         try:
-            if _under and id(code) in hooked and (frame := id(_getframe(1))) in _inside:
-                _inside.discard(frame)
-                _leave()
+            if _under and id(code) in hooked:
+                left(code, 2)
+        except Exception:  # noqa: BLE001
+            _fail()
+
+    def yielded(code: CodeType, _offset: int, _value: object) -> Any:
+        try:
+            if _under and id(code) in hooked:
+                left(code, 2 if code.co_flags & _GENERATOR else 0)
         except Exception:  # noqa: BLE001
             _fail()
 
     def unwound(code: CodeType, _offset: int, _exception: BaseException) -> None:
         if _under:
             try:
-                if id(code) in hooked and (frame := id(_getframe(1))) in _inside:
-                    _inside.discard(frame)
-                    _leave()
+                if id(code) in hooked:
+                    left(code, 1)
             except Exception:  # noqa: BLE001
                 _fail()
 
@@ -922,6 +956,7 @@ def start(rootdir: str) -> bool:
 
     watched = _STARTED | {
         *("open", "os.listdir", "os.scandir", "os.mkdir", "shutil.copyfile", "sqlite3.connect"),
+        *("os.rename", "os.remove"),
         "_winapi.CopyFile2",  # what `shutil.copy2` and `copytree` copy with on Windows
     }
     #: What somebody read or asked about, by its path (as it was asked for too, an absolute
@@ -934,11 +969,15 @@ def start(rootdir: str) -> bool:
 
     def met(path: str, key: str, how: str) -> int:
         """The number of what *path* is to whoever reads it: what it holds (*how* is empty:
-        compared when the run is over, :meth:`Record.update`) or what is in it (a listing)."""
+        compared when the run is over, :meth:`Record.update`) or what is in it (a listing).
+        A file the run made itself counts where it stays, in the project (a settings file
+        written when there is none): as the run left it, like any it wrote."""
         number = quick.get(key)
         if number is None:
-            if not plain(path) or _own(path) or (how and _scratch(path)):
+            if not plain(path) or (how and _scratch(path)):
                 number = -1
+            elif _own(path) and (how or not (path + os.sep).startswith(root)):
+                number = -1  # the run's own, and gone with it
             else:
                 number = _number((path, _OPENED, how and "/" + state(path)))
             quick[key] = number
@@ -957,6 +996,14 @@ def start(rootdir: str) -> bool:
                     if number >= 0:
                         _current.add(number)
                     return
+            if event in ("os.rename", "os.remove"):
+                # A log file turned over, a file written beside its place and put there: as
+                # the run left it, like what it opened to write.
+                moved = [_real(_fsdecode(a)) for a in args[:2] if issubclass(type(a), paths)]
+                _wrote.update(moved)
+                if event == "os.rename" and len(moved) == 2 and _own(moved[0]):
+                    _mine.add(moved[1])
+                return
             if event in _STARTED:
                 # The code that runs there is not seen.  Started while importing or by a
                 # wide fixture: every test's.
@@ -1065,8 +1112,10 @@ def start(rootdir: str) -> bool:
     descriptor: Any = type(str.format)
     named_kinds = (function, builtin, bound_kind, descriptor, *slots, cache)
     special = frozenset({*asking, *looking, *running, loads, *getters, *formats})
+    entry: Any = getattr(os, "DirEntry", None)
+    entry_asks = frozenset({"stat", "is_file", "is_dir", "is_symlink", "is_junction"})
     named = frozenset(
-        {"__subclasses__", "format", "format_map"}
+        {"__subclasses__", "format", "format_map", *entry_asks}
         | ({n for n in dir(unpickler) if n[:1] != "_"} if unpickler is not None else set())
     )
     # The standard library's own that run text the project hands them.
@@ -1078,7 +1127,7 @@ def start(rootdir: str) -> bool:
     runner = package + "_worker.py"
     anywhere = (_NAMES, "", "")
     #: A module's numbers by its file: its names', or none where it can never be the project's.
-    modules: dict[object, tuple[int, ...]] = {}
+    modules: dict[tuple[object, bool], tuple[int, ...]] = {}
     #: Per place a module is looked at (file, first line, offset): the recording it counts
     #: for, and the modules that are not the project's it has seen there since.
     scans: dict[tuple[str, int, int], list[int]] = {}
@@ -1093,15 +1142,18 @@ def start(rootdir: str) -> bool:
         clock freezer patching every module loaded, ``inspect.getmodule``) is going through
         all there are: held to the names of any module, and not asked again."""
         file = module_dict(module).get("__file__")
-        numbers = modules.get(file)
+        listed = code.co_filename.startswith(package)
+        numbers = modules.get((file, listed))
         if numbers is None:
             path = _real(file) if type(file) is str and file else ""
             if path in _stamps:
-                numbers = modules[file] = (_number((path, _NAMES, "")),)
+                # (The runner finding fixtures and hooks: `_LISTED`.)
+                found = (_number((path, _LISTED if listed else _NAMES, "")),)
+                numbers = modules[(file, listed)] = found
             else:
                 numbers = ()
                 if not path or _installed(path):
-                    modules[file] = numbers
+                    modules[(file, listed)] = numbers
         if numbers:
             _current.update(numbers)
             return None
@@ -1204,6 +1256,20 @@ def start(rootdir: str) -> bool:
                         if said[:6] != "format" or type(owner) is not str or _FIELD.search(owner):
                             _current.add(_number(anywhere))
                 return again(code, kind, target, first) if epoch == _epoch else None
+            if (kind is descriptor or kind is bound_kind) and (
+                cast("Any", target).__name__ in entry_asks
+            ):
+                # `entry.stat()`, `entry.is_file()` of what `os.scandir` gives: asks about
+                # the file, of which the listing has only the name.
+                # ponytail: where the project asks; `os.walk` and `glob` asking whether an
+                # entry is a directory are held to the names listed
+                owner = getattr(target, "__self__", first)
+                if type(owner) is not entry or _placed.get(code.co_filename, "")[:1] in "<?":
+                    return again(code, kind, target, first) if epoch == _epoch else None
+                path = _real(_fsdecode(cast("Any", owner).path))
+                if not path.endswith((".py", ".pyc")) and not _scratch(path):
+                    _ = met(path, path, "")
+                return None
             if kind is builtin and type(template := cast("Any", target).__self__) is str:
                 if template in code.co_consts:
                     return None  # `"...".format(...)`, as below: the commonest of these
@@ -1342,8 +1408,7 @@ def start(rootdir: str) -> bool:
             continue
         _ = monitoring.register_callback(tool, events.PY_START, started)
         _ = monitoring.register_callback(tool, events.PY_RETURN, returned)
-        _ = monitoring.register_callback(tool, events.PY_YIELD, returned)
-        _ = monitoring.register_callback(tool, events.LINE, lined)
+        _ = monitoring.register_callback(tool, events.PY_YIELD, yielded)
         asked_first: Any = called
         with contextlib.suppress(Exception):  # a source tree without the engine built
             from .rust import call_filter
@@ -1412,6 +1477,13 @@ def _record(calls: set[int]) -> set[int]:
     _under = min(_under, 1)
     _inside.clear()
     _leave()  # one that never ended (a generator let go of) ends here
+    lines = getattr(sys.modules.get("linecache"), "cache", None)
+    if lines:
+        # `inspect.getsource`, a traceback's text: read once and kept, and whoever reads the
+        # project's next is to be seen reading it.
+        for name, held in list(lines.items()):
+            if len(held) == 4 and _placed.get(name, "")[:1] not in "<":
+                _ = lines.pop(name, None)
     before, _current = _current, calls
     if _spilled:
         _loading.update(before)
@@ -1466,7 +1538,6 @@ def write(directory: str = "") -> None:
                 events.PY_THROW,
                 events.PY_RETURN,
                 events.PY_YIELD,
-                events.LINE,
                 events.PY_UNWIND,
                 events.CALL,
             ):
@@ -1503,6 +1574,20 @@ def write(directory: str = "") -> None:
         todo: list[type] = [object]
         met = {id(object)}
         homes: dict[str, str] = {}
+        tells: dict[type, bool] = {}
+
+        def told(kind: type) -> bool:
+            """Is a value of *kind* handed the class it is in as that is made (a field of
+            the project's, with a ``__set_name__``)?  Python's own only keep the name."""
+            known = tells.get(kind)
+            if known is None:
+                known = tells[kind] = _class_dict(kind).get("__module__") not in (
+                    None,
+                    "builtins",
+                    "functools",
+                ) and any("__set_name__" in _class_dict(base) for base in _mro(kind))
+            return known
+
         below = type.__dict__["__subclasses__"]
         while todo:
             for klass in below(todo.pop()):
@@ -1527,6 +1612,7 @@ def write(directory: str = "") -> None:
                             or "__init_subclass__" not in _class_dict(base)
                             for base in _mro(klass)[1:]
                         )
+                        and not any(told(type(v)) for v in list(_class_dict(klass).values()))
                     )
         # What is imported, whole, and under which name: the project's files, and the rest.
         # A name is the project's with no file ("") where it cannot be told what importing
@@ -1584,7 +1670,7 @@ Parsed = tuple[dict[str, str], dict[str, str], dict[str, str], list[str]]
 #: An import at the top of a file: its key, the modules it names, what it binds.
 _Asked = tuple[str, list[str], list[tuple[str, str, str]]]
 _Entry = tuple[str, str, str]  # path, qualified name, body digest
-_FORMAT: Final = 12
+_FORMAT: Final = 13
 #: The body, or the shape, of something edited while the run was using it: equal to nothing.
 _UNKNOWN: Final = "?"
 _SUFFIXES: Final = tuple(importlib.machinery.all_suffixes())
@@ -1830,7 +1916,8 @@ def _fields(node: ast.ClassDef, simple: bool) -> str:
     dunders = sorted(
         part.name
         for part in node.body
-        if isinstance(part, (ast.FunctionDef, ast.AsyncFunctionDef)) and part.name[:2] == "__"
+        if isinstance(part, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (part.name[:2] == "__" or part.name in ("_make", "_replace", "_asdict"))
     )
     if simple:
         return f"ok{'+' if defaults else '-'} {' '.join(dunders)}"
@@ -2315,13 +2402,15 @@ def _local(
     new: Mapping[str, str],
     mine: Collection[str] = (),
     loaded: Collection[str] | None = None,
+    elsewhere: Callable[[], Mapping[str, int]] | None = None,
 ) -> bool:
     """Do *old* and *new*, one test file's shapes, differ only in what is the file's own
     (:data:`_OWN`), with imports that load nothing less than before?  (A module they load
     that no run has loaded yet is seen after the run: :meth:`Record.update`; one loaded later
     in the run before: :meth:`Record._sooner`.)  *mine*: :func:`_loads`.  *loaded*: the
     modules the recorded run had; what an import took from one of them that is none itself
-    was a name (``from models import fee, tax`` without ``fee``)."""
+    was a name (``from models import fee, tax`` without ``fee``).  *elsewhere*: how many
+    test files load each module, this one counted; what another still loads is not lost."""
 
     def rest(shape: Mapping[str, str]) -> dict[str, str]:
         return {key: value for key, value in shape.items() if not key.startswith(_OWN)}
@@ -2333,6 +2422,10 @@ def _local(
             for module in lost
             if module[:1] == "." or module in loaded or module.rpartition(".")[0] not in loaded
         }
+    if lost and elsewhere is not None and rest(old) == rest(new):
+        # (Asked for last: it goes through every test file.)
+        counts = elsewhere()
+        lost = {module for module in lost if module[:1] == "." or counts.get(module, 0) < 2}
     return rest(old) == rest(new) and not lost
 
 
@@ -2598,6 +2691,8 @@ class Record:
         #: The files whose names changed and nothing else, for the last :meth:`select`: each
         #: with its shape now, which is the files' once the tests that see those names ran.
         self._narrowed: dict[str, dict[str, str]] = {}
+        #: How many test files load each module (:meth:`_elsewhere`), per selection.
+        self._counts: dict[str, int] | None = None
 
     def __len__(self) -> int:
         """How many tests it knows."""
@@ -2899,11 +2994,12 @@ class Record:
                 if seen is not None and seen[1] == body:
                     continue  # the file is as the tests ran it
                 then = self._at(body)
-                was = None if then is None else then[0].get(name, "")
+                held = _NAMES if name == _LISTED else name
+                was = None if then is None else then[0].get(held, "")
                 if was == "":
                     continue  # a class body, a lambda: part of the shape
                 now = None if seen is None else self._at(seen[1])
-                same = was is not None and now is not None and now[0].get(name) == was
+                same = was is not None and now is not None and now[0].get(held) == was
             if not same:
                 stale.add(number)
         return stale
@@ -3183,6 +3279,19 @@ class Record:
             elif entry and entry.lstrip("!") not in moved:
                 slot += 1
 
+    def _elsewhere(self, present: Collection[str]) -> Mapping[str, int]:
+        """How many of the test files *present* load each module, as the record has them."""
+        if self._counts is None:
+            counts: dict[str, int] = {}
+            for name in present:
+                path = self._path(name)
+                for module in (
+                    _loads(self._shape(path), self._modules) if path in self._shapes else ()
+                ):
+                    counts[module] = counts.get(module, 0) + 1
+            self._counts = counts
+        return self._counts
+
     def _early(
         self,
         path: str,
@@ -3410,8 +3519,6 @@ class Record:
         if rest(was) != rest(now):
             return "the order of what it defines, or a name it defines twice"
 
-        doubted = {held.partition(":")[0] for held in now.get("unsure", "").split()}
-
         def plainly(owner: str) -> bool:
             """Is every class *owner* is, and is in, made by nobody's code, then and now?
             By its bases being Python's own, or by what the run saw of it (under a decorator
@@ -3423,9 +3530,9 @@ class Record:
                     (now[key].partition(".")[0] for key in kinds if key in now), None
                 ):
                     return False  # another header (the docstring aside)
-                if (f"class {owner}" not in now or owner in doubted) and (
-                    (path, owner) not in self._plain
-                ):
+                if (path, owner) not in self._plain:
+                    # (Also where its header says it is: a value in it can be handed the
+                    # class as that is made, `email = Field()` with a `__set_name__`.)
                     return False
                 owner = owner.rpartition(".")[0]
             return True
@@ -3616,6 +3723,13 @@ class Record:
                             done.add(again)
                             todo.append(again)
                             naming.update(by_name.get((path, _NAMES), ()))
+                            if how != "used" or not any(
+                                f"{kind} {alias.name}" in self._shape(home)
+                                for kind in ("class", "marked")
+                            ):
+                                # (Still a class: no fixture or hook the runner would find
+                                # listing what the file holds.)
+                                naming.update(by_name.get((path, _LISTED), ()))
                 if how in ("new", "gone") and any(
                     alias.name in known and _from(node, home)
                     for node in imports[path]
@@ -3653,6 +3767,7 @@ class Record:
                             if path not in mine and (
                                 shape is None
                                 or f"decorated {under}" in shape[1]
+                                or f"fields {under}" in shape[1]
                                 or (path, under) not in self._plain
                             ):
                                 # What making it does (a base's `__init_subclass__`, a
@@ -3709,6 +3824,7 @@ class Record:
         whole: set[str] = set()
         every = "what it runs when imported is every test's"
         self._narrowed = {}
+        self._counts = None
         #: A test file's classes are not what they were: whoever lists classes can tell.
         classed = False
         for name in present:
@@ -3745,7 +3861,11 @@ class Record:
                     if users is None or not users <= present:
                         return f"{name} changed, and other files use it"
                     if now is not None and not _local(
-                        was, now[1], self._modules, self._loaded | self._modules.keys()
+                        was,
+                        now[1],
+                        self._modules,
+                        self._loaded | self._modules.keys(),
+                        lambda: self._elsewhere(present),
                     ):
                         return f"{name} changed outside what it defines, and {every}"
                     if now is not None and (module := self._sooner(was, now[1])) is not None:
