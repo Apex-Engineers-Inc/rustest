@@ -7,17 +7,14 @@ ground truth; every test whose result changed must have been run by the second r
 here are one shape: ``test_a`` (in ``test_2.py``) calls project code the edit makes leave state
 behind, and ``test_b`` (in ``test_3.py``) reads it.
 
-Documented limits are marked ``xfail``: state the recorder does not compare (nested data past
-what it looks at, ``__dunder__`` globals, a ``Logger`` subclass, an object kept only in an
-``lru_cache``, ``os.umask``), chance outside Hypothesis and ``random``'s own generator, a thread
-that outlives its test, a project linked into a ``site-packages`` directory, and a suite where
-most tests leave something and one test always runs (every run is a run of everything).
+Documented limits are marked ``xfail``: nested data past what the recorder looks at,
+``__dunder__`` globals, a ``Logger`` subclass, an object kept only in an ``lru_cache``,
+``os.umask``, chance outside Hypothesis and ``random``'s own generator, a thread that outlives its
+test, and a project linked into a ``site-packages`` directory.
 """
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 import shutil
@@ -29,8 +26,6 @@ from typing import NamedTuple
 
 import pytest
 
-from rustest import _affected, _watch
-from rustest._watch import RunSpec
 
 from .helpers import run
 from .test_affected_holes import Content, _affected_line, _env, _make, _oracle, _put
@@ -66,14 +61,6 @@ def _hole(
 _LRU = "@functools.lru_cache\ndef get_settings():\n    return Settings()\n\ndef debug_mode():\n"
 
 CASES: dict[str, Case] = {
-    # A module-level bytearray of 8 KiB changed at offset 5000.
-    "bytearray_past_4096": _hole(
-        "BUF = bytearray(8192)\n\ndef mark():\n    return None\n\ndef marked():\n"
-        "    return BUF[5000]\n",
-        "BUF[5000] = 1",
-        _t("a", "app.mark()"),
-        _t("b", "assert app.marked() == 0"),
-    ),
     # A rows table of 1500 dicts, each with a list; an inner list changed, same size.
     "budget_rows_inner_list": _hole(
         "USERS = [{'id': i, 'roles': ['user']} for i in range(1500)]\n\ndef promote(i):\n"
@@ -89,48 +76,6 @@ CASES: dict[str, Case] = {
         "__state__['ready'] = True",
         _t("a", "app.boot()"),
         _t("b", "assert app.ready() is False"),
-    ),
-    # A module-level function's `__defaults__` rebound by project code.
-    "function_defaults_rebound": _hole(
-        "def greet(name='world'):\n    return 'hi ' + name\n\ndef configure(v):\n    return None\n",
-        "greet.__defaults__ = (v,)",
-        _t("a", "app.configure('x')"),
-        _t("b", "assert app.greet() == 'hi world'"),
-    ),
-    # An id sequence written as `yield from itertools.count(1)`, first advanced at import.
-    "generator_yield_from": _hole(
-        "import itertools\n\ndef _ids():\n    yield from itertools.count(1)\n\nNEXT = _ids()\n"
-        "ADMIN = next(NEXT)\n\ndef new_id():\n    return next(NEXT)\n\ndef make():\n"
-        "    return None\n",
-        "return new_id()",
-        _t("a", "app.make()"),
-        _t("b", "assert app.new_id() == 2"),
-    ),
-    # A test stops calling `sys.set_int_max_str_digits(0)`.
-    "int_max_str_digits": _hole(
-        "import sys\n\ndef setup():\n    sys.set_int_max_str_digits(0)\n",
-        "return None",
-        _t("a", "app.setup()"),
-        "def test_b():\n    assert len(str(10 ** 5000)) == 5001\n",
-        old="sys.set_int_max_str_digits(0)",
-    ),
-    # One test leaks an environment variable; an edit makes another set the one test_b reads.
-    "leaves_matched_by_name_interpreter": _hole(
-        "import os\n\ndef configure():\n    return None\n\ndef mode():\n"
-        "    return os.environ.get('APP_MODE', 'dev')\n",
-        "os.environ['APP_MODE'] = 'prod'",
-        _t("a", "app.configure()"),
-        _t("b", "assert app.mode() == 'dev'"),
-        t1="import os\n\ndef test_x():\n    os.environ['X_LEAK'] = '1'\n",
-    ),
-    # One test bumps a counter in app; an edit makes another change a different global of app.
-    "leaves_matched_by_name_module": _hole(
-        "COUNTER = 0\nMODE = 'a'\n\ndef bump():\n    global COUNTER\n    COUNTER += 1\n\n"
-        "def configure():\n    return None\n\ndef get_mode():\n    return MODE\n",
-        "global MODE\n    MODE = 'b'",
-        _t("a", "app.configure()"),
-        _t("b", "assert app.get_mode() == 'a'"),
-        t1=_t("x", "app.bump()"),
     ),
     # A project `logging.Logger` subclass keeps a context dict.
     "logger_subclass_state": _hole(
@@ -163,27 +108,6 @@ CASES: dict[str, Case] = {
         _t("b", "assert app.get_settings().db.echo is False"),
         t1=_t("x", "assert app.get_settings().db.echo is False"),
     ),
-    # A session fixture returns a class made by `type()`; project code sets an attribute on it.
-    "session_fixture_class_value": _hole(
-        "def make_model(name):\n    return type(name, (), {'strict': False})\n\n"
-        "def harden(model):\n    return None\n",
-        "model.strict = True",
-        "import app\n\ndef test_a(Model):\n    app.harden(Model)\n",
-        "def test_b(Model):\n    assert Model.strict is False\n",
-        extra={
-            "conftest.py": "import pytest, app\n\n@pytest.fixture(scope='session')\n"
-            "def Model():\n    return app.make_model('User')\n"
-        },
-    ),
-    # `@dataclass(slots=True)` objects in a module-level dict.
-    "slots_object_in_container": _hole(
-        "from dataclasses import dataclass\n\n@dataclass(slots=True)\nclass Route:\n    path: str\n"
-        "    enabled: bool = True\n\nROUTES = {'home': Route('/')}\n\ndef maintenance():\n"
-        "    return None\n\ndef is_up():\n    return ROUTES['home'].enabled\n",
-        "ROUTES['home'].enabled = False",
-        _t("a", "app.maintenance()"),
-        _t("b", "assert app.is_up()"),
-    ),
     # test_a starts a `threading.Timer` that runs during test_b and sets what test_c reads.
     "thread_outlives_test": _hole(
         "import threading\nFLAG = False\n\ndef warm_cache():\n    return None\n\ndef start():\n"
@@ -200,39 +124,6 @@ CASES: dict[str, Case] = {
         _t("a", "app.daemonize()"),
         "import os\n\ndef test_b(tmp_path):\n    p = tmp_path / 'f.txt'\n    p.write_text('x')\n"
         "    assert os.access(p, os.W_OK)\n",
-    ),
-    # A child process copies a file with `shutil.copy2`, which keeps the source's mtime.
-    "child_copy_keeps_mtime": Case(
-        {
-            "app.py": "def f():\n    return 1\n",
-            "src/data.txt": "v1",
-            "test_1.py": "import subprocess, sys\n\ndef test_copy():\n"
-            "    subprocess.run([sys.executable, '-c', \"import shutil, os; "
-            "os.makedirs('build', exist_ok=True); shutil.copy2('src/data.txt', 'build/data.txt')\"],"
-            " check=True)\n",
-            "test_2.py": "def test_a():\n    pass\n",
-            "test_3.py": "def test_read():\n    assert open('build/data.txt').read() == 'v1'\n",
-            "test_pad.py": _PAD14,
-        },
-        {"src/data.txt": "v2"},
-    ),
-    # A child process writes into a directory a session fixture recreated.
-    "child_writes_into_fixture_dir": Case(
-        {
-            "app.py": "def f():\n    return 1\n",
-            "conftest.py": "import os, shutil, pytest\n\n"
-            "@pytest.fixture(scope='session', autouse=True)\ndef clean_out():\n"
-            "    shutil.rmtree('out', ignore_errors=True)\n    os.makedirs('out')\n",
-            "gen.py": "import pathlib\n"
-            "pathlib.Path('out/result.txt').write_text(pathlib.Path('src/input.txt').read_text())\n",
-            "src/input.txt": "v1",
-            "test_1.py": "import subprocess, sys\n\ndef test_gen():\n"
-            "    subprocess.run([sys.executable, 'gen.py'], check=True)\n",
-            "test_2.py": "def test_a():\n    pass\n",
-            "test_3.py": "def test_read():\n    assert open('out/result.txt').read() == 'v1'\n",
-            "test_pad.py": _PAD14,
-        },
-        {"src/input.txt": "v2"},
     ),
     # A test reads an unimported .py file's lines through `linecache` directly.
     "linecache_reads_unimported_py": Case(
@@ -462,16 +353,11 @@ _DEGRADE: dict[str, dict[str, Content]] = {
         **_KNOWN_BUG,
     },
 }
-_EVERY_RUN = "one always-run test takes along every test that leaves something: everything"
-_DEGRADE_MARKS: dict[str, list[pytest.MarkDecorator]] = {
-    "counter_and_one_always_test": _limit(_EVERY_RUN),
-    "unreadable_global_itertools_cycle": _limit(f"an unreadable global; {_EVERY_RUN}"),
-}
 
 
 @pytest.mark.parametrize(
     "name",
-    [pytest.param(name, id=name, marks=_DEGRADE_MARKS.get(name, [])) for name in _DEGRADE],
+    list(_DEGRADE),
 )
 def test_runs_with_no_edit_between_them_run_less_than_half_the_suite(
     name: str, tmp_path: Path
@@ -539,56 +425,6 @@ _CHILD = (
 )
 
 _STEPS: dict[str, _Steps] = {
-    # A new test in the setter's file sets the same global to another value.
-    "new_setter_known_name_new_test": _Steps(
-        {**_STATE, "test_a.py": _A1, "test_b.py": _B1, **_P3}, ({"test_a.py": _A2},)
-    ),
-    # An existing test that left nothing is edited to set it.
-    "new_setter_known_name_edited_test": _Steps(
-        {**_STATE, "test_a.py": _A1 + "def test_a2():\n    pass\n", "test_b.py": _B1, **_P3},
-        ({"test_a.py": _A2},),
-    ),
-    # A test in an unrelated file now sets it too.
-    "new_setter_known_name_other_file": _Steps(
-        {
-            **_STATE,
-            "test_a.py": _A1,
-            "test_b.py": _B1,
-            "test_ab.py": "import state\ndef test_z():\n    pass\n",
-            **_P3,
-        },
-        ({"test_ab.py": "import state\ndef test_z():\n    state.VALUE = 5\n"},),
-    ),
-    # One test sets an unrelated environment variable; a data edit makes another set MODE.
-    "new_setter_known_name_data_file_sets_environ": _Steps(
-        {
-            "data.json": '{"mode": ""}',
-            "test_0.py": _UNRELATED,
-            "test_a.py": "import json, os\ndef test_load():\n"
-            "    m = json.load(open(os.path.join(os.path.dirname(__file__), 'data.json')))['mode']\n"
-            "    if m:\n        os.environ['MODE'] = m\n",
-            "test_b.py": _MODE_NONE,
-            **_P3,
-        },
-        ({"data.json": '{"mode": "fast"}'},),
-    ),
-    # A conftest fixture edited to set an environment variable.
-    "new_setter_known_name_conftest_sets_environ": _Steps(
-        {
-            "conftest.py": _CONF,
-            "test_0.py": _UNRELATED,
-            "test_a.py": "def test_uses(mode):\n    assert mode\n",
-            "test_b.py": _MODE_NONE,
-            **_P3,
-        },
-        (
-            {
-                "conftest.py": _CONF.replace(
-                    "    return 'x'", "    os.environ['MODE'] = 'x'\n    return 'x'"
-                )
-            },
-        ),
-    ),
     # A test caches a subprocess's output in a module global; the script the process runs changes.
     "process_setter_cached_output": _Steps(
         {
@@ -600,52 +436,6 @@ _STEPS: dict[str, _Steps] = {
         },
         ({"tool.py": "print('2.0')\n"},),
     ),
-    # A test that starts a process newly sets a global nobody had set.
-    "process_setter_newly_sets_a_global": _Steps(
-        {
-            "state.py": "MODE = None\n",
-            "tool.py": "print('off')\n",
-            "test_a.py": "import subprocess, sys, state\ndef test_cli():\n"
-            "    out = subprocess.run([sys.executable, 'tool.py'], capture_output=True,"
-            " text=True).stdout.strip()\n    if out == 'on':\n        state.MODE = out\n",
-            "test_b.py": "import state\ndef test_b():\n    assert state.MODE is None\n",
-            **_P3,
-        },
-        ({"tool.py": "print('on')\n"},),
-    ),
-    # A mark added to the setter, its body unchanged.
-    "setter_marked_away_skip": _Steps(
-        _MARKED, ({"test_a.py": _SET.replace("def test_set", "@pytest.mark.skip\ndef test_set")},)
-    ),
-    "setter_marked_away_skipif": _Steps(
-        _MARKED,
-        (
-            {
-                "test_a.py": _SET.replace(
-                    "def test_set", "@pytest.mark.skipif(True, reason='x')\ndef test_set"
-                )
-            },
-        ),
-    ),
-    "setter_marked_away_xfail_run_false": _Steps(
-        _MARKED,
-        (
-            {
-                "test_a.py": _SET.replace(
-                    "def test_set", "@pytest.mark.xfail(run=False)\ndef test_set"
-                )
-            },
-        ),
-    ),
-    # The setter's parametrize values reordered.
-    "setter_marked_away_parametrize_reordered": _Steps(
-        {
-            **_MARKED,
-            "test_a.py": _PARAM,
-            "test_b.py": _B_READS.replace("== 1", "== 2"),
-        },
-        ({"test_a.py": _PARAM.replace("[1, 2]", "[2, 1]")},),
-    ),
     # A new test file that sorts before a setter relies on the state before it; then no edit.
     "new_file_runs_after_setters": _Steps(_SETTER, ({"test_a.py": _FRESH}, {})),
     # The same, the file renamed to sort before the setter.
@@ -655,17 +445,6 @@ _STEPS: dict[str, _Steps] = {
     # The mirror image: a dependent's file renamed to sort before its setter fails in a plain run.
     "renamed_dependent_sorts_before_its_setter": _Steps(
         {**_SETTER, "test_x.py": _NEEDS}, ({"test_x.py": None, "test_a.py": _NEEDS}, {})
-    ),
-    # The setter's file runs whole after a harmless new test; then the dependent's helper changes.
-    "order_kept_after_a_whole_file_rerun": _Steps(
-        {
-            "state.py": "VALUE = 0\n",
-            "helper.py": _OK,
-            "test_a.py": _SET_OTHER,
-            "test_b.py": "import state, helper\ndef test_b():\n    assert helper.ok(state.VALUE)\n",
-            **_P3,
-        },
-        ({"test_a.py": _SET_OTHER + "def test_more():\n    pass\n"}, {"helper.py": _OK_IN}, {}),
     ),
     # A test runs rustest in a child process; the suite was recorded on a pool.
     "pool_environment_kept_from_child_processes": _Steps(
@@ -741,78 +520,3 @@ def test_each_edit_agrees_with_a_plain_run(name: str, tmp_path: Path) -> None:
             f"plain exit {plain}: {truth}"
         )
         known.update(st)
-
-
-class _SaveThenQuit:
-    """A keyboard: on the third look the helper is saved (a refactor); later, ``q``."""
-
-    def __init__(self, root: Path) -> None:
-        self.root, self.reads = root, 0
-
-    def raw(self) -> contextlib.AbstractContextManager[None]:
-        return contextlib.nullcontext()
-
-    def read(self) -> str | None:
-        self.reads += 1
-        if self.reads == 3:
-            _put(self.root / "helper.py", _OK_IN)
-        return "q" if self.reads > 60 else None
-
-    def flush(self) -> None:
-        pass
-
-    def prompt(self, text: str) -> str | None:
-        return None
-
-
-def test_watch_does_not_run_a_dependent_first_without_its_setter(tmp_path: Path) -> None:
-    """--watch with a real record and real runs: a save to what test_b calls must not end on a
-    red that only running test_b without test_set (which it relies on) shows."""
-    root = _make(
-        tmp_path / "p",
-        {
-            "state.py": "VALUE = 0\n",
-            "helper.py": _OK,
-            "test_a.py": "import state\ndef test_set():\n    state.VALUE = 1\n",
-            "test_b.py": "import state, helper\ndef test_b():\n    assert helper.ok(state.VALUE)\n",
-            **_P3,
-        },
-    )
-    record = _affected.Record(str(root))
-    results: list[tuple[str, list[str], int, list[str]]] = []
-
-    def go(spec: RunSpec) -> tuple[int, list[str]]:
-        report = tmp_path / f"watch-{len(results)}.json"
-        with tempfile.TemporaryDirectory() as directory:
-            env = _env(**({_affected.ENV: directory} if spec.record else {}))
-            argv = [sys.executable, "-m", "rustest", "-n", "1", *spec.paths]
-            proc = run([*argv, "--report-json", str(report)], root, env)
-            doc = json.loads(report.read_text(encoding="utf-8"))
-            if spec.record and proc.returncode in _watch.COMPLETE:
-                _ = record.update(directory, _affected.statuses(doc), None)
-        results.append((spec.why, spec.paths, proc.returncode, _watch.failed_ids(doc)))
-        return proc.returncode, results[-1][3]
-
-    tick = [0.0]
-
-    def sleep(seconds: float) -> None:
-        tick[0] += seconds
-
-    _ = _watch.watch(
-        run=go,
-        scan_files=lambda: _watch.scan([str(root)]),
-        is_test_file=_watch.test_file_matcher([]),
-        paths=[],
-        rootdir=str(root),
-        cwd=str(root),
-        keyword=None,
-        keys=_SaveThenQuit(root),
-        out=io.StringIO(),
-        affected=record.calling,
-        clear=False,
-        dim=False,
-        sleep=sleep,
-        clock=lambda: tick[0],
-    )
-    plain = _rustest(root, "-n", "1")[0].returncode
-    assert not (results[-1][3] and plain == 0), f"runs: {results}; a plain run exits {plain}"

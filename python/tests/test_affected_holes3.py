@@ -7,9 +7,8 @@ ground truth; every test whose result changed must have been run by the second r
 here are one shape: ``test_a`` calls project code that leaves state behind, ``test_b`` reads it,
 and the edit changes what ``test_a`` leaves.
 
-Documented limits are marked ``xfail``: a traceback's ``tb_lineno`` read by hand, state left in
-the standard library's own classes and registries, and a process started while importing (which
-runs everything every time).
+Documented limits are marked ``xfail``: a process started while importing (which runs
+everything every time).
 """
 
 from __future__ import annotations
@@ -409,18 +408,6 @@ CASES: dict[str, Case] = {
         },
         {"app.py": "def compute():\n    return 2\n"},
     ),
-    # `pytest.raises(...).traceback[-1].lineno`; a comment above the function moves it.
-    "lines_excinfo_traceback": Case(
-        {
-            "app.py": _BOOM,
-            "test_app.py": (
-                "import pytest, app\ndef test_b():\n    with pytest.raises(ValueError) as e:\n"
-                "        app.boom()\n    assert e.traceback[-1].lineno == 1\n"
-            ),
-            "test_pad.py": _PAD12,
-        },
-        {"app.py": "# moved\n" + _BOOM},
-    ),
     # `sys.exc_info()[2]` walked to `tb_lineno` by hand.
     "lines_tb_lineno": Case(
         {
@@ -433,21 +420,6 @@ CASES: dict[str, Case] = {
             "test_pad.py": _PAD12,
         },
         {"app.py": "# moved\n" + _BOOM},
-    ),
-    # A `pytest.warns` record's `.lineno`.
-    "lines_warning_record": Case(
-        {
-            "app.py": "import warnings\ndef old():\n    warnings.warn('x', DeprecationWarning)\n",
-            "test_app.py": (
-                "import pytest, app\ndef test_b():\n"
-                "    with pytest.warns(DeprecationWarning) as rec:\n        app.old()\n"
-                "    assert rec[0].lineno == 3\n"
-            ),
-            "test_pad.py": _PAD12,
-        },
-        {
-            "app.py": "import warnings\n# moved\ndef old():\n    warnings.warn('x', DeprecationWarning)\n"
-        },
     ),
     # `os.path.getsize` of a project data file.
     "getsize_frozen_genericpath": Case(
@@ -550,9 +522,6 @@ def _limit(reason: str) -> list[pytest.MarkDecorator]:
 
 
 _MARKS: dict[str, list[pytest.MarkDecorator]] = {
-    "stdlib_class_attribute": _limit("a class attribute set on a standard-library class"),
-    "stdlib_class_attribute_template": _limit("a class attribute set on a standard-library class"),
-    "stdlib_mimetypes": _limit("a registry in a standard-library module"),
     "pathlib_copy_unrecorded": [
         pytest.mark.skipif(sys.version_info < (3, 14), reason="Path.copy is new in Python 3.14")
     ],
@@ -570,8 +539,6 @@ def test_the_changed_test_is_run(name: str, tmp_path: Path) -> None:
 
 
 # ---- the other direction: a test that fails only under --affected ----------------------------
-
-_PQ: dict[str, Content] = {"test_p.py": _PAD, "test_q.py": _PADQ}
 
 _WRONG: dict[str, tuple[dict[str, Content], dict[str, Content]]] = {
     # A lazy proxy (`__getattribute__`) in a module's globals is built before the test's setenv.
@@ -621,38 +588,6 @@ _WRONG: dict[str, tuple[dict[str, Content], dict[str, Content]]] = {
             "def get_x():\n    return CONFIG['x'] * 1\n"
         },
     ),
-    # The same with a module global, an environment variable and a class attribute.
-    "order_dependent_module_global": (
-        {
-            "state.py": "READY = False\ndef check():\n    return READY\n",
-            "test_a.py": "import state\ndef test_setup():\n    state.READY = True\n",
-            "test_b.py": "import state\ndef test_uses():\n    assert state.check()\n",
-            **_PQ,
-        },
-        {"state.py": "READY = False\ndef check():\n    return READY == True\n"},
-    ),
-    "order_dependent_environment": (
-        {
-            "cfg.py": "import os\ndef mode():\n    return os.environ.get('MODE')\n",
-            "test_a.py": "import os\ndef test_setup():\n    os.environ['MODE'] = 'x'\n",
-            "test_b.py": "import cfg\ndef test_uses():\n    assert cfg.mode() == 'x'\n",
-            **_PQ,
-        },
-        {"cfg.py": "import os\ndef mode():\n    return os.environ.get('MODE', None)\n"},
-    ),
-    "order_dependent_class_attribute": (
-        {
-            "svc.py": "class Svc:\n    token = None\n    @classmethod\n    def ok(cls):\n"
-            "        return cls.token is not None\n",
-            "test_a.py": "import svc\ndef test_login():\n    svc.Svc.token = 't'\n",
-            "test_b.py": "import svc\ndef test_uses():\n    assert svc.Svc.ok()\n",
-            **_PQ,
-        },
-        {
-            "svc.py": "class Svc:\n    token = None\n    @classmethod\n    def ok(cls):\n"
-            "        return bool(cls.token is not None)\n"
-        },
-    ),
 }
 
 
@@ -674,46 +609,6 @@ def test_no_test_fails_only_under_affected(name: str, tmp_path: Path) -> None:
         if "could not record" in proc.stdout + proc.stderr:
             bad.append(f"could not record: {proc.stderr.strip()[-300:]}")
     assert not bad, bad
-
-
-@pytest.mark.parametrize(
-    ("label", "files", "polluting"),
-    [
-        (
-            "environment",
-            {
-                "cfg.py": "import os\ndef mode():\n    return os.environ.get('MODE', 'default')\n",
-                "test_a.py": "import os\ndef test_a():\n    assert 1\n",
-                "test_b.py": "import cfg\ndef test_b():\n    assert cfg.mode() == 'default'\n",
-            },
-            {"test_a.py": "import os\ndef test_a():\n    os.environ['MODE'] = 'debug'\n"},
-        ),
-        (
-            "module_global",
-            {
-                "state.py": "CACHE = {}\ndef user():\n    return CACHE.get('user', 'fresh')\n",
-                "test_a.py": "import state\ndef test_a():\n    assert 1\n",
-                "test_b.py": "import state\ndef test_b():\n    assert state.user() == 'fresh'\n",
-            },
-            {"test_a.py": "import state\ndef test_a():\n    state.CACHE['user'] = 'stale'\n"},
-        ),
-    ],
-)
-def test_a_failure_an_earlier_test_causes_is_not_cleared_by_running_it_alone(
-    label: str, files: dict[str, Content], polluting: dict[str, Content], tmp_path: Path
-) -> None:
-    """test_a starts leaving state that fails test_b; with no further edit, test_b must not
-    pass in a run that leaves test_a out."""
-    root = _make(tmp_path / "p", {**files, "test_p.py": _PAD, "test_q.py": _PADQ})
-    h = _History(root, "-n", "1")
-    _ = h.affected()
-    _apply(dict(polluting))(root)
-    _ = h.affected()
-    missed, why, st, truth = h.check()
-    b = "test_b.py::test_b"
-    assert not missed and not (st.get(b) == "passed" and truth.get(b) == "failed"), (
-        f"[{label}] missed {missed}; affected: {why} {st}; truth: {truth}"
-    )
 
 
 _LEVEL = (

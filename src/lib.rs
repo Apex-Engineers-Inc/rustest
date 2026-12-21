@@ -32,6 +32,7 @@ fn rust(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine::py::py_static_stdlib_allowlist, m)?)?;
     // `--affected`'s recorder, in a worker: the audit events it asked for, and no others.
     m.add_function(wrap_pyfunction!(engine::audit::py_audit_filter, m)?)?;
+    m.add_function(wrap_pyfunction!(engine::audit::py_call_filter, m)?)?;
 
     Ok(())
 }

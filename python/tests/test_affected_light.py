@@ -393,3 +393,24 @@ def test_the_engine_hands_the_recorder_only_the_audit_events_it_named() -> None:
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
+
+
+def test_the_engine_answers_for_a_lookup_that_is_in_no_module() -> None:
+    """Every ``getattr`` comes by the recorder; the engine asks it only about those that look
+    in a module, and about every other call."""
+    code = (
+        "import sys\n"
+        "from rustest import rust\n"
+        "seen = []\n"
+        "missing = sys.monitoring.MISSING\n"
+        "ask = rust.call_filter(lambda *args: seen.append(args[2:]) or 'asked', [getattr], missing)\n"
+        "assert ask(None, 0, getattr, object()) is None\n"
+        "assert ask(None, 0, getattr, sys) == 'asked'\n"
+        "assert ask(None, 0, getattr, missing) == 'asked'\n"
+        "assert ask(None, 0, len, object) == 'asked'\n"
+        "assert seen == [(getattr, sys), (getattr, missing), (len, object)], seen\n"
+        "assert rust.call_filter(None) is None\n"
+        "assert ask(None, 0, getattr, sys) is None\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr

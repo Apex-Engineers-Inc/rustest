@@ -47,13 +47,15 @@ def limit():
     return LIMIT
 '''
 
-TESTS = (
-    "import lib\n\n"
-    "def test_a():\n    assert lib.a() == 1\n\n"
-    "def test_b():\n    assert lib.b() == 2\n\n"
-    "def test_limit():\n    assert lib.limit() == 5\n\n"
-    "def test_size():\n    assert lib.Thing().size() == 4\n"
-)
+# One test file per check: a run is per file, so a file of its own is how a test is told apart.
+TESTS = {
+    "test_a.py": "import lib\n\ndef test_a():\n    assert lib.a() == 1\n",
+    "test_b.py": "import lib\n\ndef test_b():\n    assert lib.b() == 2\n",
+    "test_limit.py": "import lib\n\ndef test_limit():\n    assert lib.limit() == 5\n",
+    "test_size.py": "import lib\n\ndef test_size():\n    assert lib.Thing().size() == 4\n",
+}
+# Files that call nothing, so that a partial run is possible (more than half calling: everything).
+PADS = {f"test_pad{i}.py": _pad(1) for i in range(8)}
 FRESH = "\n\ndef fresh(x=None, *, y=LIMIT):\n    return x\n"
 ERROR = "\n\nclass LibError(Exception):\n    pass\n"
 UTIL = "def helper():\n    return 1\n"
@@ -81,8 +83,9 @@ class Case(NamedTuple):
     files: dict[str, Content] = {}
 
 
-A, B, LIM, SIZE = (f"test_lib.py::test_{name}" for name in ("a", "b", "limit", "size"))
+A, B, LIM, SIZE = (f"test_{name}.py::test_{name}" for name in ("a", "b", "limit", "size"))
 LOOKS = "test_looks.py::test_looks"
+KEEP_TESTS = {f"test_keep.py::test_{name}" for name in ("leaves", "plain")}
 HELPER = "test_util.py::test_helper"
 
 CASES: dict[str, Case] = {
@@ -289,10 +292,10 @@ CASES: dict[str, Case] = {
             )
         },
     ),
-    # The runner lists what a test class and its bases hold as it collects: every test's.
+    # A test class's bases are read as it collects: the file that inherits runs.
     "a_test_inherited_from_a_changed_header": Case(
         {"helpers.py": "class Base:\n    def test_n(self, n=4):\n        assert n == 3\n"},
-        None,
+        {"test_inh.py::TestInh::test_n"},
         {
             "helpers.py": "class Base:\n    def test_n(self, n=3):\n        assert n == 3\n",
             "test_inh.py": "from helpers import Base\n\nclass TestInh(Base):\n    pass\n",
@@ -461,34 +464,38 @@ CASES: dict[str, Case] = {
     # ---- a test is added: the file's business, whoever else is in it
     "test_added_beside_one_that_leaves_something": Case(
         {"test_keep.py": KEEP + "\ndef test_new():\n    assert lib.limit() == 5\n"},
-        {f"test_keep.py::test_{name}" for name in ("leaves", "plain", "new")},
+        KEEP_TESTS | {"test_keep.py::test_new"},
         {"test_keep.py": KEEP},
     ),
     "helper_added_beside_one_that_leaves_something": Case(
-        {"test_keep.py": KEEP + "\ndef helper():\n    return 1\n"}, None, {"test_keep.py": KEEP}
+        {"test_keep.py": KEEP + "\ndef helper():\n    return 1\n"},
+        KEEP_TESTS,
+        {"test_keep.py": KEEP},
     ),
     "the_test_that_leaves_something_under_another_mark": Case(
         {"test_keep.py": KEEP.replace("def test_leaves", "@pytest.mark.slow\ndef test_leaves")},
-        None,
+        KEEP_TESTS,
         {"test_keep.py": KEEP, "pytest.ini": "[pytest]\nmarkers = slow\n"},
     ),
     "test_added_where_another_file_looks_names_up": Case(
-        {"test_lib.py": TESTS + "\ndef test_zz():\n    assert lib.a()\n"},
-        {A, B, LIM, SIZE, "test_lib.py::test_zz", "test_scan.py::test_scan"},
+        {"test_a.py": TESTS["test_a.py"] + "\ndef test_zz():\n    assert lib.a()\n"},
+        {A, "test_a.py::test_zz", "test_scan.py::test_scan"},
         {
             "test_scan.py": "import sys\n\n"
             "def test_scan():\n"
-            '    held = dir(sys.modules["test_lib"])\n'
+            '    held = dir(sys.modules["test_a"])\n'
             '    assert not [name for name in held if name.startswith("test_" + "zz")]\n'
         },
     ),
     "new_function_and_a_test_that_imports_it": Case(
         {
             "lib.py": _lib(more=FRESH),
-            "test_lib.py": TESTS.replace("import lib\n", "import lib\nfrom lib import fresh\n")
+            "test_a.py": TESTS["test_a.py"].replace(
+                "import lib\n", "import lib\nfrom lib import fresh\n"
+            )
             + "\ndef test_fresh():\n    assert fresh(1) == 1\n",
         },
-        {A, B, LIM, SIZE, "test_lib.py::test_fresh"},
+        {A, "test_a.py::test_fresh"},
     ),
     # ---- a stated limit
     "the_modules_dict_read_directly": Case(
@@ -512,7 +519,7 @@ def test_a_change_outside_the_bodies_runs_the_tests_that_can_tell(
     label: str, tmp_path: Path
 ) -> None:
     case = CASES[label]
-    files: dict[str, Content] = {"lib.py": LIB, "test_lib.py": TESTS, "test_pad.py": _pad(12)}
+    files: dict[str, Content] = {"lib.py": LIB, **TESTS, **PADS}
     root = _make(tmp_path / "proj", {**files, **case.files})
     first, before = _rustest(root, "--affected", "-n", "1")
     assert "no record of a complete run" in first.stderr, first.stdout + first.stderr

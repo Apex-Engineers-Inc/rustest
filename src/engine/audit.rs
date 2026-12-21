@@ -1,4 +1,4 @@
-//! `--affected`'s audit hook, filtered before Python is called.
+//! `--affected`'s audit hook and its call callback, filtered before Python is called.
 //!
 //! Python tells every audit hook of every `id()`, attribute set and `compile`: hundreds of
 //! thousands of events in a large suite, of which the recorder wants the few that open a
@@ -123,4 +123,82 @@ pub fn py_audit_filter(
     installed?;
     CALLBACK.store(callback.into_ptr(), Ordering::Release);
     Ok(())
+}
+
+/// What looks a name up (`getattr`, `object.__setattr__`, ...) and `sys.monitoring.MISSING`,
+/// by address: set once, by the first call. Their references are never given back.
+static LOOKUPS: OnceLock<(Vec<usize>, usize)> = OnceLock::new();
+/// The recorder's callback for a call that is about to be made, or null.
+static CALLED: AtomicPtr<ffi::PyObject> = AtomicPtr::new(std::ptr::null_mut());
+
+/// `sys.monitoring`'s `CALL` callback: `(code, offset, callable, first argument)`.
+///
+/// A name looked up on an object or a class is nothing the recorder keeps, yet the place
+/// has to be asked every time: the next thing looked at there may be a module. That is most
+/// of the calls it is told of (every `getattr` there is), so they are answered here.
+unsafe extern "C" fn called(
+    _module: *mut ffi::PyObject,
+    args: *mut *mut ffi::PyObject,
+    count: ffi::Py_ssize_t,
+) -> *mut ffi::PyObject {
+    if count == 4 {
+        if let Some((lookups, missing)) = LOOKUPS.get() {
+            let (target, first) = (*args.add(2), *args.add(3));
+            if first as usize != *missing
+                && lookups.contains(&(target as usize))
+                && ffi::PyModule_Check(first) == 0
+            {
+                return ffi::Py_NewRef(ffi::Py_None());
+            }
+        }
+    }
+    let callback = CALLED.load(Ordering::Acquire);
+    if callback.is_null() {
+        return ffi::Py_NewRef(ffi::Py_None());
+    }
+    ffi::PyObject_Vectorcall(callback, args, count as usize, std::ptr::null_mut())
+}
+
+/// The function to register for `sys.monitoring`'s `CALL` event in place of `callback`: it
+/// answers `None` for a call of one of `lookups` whose first argument is no module (and is
+/// not `missing`), and asks `callback` for every other. `None` ends it.
+#[pyfunction]
+#[pyo3(name = "call_filter", signature = (callback, lookups=Vec::new(), missing=None))]
+pub fn py_call_filter(
+    py: Python<'_>,
+    callback: Option<Py<PyAny>>,
+    lookups: Vec<Py<PyAny>>,
+    missing: Option<Py<PyAny>>,
+) -> PyResult<Option<Py<PyAny>>> {
+    static DEFINITION: OnceLock<usize> = OnceLock::new();
+    let Some(callback) = callback else {
+        CALLED.store(std::ptr::null_mut(), Ordering::Release);
+        return Ok(None);
+    };
+    LOOKUPS.get_or_init(|| {
+        (
+            lookups.into_iter().map(|o| o.into_ptr() as usize).collect(),
+            missing.map_or(0, |o| o.into_ptr() as usize),
+        )
+    });
+    CALLED.store(callback.into_ptr(), Ordering::Release);
+    let definition = *DEFINITION.get_or_init(|| {
+        Box::into_raw(Box::new(ffi::PyMethodDef {
+            ml_name: c"called".as_ptr(),
+            ml_meth: ffi::PyMethodDefPointer {
+                PyCFunctionFast: called,
+            },
+            ml_flags: ffi::METH_FASTCALL,
+            ml_doc: std::ptr::null(),
+        })) as usize
+    });
+    // SAFETY: the definition lives for the process; this thread is attached (`py`).
+    let function = unsafe {
+        ffi::PyCFunction_NewEx(
+            definition as *mut ffi::PyMethodDef,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    unsafe { Bound::from_owned_ptr_or_err(py, function) }.map(|f| Some(f.unbind()))
 }

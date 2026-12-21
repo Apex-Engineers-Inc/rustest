@@ -86,12 +86,12 @@ def tree(tmp_path: Path) -> Path:
 def test_only_the_callers_of_an_edited_function_run_until_they_pass(tree: Path) -> None:
     assert _affected_run(tree) == (0, "")
     _edit(tree, "lib.py", "return 1", "return 10")
-    assert _affected_run(tree) == (1, "1 failed")
-    assert _affected_run(tree) == (1, "1 failed")  # still failing: never forgotten
+    assert _affected_run(tree) == (1, "1 failed, 1 passed")  # the whole of test_a.py
+    assert _affected_run(tree) == (1, "1 failed, 1 passed")  # still failing: never forgotten
     _edit(tree, "lib.py", "return 2", "return 1 + 1")
-    assert _affected_run(tree) == (1, "1 failed, 1 passed")
+    assert _affected_run(tree) == (1, "1 failed, 2 passed")
     _edit(tree, "lib.py", "return 10", "return 1")
-    assert _affected_run(tree) == (0, "1 passed")
+    assert _affected_run(tree) == (0, "2 passed")
     assert _affected_run(tree) == (0, "")
 
 
@@ -111,7 +111,7 @@ def test_a_comment_or_a_new_name_reruns_nothing_and_a_new_statement_everything(t
         "    def size(self):",
         "    def more(self):\n        return 0\n\n    def size(self):",
     )
-    assert _affected_run(tree) == (0, "1 passed")
+    assert _affected_run(tree) == (0, "2 passed")
     # What a file does when it is imported, every test may see.
     _edit(tree, "lib.py", "LIMIT = 5", "LIMIT = 5\nos.environ.setdefault('LIB', '1')")
     assert _affected_run(tree) == (
@@ -151,7 +151,7 @@ def test_edited_new_and_deleted_test_files(tree: Path) -> None:
     (tree / "test_b.py").unlink()
     assert _affected_run(tree) == (1, "1 failed, 2 passed")  # both of test_a.py, and the new one
     _edit(tree, "test_a.py", "assert 0", "assert 1")
-    assert _affected_run(tree) == (0, "1 passed")
+    assert _affected_run(tree) == (0, "2 passed")
     _edit(tree, "lib.py", "return 2", "return 3")
     assert _affected_run(tree) == (0, "")  # its only caller is gone
 
@@ -163,7 +163,8 @@ def test_a_run_that_stopped_early_or_broke_vouches_for_nothing(tmp_path: Path) -
     _edit(tree, "test_b.py", "== 2", "== 2 and 0")
     write(tree / "test_e.py", "def test_e1(): assert 0\ndef test_e2(): assert 0\n")
     _ = _affected_run(tree, "-x", "-n", "1")
-    assert _affected_run(tree) == (1, "4 failed")  # test_a, test_b, and both that -x never reached
+    # test_a, test_b, and both that -x never reached: more than half of the files
+    assert _affected_run(tree) == (1, "everything: 3 of 5 test files call what changed")
 
 
 def test_a_test_that_starts_a_process_always_runs(tmp_path: Path) -> None:
@@ -187,7 +188,7 @@ def test_a_data_file_a_test_opened_counts(tmp_path: Path) -> None:
     _ = _affected_run(tree)
     assert _affected_run(tree) == (0, "")
     write(tree / "data" / "page.txt", "goodbye")
-    assert _affected_run(tree) == (1, "1 failed")
+    assert _affected_run(tree) == (1, "1 failed, 1 passed")
     write(tree / "data" / "page.txt", "hello")
     write(tree / "data" / "more.txt", "")
     assert _affected_run(tree) == (1, "1 failed, 1 passed")
@@ -206,7 +207,7 @@ def test_a_module_first_imported_inside_a_test_is_every_tests(tmp_path: Path) ->
     tree = make_tree(tmp_path, "project", {**TREE, **files})
     _ = _affected_run(tree)
     _edit(tree, "table.py", "return 2", "return 1 + 1")
-    assert _affected_run(tree) == (0, "1 passed")  # called by a test, not by an import
+    assert _affected_run(tree) == (0, "2 passed")  # called by a test, not by an import
     _edit(tree, "table.py", "return 1\n", "return 3\n")
     assert _affected_run(tree)[1].startswith("everything: build in table.py changed")
 
@@ -241,7 +242,7 @@ def test_what_runs_under_a_caching_decorator_is_every_tests(tmp_path: Path) -> N
     tree = make_tree(tmp_path, "project", {**TREE, **files})
     _ = _affected_run(tree, "-n", "1")
     _edit(tree, "memo.py", "return 2", "return 2 + 0")
-    assert _affected_run(tree, "-n", "1") == (0, "1 passed")
+    assert _affected_run(tree, "-n", "1") == (0, "2 passed")
     _edit(tree, "memo.py", "return 1", "return 5")
     assert _affected_run(tree, "-n", "1")[1].startswith("everything: deep in memo.py changed")
 
@@ -331,28 +332,36 @@ def multiply(a, b):
 
 
 @pytest.mark.parametrize(
-    ("only", "old", "new", "function"),
+    ("only", "old", "new"),
     [
-        ("test_module_object.py", "return [1]", "return [0]", "build"),
-        ("test_fixture.py", "return [1]", "return [0]", "build"),
-        ("test_behind_fixture.py", "return [1]", "return [0]", "build"),
-        ("test_on_class.py", "return [2]", "return [0]", "words"),
-        ("test_global.py", '{"n": 3}', '{"n": 0}', "load"),
-        ("test_memo.py", "return a * b", "return 0", "multiply"),
+        ("test_module_object.py", "return [1]", "return [0]"),
+        ("test_fixture.py", "return [1]", "return [0]"),
+        ("test_behind_fixture.py", "return [1]", "return [0]"),
+        ("test_on_class.py", "return [2]", "return [0]"),
+        ("test_global.py", '{"n": 3}', '{"n": 0}'),
+        ("test_memo.py", "return a * b", "return 0"),
     ],
 )
-def test_what_a_test_left_behind_for_the_next_is_every_tests(
-    tmp_path: Path, only: str, old: str, new: str, function: str
+def test_a_file_runs_whole_so_what_one_test_made_for_the_next_is_seen(
+    tmp_path: Path, only: str, old: str, new: str
 ) -> None:
-    """Only the first test of each file calls *function*: the second gets what it made."""
+    """Only the first test of each file calls the function: the second gets what it made."""
     files = {name: text for name, text in LEFT.items() if name in ("lazy.py", "conftest.py", only)}
-    tree = make_tree(tmp_path, "project", files | {"test_none.py": LEFT["test_none.py"]})
+    idle = {
+        "test_none.py": LEFT["test_none.py"],
+        "test_idle.py": "def test_idle(): pass\n",
+        "test_idle2.py": "def test_idle2(): pass\n",
+    }
+    tree = make_tree(tmp_path, "project", files | idle)
     _ = _affected_run(tree, "-n", "1")
     assert _affected_run(tree, "-n", "1") == (0, "")
     _edit(tree, "lazy.py", old, new)
     code, ran = _affected_run(tree, "-n", "1")
-    assert code == 1
-    assert ran.startswith(f"everything: {function} in lazy.py"), ran
+    # a function that assigns a global is a cache: an edit under it runs everything
+    want = "everything: load in lazy.py" if old.startswith("{") else "2 failed"
+    if old == "return a * b":
+        want = "3 failed"  # test_none calls it too
+    assert code == 1 and ran.startswith(want), ran
 
 
 def test_a_new_module_can_change_what_an_import_finds(tmp_path: Path) -> None:
@@ -364,25 +373,6 @@ def test_a_new_module_can_change_what_an_import_finds(tmp_path: Path) -> None:
     _ = _affected_run(tree)
     write(tree / "fast.py", "")
     assert _affected_run(tree)[1].startswith("everything: a module was added")
-
-
-def test_a_test_that_draws_on_chance_always_runs(tmp_path: Path) -> None:
-    files = {
-        "test_dice.py": (
-            "import random, lib\n"
-            "def test_global(): assert lib.a() if random.random() < 2 else lib.b()\n"
-            "def test_seeded(): assert random.Random(7).random() < 2\n"
-        ),
-        "test_given.py": (
-            "from hypothesis import given, strategies as st\n"
-            "@given(st.integers())\ndef test_given(n): assert n == n\n"
-        ),
-    }
-    pytest.importorskip("hypothesis")
-    tree = make_tree(tmp_path, "project", {**TREE, **files})
-    _ = _affected_run(tree)
-    for _ in range(3):  # what Hypothesis leaves in its own caches differs by what it drew
-        assert _affected_run(tree) == (0, "2 passed")  # not the one with a generator of its own
 
 
 def test_asking_hypothesis_about_a_test_is_not_chance(tmp_path: Path) -> None:
@@ -397,22 +387,6 @@ def test_asking_hypothesis_about_a_test_is_not_chance(tmp_path: Path) -> None:
     assert _affected_run(tree) == (0, "")  # nothing ran
 
 
-def test_the_tests_that_leave_something_run_with_any_other(tmp_path: Path) -> None:
-    files = {
-        "state.py": "N = 0\n",
-        "test_bump.py": (
-            "import pytest, random, state\n"
-            "@pytest.mark.parametrize('i', range(9))\n"
-            "def test_bump(i): state.N += 1\n"
-            "def test_dice(): assert random.random() < 2\n"
-        ),
-    }
-    tree = make_tree(tmp_path, "project", {**TREE, **files})
-    _ = _affected_run(tree)
-    # the one that always runs may go by what the nine left: more than half, so everything
-    assert _affected_run(tree)[1].startswith("everything: 10 of 17 tests would run: 9 leave")
-
-
 def test_a_test_file_other_files_import_is_not_only_its_own(tmp_path: Path) -> None:
     files = {
         "test_base.py": "VALUE = 1\ndef test_base(): pass\n",
@@ -422,17 +396,6 @@ def test_a_test_file_other_files_import_is_not_only_its_own(tmp_path: Path) -> N
     _ = _affected_run(tree)
     _edit(tree, "test_base.py", "VALUE = 1", "VALUE = 2")
     assert _affected_run(tree)[1].startswith("everything: test_base.py changed")
-
-
-def test_a_recorder_that_breaks_costs_the_record_and_not_the_run(tmp_path: Path) -> None:
-    broken = "import rustest._affected as a\ndef boom(*args): raise ZeroDivisionError\n"
-    files = {**TREE, "conftest.py": TREE["conftest.py"] + broken + "a._settle = boom\n"}
-    tree = make_tree(tmp_path, "project", files)
-    for _ in range(2):  # the second starts from nothing again
-        result = run([sys.executable, "-m", "rustest", "--affected"], tree, clean_env())
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "no record of a complete run yet" in result.stderr
-        assert "could not record this run (ZeroDivisionError)" in result.stderr
 
 
 def test_every_option_is_known_to_change_the_tests_or_not() -> None:

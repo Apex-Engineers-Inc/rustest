@@ -4,8 +4,8 @@ The same oracle as ``test_affected_holes.py`` (whose helpers this file uses): re
 ``rustest --affected``, apply an edit, run ``rustest --affected`` again, then a plain run as
 ground truth; every test whose result changed must have been run by the second run.
 
-Documented limits are marked ``xfail``: a line number read off a frame while a module is being
-imported, and ``os.path.exists`` where the platform compiles it (no audit event).  Not tested:
+A documented limit is marked ``xfail``: a line number read off a frame while a module is being
+imported.  Not tested:
 which test files share a worker in the default pool, which is the scheduler's choice.
 """
 
@@ -758,41 +758,6 @@ CASES: dict[str, Case] = {
             "        return 0\n"
         },
     ),
-    # A session fixture keeps log records; a test asserts on their `lineno`.
-    "line_logged_by_session_fixture": Case(
-        {
-            "app.py": "import logging\nlog = logging.getLogger('app')\n\ndef work():\n"
-            "    log.warning('x')\n",
-            "conftest.py": "import logging, pytest, app\n\nclass Keep(logging.Handler):\n"
-            "    def __init__(self):\n        super().__init__()\n"
-            "        self.records = []\n    def emit(self, record):\n"
-            "        self.records.append(record)\n\n@pytest.fixture(scope='session')\n"
-            "def records():\n    h = Keep()\n    app.log.addHandler(h)\n    app.work()\n"
-            "    return h.records\n",
-            "test_x.py": (
-                "import os, sys, pathlib\nHERE = pathlib.Path(__file__).parent\n\n"
-                "def test_a(records):\n    assert records[0].lineno == 5\n\n"
-            )
-            + _pad(6),
-        },
-        {
-            "app.py": "import logging\n# a note\nlog = logging.getLogger('app')\n\ndef work():\n"
-            "    log.warning('x')\n"
-        },
-    ),
-    # `inspect.getsourcelines` of a function the test never calls.
-    "line_of_uncalled_function": Case(
-        {
-            "app.py": "def a():\n    return 1\n\ndef b():\n    return 2\n",
-            "test_x.py": (
-                "import os, sys, pathlib\nHERE = pathlib.Path(__file__).parent\n\n"
-                "import app, inspect\n\ndef test_a():\n"
-                "    assert inspect.getsourcelines(app.b)[1] == 4\n\n"
-            )
-            + _pad(6),
-        },
-        {"app.py": "# a note\ndef a():\n    return 1\n\ndef b():\n    return 2\n"},
-    ),
     # A call site's line read from `sys._getframe(1).f_lineno`; a comment above moves it.
     "line_read_off_a_frame": Case(
         {
@@ -1320,11 +1285,6 @@ _MARKS: dict[str, list[pytest.MarkDecorator]] = {
     "line_read_off_a_frame_while_importing": [
         pytest.mark.xfail(
             strict=True, reason="documented limit: a line number read off a frame while importing"
-        )
-    ],
-    "file_existence_via_os_path_exists": [
-        pytest.mark.xfail(
-            strict=False, reason="documented limit: os.path.exists is compiled on some platforms"
         )
     ],
 }

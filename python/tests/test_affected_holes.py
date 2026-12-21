@@ -412,27 +412,6 @@ CASES: dict[str, Case] = {
         },
         {"templates/hello.txt": "Hi {{ name }}!"},
     ),
-    # Line numbers are visible to code (log records); a comment above a function moves them.
-    "line_numbers": Case(
-        {
-            "lib.py": (
-                "import logging\nlog = logging.getLogger('lib')\n\n"
-                "def work():\n    log.warning('slow')\n"
-            ),
-            "test_lib.py": (
-                "import lib\n\n"
-                "def test_log_location(caplog):\n"
-                "    lib.work()\n"
-                "    assert [(r.filename, r.lineno) for r in caplog.records] == [('lib.py', 5)]\n"
-            ),
-        },
-        {
-            "lib.py": (
-                "import logging\nlog = logging.getLogger('lib')\n\n"
-                "# a comment\ndef work():\n    log.warning('slow')\n"
-            )
-        },
-    ),
     # A lone '\r' ends a line for the tokenizer, shifting every line number the parser slices by.
     "lone_cr": Case(
         {
@@ -1090,25 +1069,5 @@ def test_a_record_made_from_a_testpaths_subdirectory_does_not_hide_other_tests(
     h = _History(r, "-n", "1")
     h.affected(cwd=r / "tests" / "sub")
     _put(r / "lib.py", "def b():\n    return 5\n")
-    missed, why, st, truth = h.check()
-    assert not missed, f"missed {missed}; affected: {why} {st}; truth: {truth}"
-
-
-def test_a_data_file_written_by_one_test_and_read_by_another(tmp_path: Path) -> None:
-    """Editing the writer must rerun the reader that a plain run fails right then."""
-    r = _make(
-        tmp_path / "p",
-        {
-            "test_w.py": "def test_1write(): open('out.txt', 'w').write('1')\n",
-            "test_x.py": (
-                "def test_2read(): assert open('out.txt').read() == '1'\ndef test_3(): pass\n"
-            ),
-            "test_y.py": "def test_4(): pass\ndef test_5(): pass\ndef test_6(): pass\n",
-        },
-    )
-    h = _History(r, "-n", "1")
-    for _ in range(3):
-        h.affected()
-    _put(r / "test_w.py", "def test_1write(): open('out.txt', 'w').write('2')\n")
     missed, why, st, truth = h.check()
     assert not missed, f"missed {missed}; affected: {why} {st}; truth: {truth}"

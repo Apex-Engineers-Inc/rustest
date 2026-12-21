@@ -170,3 +170,15 @@ def run(
     ``pytest_fallback``, with every other field describing nothing (``tests`` empty).
     """
     ...
+
+def call_filter(
+    callback: Callable[..., object] | None,
+    lookups: Sequence[object] = ...,
+    missing: object = ...,
+) -> Callable[..., object] | None:
+    """The callable to register for ``sys.monitoring``'s ``CALL`` event in place of *callback*.
+
+    It answers ``None`` itself for a call of one of *lookups* (``getattr``, ``hasattr``, ...)
+    whose first argument is neither a module nor *missing*, and asks *callback* about every
+    other call; ``None`` ends it.  ``--affected``'s recorder: see ``audit_filter``.
+    """

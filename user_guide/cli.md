@@ -87,11 +87,13 @@ It is a selection for the loop of editing and running. Run the whole suite, with
   the files they opened, the paths they asked about (`os.path.exists`, `Path.is_file`,
   `os.stat`) and the directories they listed, in the project or outside it.
 - **A change to a name runs the test files that use the name.** A new function, class,
-  constant or import, a changed signature, default or docstring, a new or changed method:
-  these change what a name means, not what a file does when it is imported. The test files
-  that run are those that call code naming it (`helper`, `module.helper`, `"helper"` in a
-  string) and those that look names up as they run (`getattr`, `dir`, `vars`, `eval`, a format
-  template or pickled data read from a file). A comment or a reformat runs nothing.
+  constant or import, a changed signature, default or docstring: these change what a name
+  means, not what a file does when it is imported. The test files that run are those that call
+  code naming it (`helper`, `module.helper`, `"helper"` in a string) and those that look names
+  up in its module as they run (`getattr(module, ...)`, `dir`, `vars`, `eval`, a format
+  template or pickled data read from a file). A new, removed or changed method runs the test
+  files that call code naming its class or a subclass, and the test files with a test class
+  under it. A comment or a reformat runs nothing.
 - **Everything runs** when a change cannot be pinned on single test files: a statement a file
   runs when it is imported, a decorator of your own (or a name in the annotations of a
   function under one), a class's bases, an import that is not sure to work or that loads a
@@ -102,8 +104,10 @@ It is a selection for the loop of editing and running. Run the whole suite, with
   change that half the test files or more call, or a change of Python, rustest or the
   installed packages. The line on stderr names the reason.
 - **Always run:** a test file with a test that failed, and one that starts a program which
-  may run your code (Python, a shell, a script, a program in the project). A tool such as
-  `git` does not count.
+  may run your code (Python, a shell, a script, a command installed in the environment). A
+  tool such as `git` does not count, and a compiled program kept in the project counts as a
+  file the tests read. So does a test file whose code hands a file check to another function
+  (`filter(os.path.isfile, paths)`): which paths it asks about cannot be seen.
 - **Tests that depend on each other:** like `--lf`, `-k` and `-n`, `--affected` expects a
   test's result not to depend on which tests ran before it, and does not check. The tests of
   one file always run together. A test that passes only because of what a test in another

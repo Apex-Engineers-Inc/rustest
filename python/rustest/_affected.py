@@ -21,8 +21,9 @@ an attribute or in a string, and those that looked names up in its module as the
 (:data:`_NAMES`: ``getattr``, ``dir``, ``vars``, ``eval``; text, a format template or pickled
 data not written in the code finds names anywhere, and so does a place that goes through
 module after module, :data:`_SCAN`).  A method that is new, gone or other than it was is its
-class's users' to tell: every test file that ran code naming the class, or a class under it
-(no lookup on an object or a class is recorded).  Nothing there is taken on trust: a new
+class's users' to tell: every test file that ran code naming the class, or a class under it,
+and every test file with a class under it (a test class is the runner's to make, and no code
+names it).  No lookup on an object or a class is recorded.  Nothing there is taken on trust: a new
 header must be sure to evaluate, a new import sure to work and to start no module of the
 project where none started (:meth:`Record._bring`, :meth:`Record._early`), by the names the
 workers imported files under.
@@ -33,7 +34,8 @@ a decorator that is not the runner's, to anything beside the bodies of a file wi
 imports, or to the order of a file's definitions and imports; to a function called while
 importing or collecting, by a fixture of the session or of a package (its teardown too), or
 under something that keeps what it made for the test files after the first
-(:func:`_keeps_it`: a decorator named like a cache, a function that gives a global a value);
+(:func:`_keeps_it`: something named like a cache around it, under whatever name; a function
+that gives a global a value);
 to a function under a decorator of the project's that no test was seen to call (the decorator
 may run a copy of it); a module that came or went where an import looks; a config file, the
 installed packages, ``PYTHONPATH``, Python or rustest.  A test file's own tests and imports
@@ -43,16 +45,18 @@ call: half of them or more is everything.
 
 Always run: a test file one of whose tests failed; one that starts a program which may run the
 project's code (another Python, a shell, a script, a program of this environment's or one
-handed a path in the project: the code that runs there is not seen); one for which nothing
-could be recorded.  A compiled program kept in the project (a server its tests start) counts
+handed a path in the project: the code that runs there is not seen); one whose code hands
+a function that asks about files to another (``filter(os.path.isfile, paths)``: what it is
+asked there is not seen); one for which nothing could be recorded.  A compiled program kept in the project (a server its tests start) counts
 as a file they read.
 
 A file a test file's tests opened through Python counts like a function they called, by its
 time and size, in the project or outside it (not in an installed package, nor one the run made
 or wrote itself); so does a path they asked about without opening it (``os.stat``,
 ``os.path.exists``, ``pathlib``), by whether it is there, and a directory they listed, by its
-names.  A file written while the tests ran, by something not seen, is not known to be what
-they read, and its test files run again.
+names.  A file of the project written while the tests ran, by something not seen, is not
+known to be what they read, and its test files run again; one outside the project is taken
+for what a program of the run's made, and goes by how it was left.
 
 A run of some test files that loads a module no run of everything had loaded is followed by
 everything (:meth:`Record.update`).
@@ -63,8 +67,8 @@ Like ``--lf``, ``-k`` and ``-n``, it takes a test's result not to depend on the 
 that ran before it in the same worker.  Nothing checks that: a test that passes only with
 what another file's test left behind (a global, a registry, the environment, a file) is
 skipped, or run without it, like any other.  What is kept on purpose is seen only as said
-above: a cache under another name, one kept in a dictionary, on a class or on an object that
-lives on (a ``cached_property`` of a long-lived object), is not, and the test files after the
+above: a cache whose name does not say so, one kept in a dictionary, on a class or on an
+object that lives on (a ``cached_property`` of a long-lived object), is not, and the test files after the
 first are not tied to what filled it.
 
 Not seen either: environment variables set outside the run; files read by C code without
@@ -75,7 +79,9 @@ attribute (:data:`_LINE_ATTRS`); a name read straight out of a namespace
 function passed around (``map(getattr, ...)`` is seen, a call of ``g = getattr`` handed on
 twice is not); a module imported by a name put together at run time; a test whose calls
 differ from run to run by themselves (Hypothesis, ``random``, hash order, the time); what a
-thread that outlives its test file runs later (recorded as the later file's); edits inside
+thread that outlives its test file runs later (recorded as the later file's); a function
+that asks about files, handed to another by installed code or as anything but its first
+argument; a file outside the project edited while the tests that read it run; edits inside
 installed packages, a project linked into ``site-packages`` among them; an edit to a file
 that keeps its size and its time and is older than :data:`_RACY`; a program that finds the
 project by itself, with no path of it on its command line; a program that appears on the
@@ -139,6 +145,8 @@ _TOOLS: Final = frozenset(
 _UNLISTED: Final = _TOOLS | {"node_modules", ".coverage", ".idea", ".vscode", ".DS_Store"}
 #: The paths that are never what they were: a test file that has one always runs.
 _ALWAYS: Final = (_PROCESS,)
+#: ... and of one that hands a function which asks about files (``os.path.exists``) to another.
+_ASKS: Final = "asks"
 #: The name recorded, in place of a function's, for a file opened as data.
 _OPENED: Final = "<opened>"
 #: The name recorded, in place of a function's, for a module of the project in which a name was
@@ -436,18 +444,64 @@ def _own(path: str) -> bool:
     return False
 
 
+#: Per module namespace (by ``id``): how many names it had when looked through, and the code
+#: (by ``id``) of every function something named like a cache is around there.
+_around: dict[int, tuple[int, set[int]]] = {}
+
+
+def _wrapped(scope: dict[str, Any]) -> set[int]:
+    """The code of the functions that something named like a cache, bound in the module of
+    *scope* or in a class of it, is around: ``load = lru_cache(_load)``, under any name."""
+    known = _around.get(id(scope))
+    if known is not None and known[0] == len(scope):
+        return known[1]
+    codes: set[int] = set()
+    values = list(scope.values())
+    for value in list(values):
+        if isinstance(value, type) and value.__module__ == scope.get("__name__"):
+            values.extend(_class_dict(value).values())
+    function = type(_wrapped)
+    for value in values:
+        kind = type(value)
+        if kind in (classmethod, staticmethod):
+            value = value.__func__
+            kind = type(value)
+        if kind is function:
+            around = value.__code__
+            name = f"{around.co_filename} {around.co_qualname}".lower()
+            inner = [value.__dict__.get("__wrapped__")]
+            inner += [cell.cell_contents for cell in value.__closure__ or () if _filled(cell)]
+        elif kind is type or kind.__module__ == "builtins":
+            continue  # (asked nothing: an object of the project's may answer with code)
+        else:
+            name = f"{kind.__module__}.{kind.__qualname__}".lower()
+            inner = [getattr(value, "__wrapped__", None)] if "functools" in name else []
+        if "property" not in name and any(word in name for word in _KEEPING):
+            codes.update(id(f.__code__) for f in inner if type(f) is function)
+    _around[id(scope)] = (len(scope), codes)
+    return codes
+
+
+def _filled(cell: Any) -> bool:
+    try:
+        _ = cell.cell_contents
+    except ValueError:
+        return False
+    return True
+
+
 def _keeps_it(code: CodeType, scope: dict[str, Any]) -> bool:
     """Does the function of *code*, in the module of *scope*, keep what it makes for later
     callers?  Under a decorator named like a cache: what its name is bound to is not the
     function but something of such a name around it.  Or it gives a global a value (a
     settings object, a connection, built when first asked for).
 
-    ponytail: by name, and by the ``global`` statement; a cache under another name, one kept
-    in a dictionary or on a class, and what an object holds for as long as it lives (a
+    ponytail: by name, and by the ``global`` statement; a cache whose name does not say so, one
+    kept in a dictionary or on a class, and what an object holds for as long as it lives (a
     ``cached_property``, an attribute set at the first call) are not seen: the test files
     after the first get the value without the call.
     """
-    if _STORES in code.co_code[::2]:
+    if _STORES in code.co_code[::2] or id(code) in _wrapped(scope):
         return True
     found: object = None
     held: dict[str, Any] | None = scope
@@ -606,6 +660,24 @@ def start(rootdir: str) -> bool:
             _fail()
             return DISABLE
 
+    def resumed(code: CodeType, _offset: int) -> Any:
+        """A generator or a coroutine goes on: it may have started for another test file."""
+        try:
+            epoch = _epoch
+            known = seen.get(id(code))
+            if known is None:
+                known = seen[id(code)] = classify(code)
+            if known[1] >= 0:
+                _current.add(known[1])
+            return DISABLE if epoch == _epoch else None
+        except Exception:  # noqa: BLE001 - never the test's problem
+            _fail()
+            return DISABLE
+
+    def thrown(code: CodeType, _offset: int, _exception: BaseException) -> None:
+        """... or is closed, or handed an exception (an event that cannot be turned off)."""
+        _ = resumed(code, _offset)
+
     def enter(code: CodeType, number: int) -> Any:
         """A cached function or an import starts under a test or a wide fixture: the tests
         after this get what it makes without the call, so what runs until it ends is theirs
@@ -751,12 +823,15 @@ def start(rootdir: str) -> bool:
         return False
 
     watched = _STARTED | {
-        *("open", "os.listdir", "os.scandir", "os.mkdir", "shutil.copyfile", "sqlite3.connect")
+        *("open", "os.listdir", "os.scandir", "os.mkdir", "shutil.copyfile", "sqlite3.connect"),
+        "_winapi.CopyFile2",  # what `shutil.copy2` and `copytree` copy with on Windows
     }
     #: What somebody read or asked about, by its path (as it was asked for too, an absolute
     #: one): its number, or -1 for none of the project's business.  A source file under `*`
     #: (who reads it decides), a listing under `/`.
     quick: dict[str, int] = {}
+    #: ... and what somebody asked about without reading it, as it was asked for.
+    asked: dict[str, int] = {}
     reading = frozenset({"r", "rb", "rt"})
 
     def met(path: str, key: str, how: str) -> int:
@@ -829,7 +904,7 @@ def start(rootdir: str) -> bool:
                         _mine.add(path)
                 if not reads:
                     return
-            elif event == "shutil.copyfile":
+            elif event in ("shutil.copyfile", "_winapi.CopyFile2"):
                 if len(args) > 1 and isinstance(args[1], (str, bytes, os.PathLike)):
                     _mine.add(_real(_fsdecode(args[1])))
             elif event == "sqlite3.connect":
@@ -879,7 +954,10 @@ def start(rootdir: str) -> bool:
         f
         for f in (
             *(getattr(os, name, None) for name in ("stat", "lstat", "access")),
-            *(getattr(os.path, name, None) for name in ("exists", "isfile", "isdir", "lexists")),
+            *(
+                getattr(os.path, name, None)
+                for name in ("exists", "isfile", "isdir", "lexists", "islink", "isjunction")
+            ),
         )
         if type(f) is builtin
     )
@@ -955,9 +1033,18 @@ def start(rootdir: str) -> bool:
             else:
                 dull = kind not in slots or cast("Any", target).__name__ not in asking_all
             if dull:
-                if type(first) is builtin and first in looking:
-                    _current.add(_number(anywhere))  # looks later, where this cannot see
+                if type(first) is builtin:
+                    if first in looking:
+                        _current.add(_number(anywhere))  # looks later, where this cannot see
+                    elif first in asking and _placed.get(code.co_filename, "")[:1] not in "<?":
+                        # `filter(os.path.isfile, paths)`: asks later, of what cannot be seen.
+                        # ponytail: in the project's code only, whose test files then run
+                        # every time; by the paths, if the engine ever sees a call made in C
+                        _current.add(_number((_PROCESS, _ASKS, "")))
                 return DISABLE if epoch == _epoch else None
+            if kind is builtin and type(template := cast("Any", target).__self__) is str:
+                if template in code.co_consts:
+                    return None  # `"...".format(...)`, as below: the commonest of these
             if kind is builtin and target in asking:
                 name = code.co_filename
                 if name.startswith(("<frozen importlib", package)) or name == which:
@@ -966,7 +1053,7 @@ def start(rootdir: str) -> bool:
                     # started is seen as that).
                     return DISABLE
                 if type(first) is str:
-                    number = quick.get(first)
+                    number = asked.get(first)
                     if number is not None:
                         if number >= 0:
                             _current.add(number)
@@ -976,16 +1063,18 @@ def start(rootdir: str) -> bool:
                 elif not isinstance(first, (bytes, os.PathLike)):
                     return None  # a file that is open already
                 path = _real(_fsdecode(first))
-                if path.endswith((".py", ".pyc")):
+                if path.endswith((".py", ".pyc")) or _scratch(path):
                     # ponytail: a source file is gone by as code; one only asked about (is
-                    # it there, how long is it) is not seen
+                    # it there, how long is it) is not seen.  Nor is what is in the system's
+                    # temporary directory from before the run: that changes by itself
+                    # (another run's folders, which a fixture sweeps).
                     number = -1
                 elif machinery(False):
                     return None
                 else:
                     number = met(path, path, "")
                 if type(first) is str and os.path.isabs(first):
-                    quick[first] = number
+                    asked[first] = number  # (not `quick`: what a file holds still counts)
                 return None
             if kind is builtin and target in looking:
                 if code.co_filename == this or code.co_filename.startswith("<frozen importlib"):
@@ -1016,7 +1105,9 @@ def start(rootdir: str) -> bool:
                     # for it in a module, and is held to its methods by that (`_narrow`:
                     # ``used``).  In a module, a lookup finds what nobody names.
                     # (Never `isinstance`: that asks the object, which may answer with code.)
-                    return DISABLE if epoch == _epoch else None
+                    # Asked again: the next thing looked at here may be a module.  (The
+                    # engine answers this one before Python is called: `call_filter`.)
+                    return None
                 return look(code, _offset, first, epoch)
             if kind is builtin and target in running:
                 # Text run as code finds the names of the module it is run in, which is the
@@ -1037,7 +1128,7 @@ def start(rootdir: str) -> bool:
                 owner = getattr(target, "__self__", missing)
                 thing = first if owner is missing else owner
                 if not issubclass(type(thing), ModuleType):
-                    return DISABLE if epoch == _epoch else None
+                    return None
                 return look(code, _offset, thing, epoch)
             if target is loads and type(first) in (bytes, bytearray):
                 # Data names a class by its module: none of the project's, none looked up.
@@ -1065,7 +1156,7 @@ def start(rootdir: str) -> bool:
                     template = getattr(target, "__self__", None)
                 if type(template) is str:
                     if template in code.co_consts:
-                        return DISABLE if epoch == _epoch else None
+                        return None  # the next one through here may not be written there
                     if _FIELD.search(template):
                         _current.add(_number(anywhere))
                         return DISABLE if epoch == _epoch else None
@@ -1082,8 +1173,22 @@ def start(rootdir: str) -> bool:
             continue
         _ = monitoring.register_callback(tool, events.PY_START, started)
         _ = monitoring.register_callback(tool, events.PY_RETURN, returned)
-        _ = monitoring.register_callback(tool, events.CALL, called)
-        monitoring.set_events(tool, events.PY_START | events.PY_UNWIND | events.CALL)
+        asked_first: Any = called
+        with contextlib.suppress(Exception):  # a source tree without the engine built
+            from .rust import call_filter
+
+            # Every `getattr` there is comes by here: the engine answers for those that
+            # look at no module, and asks `called` about the rest.
+            plain_lookups = [getattr, hasattr, setattr, delattr, dir, vars]
+            plain_lookups += [object.__getattribute__, object.__setattr__, object.__delattr__]
+            asked_first = call_filter(called, plain_lookups, missing) or called
+        _ = monitoring.register_callback(tool, events.CALL, asked_first)
+        _ = monitoring.register_callback(tool, events.PY_RESUME, resumed)
+        _ = monitoring.register_callback(tool, events.PY_THROW, thrown)
+        monitoring.set_events(
+            tool,
+            events.PY_START | events.PY_RESUME | events.PY_THROW | events.PY_UNWIND | events.CALL,
+        )
         try:
             # Python tells a hook of every `id()` and attribute set there is: the engine's
             # looks at the event's name before anything of Python's is called.
@@ -1166,10 +1271,21 @@ def write(directory: str = "") -> None:
         if _tool is not None:
             events = sys.monitoring.events
             sys.monitoring.set_events(_tool, 0)
-            for event in (events.PY_START, events.PY_RETURN, events.PY_UNWIND, events.CALL):
+            for event in (
+                events.PY_START,
+                events.PY_RESUME,
+                events.PY_THROW,
+                events.PY_RETURN,
+                events.PY_UNWIND,
+                events.CALL,
+            ):
                 _ = sys.monitoring.register_callback(_tool, event, None)
             sys.monitoring.free_tool_id(_tool)
             _tool = None
+            with contextlib.suppress(Exception):
+                from .rust import call_filter
+
+                _ = call_filter(None)
             with contextlib.suppress(Exception):
                 from .rust import audit_filter
 
@@ -1358,23 +1474,30 @@ def _stats(paths: Iterable[str]) -> dict[str, os.stat_result | None]:
 
 
 def _fact(
-    path: str, how: str, found: os.stat_result | None, wrote: bool, began: int, own: bool
+    path: str,
+    how: str,
+    found: os.stat_result | None,
+    wrote: bool,
+    began: int,
+    own: bool,
+    quiet: bool = False,
 ) -> str:
     """What a run read at *path*, as the record keeps it (*how*: empty for what a file holds,
     else the listing of a directory as it was read).  A file by its time and size, which
     answer the next run without a read; by its bytes where those were too fresh to
     (:data:`_RACY`).  *wrote*: the run wrote it itself; *began*: when the run did; *own*: of
-    the project."""
+    the project; *quiet*: it is as it was just before the run."""
     if how:
         return how if "/" + state(path) == how else _UNKNOWN
     if found is None:
         return "-"
     if stat_module.S_ISDIR(found.st_mode):
         return "d"
-    if not wrote and found.st_mtime_ns >= began:
+    if not wrote and not quiet and found.st_mtime_ns >= began:
         # Written while the tests ran, by something not seen (an editor, a program a test
-        # started, a test on another worker): not known to be what the test read.
-        return _UNKNOWN if own else _ITS_OWN
+        # started, a test on another worker): not known to be what the test read.  Outside
+        # the project, taken for what a program of the run's made: gone by as it was left.
+        return _UNKNOWN if own else _ITS_OWN + repr((found.st_mtime_ns, found.st_size))
     if wrote or found.st_mtime_ns >= began - _RACY:
         return f"~{content(path)}"
     return repr((found.st_mtime_ns, found.st_size))
@@ -1382,8 +1505,8 @@ def _fact(
 
 def _same(path: str, body: str, found: os.stat_result | None) -> bool:
     """Is *path* still what :func:`_fact` said (*body*)?"""
-    if body == _ITS_OWN:
-        return True
+    if body[:1] == _ITS_OWN:
+        return found is not None and body[1:] == repr((found.st_mtime_ns, found.st_size))
     if body[:1] == "/":  # a listing, or the lack of a directory to list
         return "/" + state(path) == body
     if body == "-" or found is None:
@@ -2252,8 +2375,21 @@ class Record:
         want = {
             path for part in parts for path, name, how in part[0] if name == _OPENED and not how
         }
-        read = {path: self._read[path] for path in want & self._read.keys() - wrote}
+        before = {path: self._read[path] for path in want & self._read.keys() - wrote}
+        read = {
+            path: found
+            for path, found in before.items()
+            if found is None or found.st_mtime_ns < began - _RACY
+        }
         read.update(_stats(want - read.keys()))
+        # Looked at again, and as it was before the run: nobody wrote it meanwhile.
+        quiet = {
+            path
+            for path, was in before.items()
+            if was is not None
+            and (now := read[path]) is not None
+            and (was.st_mtime_ns, was.st_size) == (now.st_mtime_ns, now.st_size)
+        }
         if whole is None:
             self._clear()
             self.complete = True
@@ -2311,6 +2447,7 @@ class Record:
                         path in wrote,
                         began,
                         (path + os.sep).startswith(top),
+                        path in quiet,
                     )
                 elif path in gone:
                     body = ""
@@ -2976,7 +3113,10 @@ class Record:
         return names
 
     def _named(
-        self, narrowed: Mapping[str, Mapping[str, str]], ran: Collection[str] = ()
+        self,
+        narrowed: Mapping[str, Mapping[str, str]],
+        ran: Collection[str] = (),
+        homes: set[str] | None = None,
     ) -> tuple[str | None, set[int]]:
         """Who names the names of *narrowed* (:meth:`_narrow`, per file)?  Why everything runs,
         when code that runs as a file is imported does, or a function every test shares; else
@@ -2987,7 +3127,8 @@ class Record:
         (``module.name``) or inside a string (``getattr(module, "name")``,
         ``patch("package.module.name")``) anywhere.  A function whose header changed, also
         by having run it.  A class that is ``used``: also every class with it among its
-        bases, and so on; an annotation does not use it."""
+        bases, and so on; an annotation does not use it.  *homes* takes the files such classes
+        are in: a test class is made by the runner, which names nothing."""
         trees: dict[str, ast.Module] = {}
         imports: dict[str, list[ast.ImportFrom]] = {}
         found: dict[str, dict[str, set[tuple[str | None, bool]]]] = {}
@@ -3025,6 +3166,8 @@ class Record:
         while todo:
             home, name, how = todo.pop()
             what = f"{name} in {os.path.basename(home)}"
+            if how == "used" and homes is not None:
+                homes.add(home)
             if how in ("changed", "described"):
                 # Whoever ran it ran it under the header it had: its defaults.
                 numbers = by_name.get((home, name), [])
@@ -3241,6 +3384,7 @@ class Record:
             if _importable(directory, tests) != was:
                 return f"{os.path.basename(directory)} gained or lost something an import can find"
         stale = self._stale(self._shapes.keys() | set(_ALWAYS))
+        homes: set[str] = set()
         if narrowed:
             said: set[str] = set()
             for file in self.settings:
@@ -3254,7 +3398,7 @@ class Record:
                         return f"{name} in {where} changed, and the configuration names it"
             # The names that changed: whoever names them, and whoever looked names up where
             # this could not see the object.
-            problem, naming = self._named(narrowed, {self._path(name) for name in whole})
+            problem, naming = self._named(narrowed, {self._path(name) for name in whole}, homes)
             if problem is not None:
                 return problem
             stale |= naming
@@ -3267,6 +3411,11 @@ class Record:
         }
         if blamed := (self._shared & stale) - own:
             path, name, _ = next(e for e, number in self._entries.items() if number in blamed)
+            if path == _PROCESS and name == _ASKS:
+                return (
+                    "a function that asks about files is handed to another (`map`, `filter`)"
+                    + " while importing, or by a fixture shared between test files"
+                )
             if path == _PROCESS:
                 return (
                     "a program that may run the project's code is started while importing,"
@@ -3323,6 +3472,7 @@ class Record:
                         or file in failed
                         or not stale.isdisjoint(called := self._tests.get(file, ()))
                         or not again.isdisjoint(called)
+                        or self._path(file) in homes
                     )
                 )
             )
