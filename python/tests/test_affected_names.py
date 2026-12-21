@@ -501,7 +501,7 @@ CASES: dict[str, Case] = {
     "the_modules_dict_read_directly": Case(
         {"lib.py": _lib(more=FRESH)},
         {LOOKS},
-        {"test_looks.py": _looks('"fre" + "sh" not in lib.__dict__')},
+        {"test_looks.py": _looks('"".join(("fre", "sh")) not in lib.__dict__')},
     ),
 }
 

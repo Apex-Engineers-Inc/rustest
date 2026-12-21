@@ -395,6 +395,48 @@ def test_the_engine_hands_the_recorder_only_the_audit_events_it_named() -> None:
     assert done.returncode == 0, done.stderr
 
 
+def test_the_engine_answers_for_what_is_plainly_nothing_where_it_is_asked_every_time() -> None:
+    """A call through a variable is asked about every time (``live``): the engine answers for
+    a function, a class or a builtin of no name the recorder keeps, and asks it about the rest."""
+    code = (
+        "import sys\n"
+        "from rustest import rust\n"
+        "seen = []\n"
+        "live = object()\n"
+        "slots = [type(object.__getattribute__), type(object().__getattribute__)]\n"
+        "def asked(code, offset, target, first):\n"
+        "    seen.append(target)\n"
+        "    return live\n"
+        "ask = rust.call_filter(\n"
+        "    asked, [getattr], sys.monitoring.MISSING, [eval], [], live, slots,\n"
+        "    ['format', '__getattribute__'], ['__getattribute__'],\n"
+        ")\n"
+        "class Plain:\n"
+        "    pass\n"
+        "get = type.__dict__['__dict__'].__get__\n"
+        "cases = [\n"
+        "    (len, Plain, False),\n"
+        "    (Plain, 1, False),\n"
+        "    (lambda: 0, 1, False),\n"
+        "    (get, Plain, False),\n"
+        "    ('x'.format, 1, True),\n"
+        "    (print, eval, True),\n"
+        "    (eval, '1', True),\n"
+        "    (sys.__getattribute__, 'path', True),\n"
+        "]\n"
+        "for place, (target, first, again) in enumerate(cases):\n"
+        "    assert ask(None, place, target, first) is None\n"
+        "    count = len(seen)\n"
+        "    assert ask(None, place, target, first) is None\n"
+        "    assert (len(seen) > count) is again, (target, seen)\n"
+        "count = len(seen)\n"
+        "assert ask(None, 99, Plain().__getattribute__, 'x') is None\n"
+        "assert len(seen) == count, seen\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+
+
 def test_the_engine_answers_for_a_lookup_that_is_in_no_module() -> None:
     """Every ``getattr`` comes by the recorder; the engine asks it only about those that look
     in a module, and about every other call."""

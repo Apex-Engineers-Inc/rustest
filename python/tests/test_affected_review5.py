@@ -384,7 +384,9 @@ CASES: dict[str, Case] = {
     "f_globals": Case(
         {
             "lib.py": "import sys\n\ndef has(name):\n    return name in sys._getframe(0).f_globals\n",
-            "test_lib.py": "import lib\n\ndef test_has():\n    assert not lib.has('fre' + 'sh')\n",
+            "test_lib.py": (
+                "import lib\n\ndef test_has():\n    assert not lib.has(''.join(('fre', 'sh')))\n"
+            ),
         },
         [
             {

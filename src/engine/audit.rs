@@ -135,8 +135,17 @@ struct Calls {
     missing: usize,
     /// What the recorder wants to hear of whenever it is called (`eval`, `os.stat`, ...).
     special: Vec<usize>,
-    /// The types of callable it wants to hear of (a `functools` cache, a slot wrapper).
+    /// The types of callable it wants to hear of always (a `functools` cache).
     kinds: Vec<usize>,
+    /// The types of callable, beside a builtin, it wants to hear of by name (a method
+    /// descriptor, a slot wrapper).
+    named: Vec<usize>,
+    /// Those names (`format`, `__subclasses__`, `__getattribute__`, ...).
+    names: Vec<String>,
+    /// Those of them that look a name up on what they are bound to, or are handed first
+    /// (`__getattribute__`, `__setattr__`): nothing to hear of unless that is a module,
+    /// wherever the call is.
+    finders: Vec<String>,
     /// What it answers for a place that is to be asked every time.
     live: usize,
 }
@@ -149,12 +158,38 @@ static LIVE: RwLock<Option<HashSet<(usize, isize)>>> = RwLock::new(None);
 /// The recorder's callback for a call that is about to be made, or null.
 static CALLED: AtomicPtr<ffi::PyObject> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Is a call of `target` with `first` nothing the recorder keeps, whatever the place? A
-/// function, a method, a class or an object that is called; a builtin that is none of
-/// `special` and no method of a string, a class or one of `kinds` (`"{}".format`,
-/// `C.__subclasses__`); and no builtin handed on (`map(getattr, ...)`).
+/// Is the `__name__` of `target`, a callable of Python's own (asking runs no code), one of
+/// `names`? `None` where it has none to read.
+unsafe fn is_named(target: *mut ffi::PyObject, names: &[String]) -> Option<bool> {
+    let name = ffi::PyObject_GetAttrString(target, c"__name__".as_ptr());
+    if name.is_null() {
+        ffi::PyErr_Clear();
+        return None;
+    }
+    let mut size: ffi::Py_ssize_t = 0;
+    let text = ffi::PyUnicode_AsUTF8AndSize(name, &mut size);
+    let found = if text.is_null() {
+        ffi::PyErr_Clear();
+        None
+    } else {
+        let bytes = std::slice::from_raw_parts(text.cast::<u8>(), size as usize);
+        Some(names.iter().any(|known| known.as_bytes() == bytes))
+    };
+    ffi::Py_DECREF(name);
+    found
+}
+
+/// Is a call of `target` with `first` nothing the recorder keeps, whatever the place? The
+/// recorder's own first questions (`called` in `_affected.py`), asked here: a function, a
+/// method, a class or an object that is called; a builtin, a method descriptor or a slot
+/// wrapper that is none of `special` and has none of `names`; and handed none of `special`,
+/// none of `kinds` and no builtin of such a name.
 unsafe fn dull(calls: &Calls, target: *mut ffi::PyObject, first: *mut ffi::PyObject) -> bool {
-    if ffi::PyCFunction_Check(first) != 0 {
+    // Handed on (`map(getattr, ...)`, `map(read, names)` of a cache, `map(template.format, ...)`).
+    if calls.special.contains(&(first as usize))
+        || calls.kinds.contains(&(ffi::Py_TYPE(first) as usize))
+        || (ffi::PyCFunction_Check(first) != 0 && is_named(first, &calls.names) != Some(false))
+    {
         return false;
     }
     if ffi::PyFunction_Check(target) != 0 {
@@ -163,15 +198,27 @@ unsafe fn dull(calls: &Calls, target: *mut ffi::PyObject, first: *mut ffi::PyObj
     if calls.special.contains(&(target as usize)) {
         return false;
     }
-    if ffi::PyCFunction_Check(target) != 0 {
-        let owner = ffi::PyCFunction_GetSelf(target);
-        return owner.is_null()
-            || ffi::PyModule_Check(owner) != 0
-            || !(ffi::PyUnicode_Check(owner) != 0
-                || ffi::PyType_Check(owner) != 0
-                || calls.kinds.contains(&(ffi::Py_TYPE(owner) as usize)));
+    let kind = ffi::Py_TYPE(target) as usize;
+    if calls.kinds.contains(&kind) {
+        return false;
     }
-    ffi::PyType_Check(target) != 0 || !calls.kinds.contains(&(ffi::Py_TYPE(target) as usize))
+    if ffi::PyCFunction_Check(target) == 0 && !calls.named.contains(&kind) {
+        return true;
+    }
+    is_named(target, &calls.names) == Some(false)
+}
+
+/// Does `target`, one of `finders` (`x.__getattribute__`, `object.__setattr__`), look at a
+/// module: what it is bound to, or handed first?
+unsafe fn in_module(target: *mut ffi::PyObject, first: *mut ffi::PyObject) -> bool {
+    let owner = ffi::PyObject_GetAttrString(target, c"__self__".as_ptr());
+    if owner.is_null() {
+        ffi::PyErr_Clear();
+        return ffi::PyModule_Check(first) != 0;
+    }
+    let module = ffi::PyModule_Check(owner) != 0;
+    ffi::Py_DECREF(owner);
+    module
 }
 
 /// `sys.monitoring`'s `CALL` callback: `(code, offset, callable, first argument)`.
@@ -192,6 +239,13 @@ unsafe extern "C" fn called(
         if first as usize != calls.missing
             && calls.lookups.contains(&(target as usize))
             && ffi::PyModule_Check(first) == 0
+        {
+            return ffi::Py_NewRef(ffi::Py_None());
+        }
+        // ... or one looked up by a slot of Python's own, on what is no module.
+        if calls.named.contains(&(ffi::Py_TYPE(target) as usize))
+            && is_named(target, &calls.finders) == Some(true)
+            && !in_module(target, first)
         {
             return ffi::Py_NewRef(ffi::Py_None());
         }
@@ -225,13 +279,17 @@ unsafe extern "C" fn called(
 /// The function to register for `sys.monitoring`'s `CALL` event in place of `callback`.
 /// It answers `None` itself for a call of one of `lookups` whose first argument is no module
 /// (and is not `missing`); and, at a place where `callback` once answered `live`, for a call
-/// of what is none of `special` and of none of `kinds`. It asks `callback` about every other
-/// call. `None` ends it.
+/// of what is plainly nothing to it ([`dull`]: by `special`, `kinds`, `named`, `names` and
+/// `finders`). It asks `callback` about every other call. `None` ends it.
 #[pyfunction]
 #[pyo3(
     name = "call_filter",
-    signature = (callback, lookups=Vec::new(), missing=None, special=Vec::new(), kinds=Vec::new(), live=None)
+    signature = (
+        callback, lookups=Vec::new(), missing=None, special=Vec::new(), kinds=Vec::new(),
+        live=None, named=Vec::new(), names=Vec::new(), finders=Vec::new()
+    )
 )]
+#[allow(clippy::too_many_arguments)]
 pub fn py_call_filter(
     py: Python<'_>,
     callback: Option<Py<PyAny>>,
@@ -240,6 +298,9 @@ pub fn py_call_filter(
     special: Vec<Py<PyAny>>,
     kinds: Vec<Py<PyAny>>,
     live: Option<Py<PyAny>>,
+    named: Vec<Py<PyAny>>,
+    names: Vec<String>,
+    finders: Vec<String>,
 ) -> PyResult<Option<Py<PyAny>>> {
     static DEFINITION: OnceLock<usize> = OnceLock::new();
     let Some(callback) = callback else {
@@ -255,6 +316,9 @@ pub fn py_call_filter(
         missing: one(missing),
         special: held(special),
         kinds: held(kinds),
+        named: held(named),
+        names,
+        finders,
         live: one(live),
     });
     CALLED.store(callback.into_ptr(), Ordering::Release);

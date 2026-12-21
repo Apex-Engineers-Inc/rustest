@@ -178,10 +178,18 @@ def call_filter(
     special: Sequence[object] = ...,
     kinds: Sequence[object] = ...,
     live: object = ...,
+    named: Sequence[object] = ...,
+    names: Sequence[str] = ...,
+    finders: Sequence[str] = ...,
 ) -> Callable[..., object] | None:
     """The callable to register for ``sys.monitoring``'s ``CALL`` event in place of *callback*.
 
     It answers ``None`` itself for a call of one of *lookups* (``getattr``, ``hasattr``, ...)
-    whose first argument is neither a module nor *missing*, and asks *callback* about every
-    other call; ``None`` ends it.  ``--affected``'s recorder: see ``audit_filter``.
+    whose first argument is neither a module nor *missing*, and for one of a slot wrapper
+    named in *finders* (``x.__getattribute__``) that looks at no module.  Where *callback* once
+    answered *live* (a place to ask about every time), it also answers for what is plainly
+    nothing to the recorder: a function, a class, an object that is called, and a builtin or
+    one of the types *named* whose ``__name__`` is not in *names*; never for one of *special*
+    (called, or handed on as the first argument) or of a type in *kinds*.  It asks *callback*
+    about every other call; ``None`` ends it.  ``--affected``'s recorder: see ``audit_filter``.
     """
