@@ -1341,6 +1341,11 @@ CASES: dict[str, Case] = {
 }
 
 
+#: A registry another test file reads, filled by the decorators of this one.
+LIMITS = {"testfile_swap_decorated"}
+_OWN = "stated limit: what a test file's definitions do for another test file as it is imported"
+
+
 def _texts(case: Case) -> list[Content | None]:
     return [*case.files.values(), *(c for step in case.steps for c in step.values())]
 
@@ -1362,6 +1367,8 @@ def _needs_lazy(case: Case) -> bool:
             ),
         )
         if _needs_lazy(case)
+        else pytest.param(label, marks=pytest.mark.xfail(strict=True, reason=_OWN))
+        if label in LIMITS
         else label
         for label, case in CASES.items()
     ],

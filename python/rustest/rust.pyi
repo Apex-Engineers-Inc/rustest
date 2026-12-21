@@ -175,6 +175,9 @@ def call_filter(
     callback: Callable[..., object] | None,
     lookups: Sequence[object] = ...,
     missing: object = ...,
+    special: Sequence[object] = ...,
+    kinds: Sequence[object] = ...,
+    live: object = ...,
 ) -> Callable[..., object] | None:
     """The callable to register for ``sys.monitoring``'s ``CALL`` event in place of *callback*.
 

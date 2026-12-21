@@ -1273,6 +1273,7 @@ CASES: dict[str, Case] = {
     ),
 }
 
+_OWN = "stated limit: what a test file's definitions do for another test file as it is imported"
 _MARKS: dict[str, list[pytest.MarkDecorator]] = {
     "interpreter_pool_executor": [
         pytest.mark.skipif(
@@ -1287,6 +1288,8 @@ _MARKS: dict[str, list[pytest.MarkDecorator]] = {
             strict=True, reason="documented limit: a line number read off a frame while importing"
         )
     ],
+    "test_class_gains_registering_base": [pytest.mark.xfail(strict=True, reason=_OWN)],
+    "test_file_class_renamed_registry": [pytest.mark.xfail(strict=True, reason=_OWN)],
 }
 
 

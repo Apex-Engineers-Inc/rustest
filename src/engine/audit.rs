@@ -12,9 +12,10 @@
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::ffi;
 use pyo3::prelude::*;
+use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::sync::atomic::{AtomicPtr, Ordering};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 type Hook = unsafe extern "C" fn(*const c_char, *mut ffi::PyObject, *mut c_void) -> c_int;
 
@@ -125,61 +126,136 @@ pub fn py_audit_filter(
     Ok(())
 }
 
-/// What looks a name up (`getattr`, `object.__setattr__`, ...) and `sys.monitoring.MISSING`,
-/// by address: set once, by the first call. Their references are never given back.
-static LOOKUPS: OnceLock<(Vec<usize>, usize)> = OnceLock::new();
+/// What the recorder said of the calls it is told of, by address: set once, by the first
+/// call. Their references are never given back.
+struct Calls {
+    /// What looks a name up (`getattr`, `object.__setattr__`, ...).
+    lookups: Vec<usize>,
+    /// `sys.monitoring.MISSING`: a call with no argument.
+    missing: usize,
+    /// What the recorder wants to hear of whenever it is called (`eval`, `os.stat`, ...).
+    special: Vec<usize>,
+    /// The types of callable it wants to hear of (a `functools` cache, a slot wrapper).
+    kinds: Vec<usize>,
+    /// What it answers for a place that is to be asked every time.
+    live: usize,
+}
+
+static CALLS: OnceLock<Calls> = OnceLock::new();
+/// The places (code, offset) the recorder asked to be asked about every time. A code object
+/// that is gone may leave its address to another: that one's places are then asked every
+/// time too, which costs a little and changes no answer.
+static LIVE: RwLock<Option<HashSet<(usize, isize)>>> = RwLock::new(None);
 /// The recorder's callback for a call that is about to be made, or null.
 static CALLED: AtomicPtr<ffi::PyObject> = AtomicPtr::new(std::ptr::null_mut());
 
+/// Is a call of `target` with `first` nothing the recorder keeps, whatever the place? A
+/// function, a method, a class or an object that is called; a builtin that is none of
+/// `special` and no method of a string, a class or one of `kinds` (`"{}".format`,
+/// `C.__subclasses__`); and no builtin handed on (`map(getattr, ...)`).
+unsafe fn dull(calls: &Calls, target: *mut ffi::PyObject, first: *mut ffi::PyObject) -> bool {
+    if ffi::PyCFunction_Check(first) != 0 {
+        return false;
+    }
+    if ffi::PyFunction_Check(target) != 0 {
+        return true;
+    }
+    if calls.special.contains(&(target as usize)) {
+        return false;
+    }
+    if ffi::PyCFunction_Check(target) != 0 {
+        let owner = ffi::PyCFunction_GetSelf(target);
+        return owner.is_null()
+            || ffi::PyModule_Check(owner) != 0
+            || !(ffi::PyUnicode_Check(owner) != 0
+                || ffi::PyType_Check(owner) != 0
+                || calls.kinds.contains(&(ffi::Py_TYPE(owner) as usize)));
+    }
+    ffi::PyType_Check(target) != 0 || !calls.kinds.contains(&(ffi::Py_TYPE(target) as usize))
+}
+
 /// `sys.monitoring`'s `CALL` callback: `(code, offset, callable, first argument)`.
 ///
-/// A name looked up on an object or a class is nothing the recorder keeps, yet the place
-/// has to be asked every time: the next thing looked at there may be a module. That is most
-/// of the calls it is told of (every `getattr` there is), so they are answered here.
+/// Most of what the recorder is told of is nothing it keeps, at a place it still has to be
+/// asked about every time: a name looked up on an object (the next thing looked at there
+/// may be a module), a call through a variable (the next thing called may be `getattr`).
+/// Those are answered here.
 unsafe extern "C" fn called(
     _module: *mut ffi::PyObject,
     args: *mut *mut ffi::PyObject,
     count: ffi::Py_ssize_t,
 ) -> *mut ffi::PyObject {
-    if count == 4 {
-        if let Some((lookups, missing)) = LOOKUPS.get() {
-            let (target, first) = (*args.add(2), *args.add(3));
-            if first as usize != *missing
-                && lookups.contains(&(target as usize))
-                && ffi::PyModule_Check(first) == 0
-            {
-                return ffi::Py_NewRef(ffi::Py_None());
-            }
+    let calls = if count == 4 { CALLS.get() } else { None };
+    let (mut place, mut known) = ((0, 0), false);
+    if let Some(calls) = calls {
+        let (target, first) = (*args.add(2), *args.add(3));
+        if first as usize != calls.missing
+            && calls.lookups.contains(&(target as usize))
+            && ffi::PyModule_Check(first) == 0
+        {
+            return ffi::Py_NewRef(ffi::Py_None());
+        }
+        place = (*args as usize, ffi::PyLong_AsSsize_t(*args.add(1)));
+        known = LIVE
+            .read()
+            .is_ok_and(|live| live.as_ref().is_some_and(|live| live.contains(&place)));
+        if known && dull(calls, target, first) {
+            return ffi::Py_NewRef(ffi::Py_None());
         }
     }
     let callback = CALLED.load(Ordering::Acquire);
     if callback.is_null() {
         return ffi::Py_NewRef(ffi::Py_None());
     }
-    ffi::PyObject_Vectorcall(callback, args, count as usize, std::ptr::null_mut())
+    let answer = ffi::PyObject_Vectorcall(callback, args, count as usize, std::ptr::null_mut());
+    if let Some(calls) = calls {
+        if answer as usize == calls.live {
+            if !known {
+                if let Ok(mut live) = LIVE.write() {
+                    live.get_or_insert_with(HashSet::new).insert(place);
+                }
+            }
+            ffi::Py_DECREF(answer);
+            return ffi::Py_NewRef(ffi::Py_None());
+        }
+    }
+    answer
 }
 
-/// The function to register for `sys.monitoring`'s `CALL` event in place of `callback`: it
-/// answers `None` for a call of one of `lookups` whose first argument is no module (and is
-/// not `missing`), and asks `callback` for every other. `None` ends it.
+/// The function to register for `sys.monitoring`'s `CALL` event in place of `callback`.
+/// It answers `None` itself for a call of one of `lookups` whose first argument is no module
+/// (and is not `missing`); and, at a place where `callback` once answered `live`, for a call
+/// of what is none of `special` and of none of `kinds`. It asks `callback` about every other
+/// call. `None` ends it.
 #[pyfunction]
-#[pyo3(name = "call_filter", signature = (callback, lookups=Vec::new(), missing=None))]
+#[pyo3(
+    name = "call_filter",
+    signature = (callback, lookups=Vec::new(), missing=None, special=Vec::new(), kinds=Vec::new(), live=None)
+)]
 pub fn py_call_filter(
     py: Python<'_>,
     callback: Option<Py<PyAny>>,
     lookups: Vec<Py<PyAny>>,
     missing: Option<Py<PyAny>>,
+    special: Vec<Py<PyAny>>,
+    kinds: Vec<Py<PyAny>>,
+    live: Option<Py<PyAny>>,
 ) -> PyResult<Option<Py<PyAny>>> {
     static DEFINITION: OnceLock<usize> = OnceLock::new();
     let Some(callback) = callback else {
         CALLED.store(std::ptr::null_mut(), Ordering::Release);
         return Ok(None);
     };
-    LOOKUPS.get_or_init(|| {
-        (
-            lookups.into_iter().map(|o| o.into_ptr() as usize).collect(),
-            missing.map_or(0, |o| o.into_ptr() as usize),
-        )
+    let held = |objects: Vec<Py<PyAny>>| -> Vec<usize> {
+        objects.into_iter().map(|o| o.into_ptr() as usize).collect()
+    };
+    let one = |object: Option<Py<PyAny>>| object.map_or(0, |o| o.into_ptr() as usize);
+    CALLS.get_or_init(|| Calls {
+        lookups: held(lookups),
+        missing: one(missing),
+        special: held(special),
+        kinds: held(kinds),
+        live: one(live),
     });
     CALLED.store(callback.into_ptr(), Ordering::Release);
     let definition = *DEFINITION.get_or_init(|| {

@@ -387,7 +387,7 @@ def test_asking_hypothesis_about_a_test_is_not_chance(tmp_path: Path) -> None:
     assert _affected_run(tree) == (0, "")  # nothing ran
 
 
-def test_a_test_file_other_files_import_is_not_only_its_own(tmp_path: Path) -> None:
+def test_a_test_file_runs_with_the_test_files_that_import_it(tmp_path: Path) -> None:
     files = {
         "test_base.py": "VALUE = 1\ndef test_base(): pass\n",
         "test_user.py": "import test_base\ndef test_user(): assert test_base.VALUE == 1\n",
@@ -395,7 +395,7 @@ def test_a_test_file_other_files_import_is_not_only_its_own(tmp_path: Path) -> N
     tree = make_tree(tmp_path, "project", {**TREE, **files})
     _ = _affected_run(tree)
     _edit(tree, "test_base.py", "VALUE = 1", "VALUE = 2")
-    assert _affected_run(tree)[1].startswith("everything: test_base.py changed")
+    assert _affected_run(tree) == (1, "1 failed, 1 passed")
 
 
 def test_every_option_is_known_to_change_the_tests_or_not() -> None:

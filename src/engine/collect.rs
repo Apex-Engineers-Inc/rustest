@@ -1218,12 +1218,7 @@ pub(crate) fn start_controller(
     launcher: &WorkerLauncher,
     workers: usize,
 ) -> Result<Worker, CollectError> {
-    let mut worker = Worker::spawn(
-        workers,
-        launcher,
-        &xdist_identity(0, 1),
-        dispatch.bytecode_dir(),
-    )?;
+    let mut worker = Worker::spawn(workers, launcher, &no_identity(), dispatch.bytecode_dir())?;
     let mut init = dispatch.init.clone();
     if let WorkerRequest::Init {
         controller,
@@ -1247,7 +1242,7 @@ pub(crate) fn spawn_probe(
     dispatch: &Dispatch,
     launcher: &WorkerLauncher,
 ) -> Result<(Worker, Vec<String>), CollectError> {
-    let mut worker = Worker::spawn(0, launcher, &xdist_identity(0, 1), dispatch.bytecode_dir())?;
+    let mut worker = Worker::spawn(0, launcher, &no_identity(), dispatch.bytecode_dir())?;
     if let Err(err) = worker.send(&dispatch.init) {
         return Err(worker.handshake_error(format!("could not send init: {err}")));
     }
@@ -3181,6 +3176,18 @@ pub(crate) struct Worker {
     serial: Vec<(String, String)>,
 }
 
+/// The environment of a process that is no worker of a pool: xdist's worker identity unset.
+fn no_identity() -> Vec<(&'static str, Option<String>)> {
+    [
+        "PYTEST_XDIST_WORKER",
+        "PYTEST_XDIST_WORKER_COUNT",
+        "PYTEST_XDIST_TESTRUNUID",
+    ]
+    .into_iter()
+    .map(|key| (key, None))
+    .collect()
+}
+
 /// The environment a pytest-xdist worker has, for worker *index* of a pool of *size*
 /// (`xdist/remote.py`: set before anything of the project is imported). A pool of one is
 /// serial pytest, which has none of it: the variables are removed, in case the parent itself
@@ -3188,6 +3195,7 @@ pub(crate) struct Worker {
 ///
 /// `RUSTEST_AFFECTED_POOL`: `--affected` runs a few tests of a suite it recorded on a pool, and
 /// they are to see a pool of that size still, however few workers they need.
+/// (The controller and the probe are no worker of a pool, whatever its size: [`no_identity`].)
 fn xdist_identity(index: usize, size: usize) -> Vec<(&'static str, Option<String>)> {
     let floor = std::env::var("RUSTEST_AFFECTED_POOL")
         .ok()
@@ -3195,14 +3203,7 @@ fn xdist_identity(index: usize, size: usize) -> Vec<(&'static str, Option<String
         .unwrap_or(0);
     let size = size.max(floor);
     if size < 2 {
-        return [
-            "PYTEST_XDIST_WORKER",
-            "PYTEST_XDIST_WORKER_COUNT",
-            "PYTEST_XDIST_TESTRUNUID",
-        ]
-        .into_iter()
-        .map(|key| (key, None))
-        .collect();
+        return no_identity();
     }
     vec![
         ("PYTEST_XDIST_WORKER", Some(format!("gw{index}"))),

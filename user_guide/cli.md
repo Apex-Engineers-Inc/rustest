@@ -91,12 +91,18 @@ It is a selection for the loop of editing and running. Run the whole suite, with
   means, not what a file does when it is imported. The test files that run are those that call
   code naming it (`helper`, `module.helper`, `"helper"` in a string) and those that look names
   up in its module as they run (`getattr(module, ...)`, `dir`, `vars`, `eval`, a format
-  template or pickled data read from a file). A new, removed or changed method runs the test
-  files that call code naming its class or a subclass, and the test files with a test class
-  under it. A comment or a reformat runs nothing.
+  template or pickled data read from a file). A new, removed or changed method, or a changed
+  value in a class body (`rate = 0.05`, a dataclass field), runs the test files that call code
+  naming its class or a subclass, and the test files with a test class under it. A comment or
+  a reformat runs nothing.
+- **A test file is its own business.** An edit to anything it defines (a test, a class, a
+  list of cases, a constant, `pytestmark`) runs that file and the test files that import from
+  it. A line at its top that defines nothing (`sys.path.insert(...)`, `os.environ[...] = ...`)
+  is there for what it does to every test: a change to one runs everything.
 - **Everything runs** when a change cannot be pinned on single test files: a statement a file
-  runs when it is imported, a decorator of your own (or a name in the annotations of a
-  function under one), a class's bases, an import that is not sure to work or that loads a
+  that is not a test file runs when it is imported, a decorator of your own (or a name in the annotations of a
+  function under one), a class's bases, a value in a class that a metaclass or a base's
+  `__init_subclass__` builds (an `Enum`), an import that is not sure to work or that loads a
   module of yours where none did, any change beside its functions in a file with `lazy`
   imports, a `conftest.py` or config file, anything an import or a session fixture runs, code
   behind a cache (a decorator named like one, such as `lru_cache`, `cache` or `memoize`, or a
@@ -106,13 +112,14 @@ It is a selection for the loop of editing and running. Run the whole suite, with
 - **Always run:** a test file with a test that failed, and one that starts a program which
   may run your code (Python, a shell, a script, a command installed in the environment). A
   tool such as `git` does not count, and a compiled program kept in the project counts as a
-  file the tests read. So does a test file whose code hands a file check to another function
-  (`filter(os.path.isfile, paths)`): which paths it asks about cannot be seen.
+  file the tests read. So does a test file whose code hands a file check to a builtin
+  (`filter(os.path.isfile, paths)`, `map`): which paths it asks about cannot be seen.
 - **Tests that depend on each other:** like `--lf`, `-k` and `-n`, `--affected` expects a
   test's result not to depend on which tests ran before it, and does not check. The tests of
   one file always run together. A test that passes only because of what a test in another
-  file left behind (a global, a registry, an environment variable, a file) can be skipped, or
-  run without it.
+  file left behind (a global, a registry, an environment variable, a file), or because of a
+  class or a decorated function another test file defines, can be skipped, or run without
+  it.
 - **Not seen:** environment variables; files a C extension reads without Python's `open`;
   edits inside installed packages; a test that calls different code from run to run
   (Hypothesis, `random`); a cache of your own that is not named like one and fills no
