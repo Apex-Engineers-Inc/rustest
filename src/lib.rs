@@ -16,8 +16,9 @@ use pyo3::wrap_pyfunction;
 /// Entry point for the Python extension module.
 ///
 /// `gil_used = false`: on a free-threaded build, importing a module that does not declare
-/// this turns the GIL back on for the whole process. The module holds no Python objects
-/// between calls and no state behind the GIL (its statics are a `OnceLock` and an atomic).
+/// this turns the GIL back on for the whole process. The module holds no state behind the
+/// GIL: its statics are `OnceLock`s and atomics (one of them `--affected`'s audit callback,
+/// the only Python object kept between calls).
 #[pymodule(gil_used = false)]
 fn rust(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     // `resolve_config` is internal (exercised by the pytest-oracle differential tests);
@@ -29,6 +30,8 @@ fn rust(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Internal too: the Tier S import allowlist, exported so a Python test can prove every
     // name on it really is importable standard library on the interpreter in use.
     m.add_function(wrap_pyfunction!(engine::py::py_static_stdlib_allowlist, m)?)?;
+    // `--affected`'s recorder, in a worker: the audit events it asked for, and no others.
+    m.add_function(wrap_pyfunction!(engine::audit::py_audit_filter, m)?)?;
 
     Ok(())
 }

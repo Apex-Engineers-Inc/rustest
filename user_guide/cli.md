@@ -76,52 +76,47 @@ behave as under pytest.
 rustest --affected
 ```
 
-The first run runs everything and records which functions each test called. After that, a test
-is skipped only if it passed with every function it calls exactly as it is now. One line on
-stderr says what ran and why, and the exit code is that of the tests that ran.
+The first run runs everything and records which functions each test file called. After that,
+a test file is skipped only if its tests passed with every function they call exactly as it is
+now. One line on stderr says what ran and why, and the exit code is that of the tests that ran.
 
-- **Counted for a test:** the functions it called, in your code and your tests; the files it
-  opened and the directories it listed, in the project or outside it; the paths it asked about
-  through `pathlib`.
-- **A change to a name runs the tests that use the name.** A new function, class, constant
-  or import, a changed signature, default or docstring, a new or changed method: these change
-  what a name means, not what a file does when it is imported. The tests that run are those
-  that call code naming it (`helper`, `module.helper`, `"helper"` in a string) and those that
-  look names up as they run (`getattr`, `dir`, `vars`, `eval`, a format template or pickled
-  data read from a file). A comment or a reformat runs nothing.
-- **Everything runs** when a change cannot be pinned on single tests: a statement a file runs
-  when it is imported, a decorator of your own (or a name in the annotations of a function
-  under one), a class's bases, an import that is not sure to work or that loads a module of
-  yours where none did, any change beside its functions in a file with `lazy` imports, a
-  `conftest.py` or config file, anything an import or a fixture wider than one test runs, code
-  behind a cache, a module that came or went, a test that left state behind for the tests
-  after it, or a change of Python, rustest or the installed packages. The line on stderr names
-  the reason.
-- **A result that changes is checked by everything** in a suite whose tests leave state
-  behind. When a test there fails that passed before, or passes that failed before, in a run
-  of only some tests, `--affected` runs everything before it answers: among fewer tests, a
-  test can fail or pass for want of the ones that ran before it.
-- **Always run:** a test that failed, one that starts a process, one that uses randomness
-  (Hypothesis, or `random` without seeding it first), one that reads a file another test
-  or a child process wrote during the run, and one that reads line numbers off code or a
-  traceback (`co_firstlineno`, `tb_lineno`).
-- **Not seen:** environment variables, files a C extension reads without Python's `open`, a
-  path only checked with `os.stat`, edits inside installed packages, and randomness from
-  `uuid4`, `secrets`, `os.urandom` or a `random.Random()` of the test's own. Nor a name read
-  straight out of `module.__dict__` or a frame's `f_globals`, or a module imported by a name
-  put together at run time. Nor whether a folder from an earlier run is still in the system's
-  temporary directory (the contents of a file there are seen).
+It is a selection for the loop of editing and running. Run the whole suite, without
+`--affected`, before you merge.
+
+- **Counted for a test file:** the functions its tests called, in your code and your tests;
+  the files they opened, the paths they asked about (`os.path.exists`, `Path.is_file`,
+  `os.stat`) and the directories they listed, in the project or outside it.
+- **A change to a name runs the test files that use the name.** A new function, class,
+  constant or import, a changed signature, default or docstring, a new or changed method:
+  these change what a name means, not what a file does when it is imported. The test files
+  that run are those that call code naming it (`helper`, `module.helper`, `"helper"` in a
+  string) and those that look names up as they run (`getattr`, `dir`, `vars`, `eval`, a format
+  template or pickled data read from a file). A comment or a reformat runs nothing.
+- **Everything runs** when a change cannot be pinned on single test files: a statement a file
+  runs when it is imported, a decorator of your own (or a name in the annotations of a
+  function under one), a class's bases, an import that is not sure to work or that loads a
+  module of yours where none did, any change beside its functions in a file with `lazy`
+  imports, a `conftest.py` or config file, anything an import or a session fixture runs, code
+  behind a cache (a decorator named like one, such as `lru_cache`, `cache` or `memoize`, or a
+  function that fills a `global` the first time it is called), a module that came or went, a
+  change that half the test files or more call, or a change of Python, rustest or the
+  installed packages. The line on stderr names the reason.
+- **Always run:** a test file with a test that failed, and one that starts a program which
+  may run your code (Python, a shell, a script, a program in the project). A tool such as
+  `git` does not count.
 - **Tests that depend on each other:** like `--lf`, `-k` and `-n`, `--affected` expects a
-  test's result not to depend on which tests ran before it. As a safety net it watches what
-  each test leaves behind (module globals, class attributes, objects that outlive the test,
-  the environment, the working directory, loggers), runs the tests that left something
-  along with whatever else it runs, in order, and runs everything when one of them changed
-  or a test leaves something it did not before. It cannot see state left inside another
-  package or the standard library, in C, or deep inside large containers.
-- **Runs everything every time:** a project that starts a process while it is imported or in
-  a session fixture (reading a version from `git` in `conftest.py`, say); and a suite where
-  most tests leave something behind (a counter they all bump) while one test always runs.
-  The first line of output says so.
+  test's result not to depend on which tests ran before it, and does not check. The tests of
+  one file always run together. A test that passes only because of what a test in another
+  file left behind (a global, a registry, an environment variable, a file) can be skipped, or
+  run without it.
+- **Not seen:** environment variables; files a C extension reads without Python's `open`;
+  edits inside installed packages; a test that calls different code from run to run
+  (Hypothesis, `random`); a cache of your own that is not named like one and fills no
+  `global` (a module-level dict, a class attribute); a line number a test compares, when the
+  lines moved in another file; a name read straight out of `module.__dict__` or a frame's
+  `f_globals`; a module imported by a name put together at run time.
+- **Runs everything every time:** a project that starts Python or a shell while it is
+  imported or in a session fixture. The first line of output says so.
 
 It is a selection, like `--lf`: run without it for the whole suite. It takes files and
 directories, not node ids, and cannot be combined with `--lf`, `--ff` or `--cov`. Each set of
@@ -296,7 +291,7 @@ See [Coverage](coverage.md).
 | `-q`, `--quiet` | Show only the overall progress bar (bare letters when piped). Failures are still reported |
 | `--ascii` | Draw the terminal display with ASCII only |
 | `--color {auto,always,never,yes,no}` | Colour the output. See [Colour and characters](#colour-and-characters) |
-| `--affected` | Run only the tests that call code changed since they last passed. See [By what changed](#by-what-changed---affected) |
+| `--affected` | Run only the test files that call code changed since they last passed. See [By what changed](#by-what-changed---affected) |
 | `--watch` | Run, then rerun on every save. Needs a terminal. See [Watch mode](#watch-mode---watch) |
 | `--strict-markers`, `--strict` | An unregistered mark is an error instead of a `PytestUnknownMarkWarning` |
 | `--no-pytest-fallback` | Never hand the session to pytest: run it with rustest, or exit 4 with the reason. See [Going native](#going-native-without-pytest) |

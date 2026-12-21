@@ -155,6 +155,7 @@ def scan(roots: Sequence[str], norecursedirs: Sequence[str] = (), most: int = 0)
     *most* directories, when it is given."""
     found: Snapshot = {}
     pending = list(roots)
+    given = set(roots)
     seen = 0
     while pending:
         directory = pending.pop()
@@ -165,12 +166,14 @@ def scan(roots: Sequence[str], norecursedirs: Sequence[str] = (), most: int = 0)
             entries = list(os.scandir(directory))
         except OSError:
             continue
+        # A virtual environment below a root is not walked (told from the listing: a stat
+        # per directory is most of the walk's time).
+        if directory not in given and any(entry.name == "pyvenv.cfg" for entry in entries):
+            continue
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if not is_pruned(entry.name, norecursedirs) and not os.path.isfile(
-                        os.path.join(entry.path, "pyvenv.cfg")
-                    ):
+                    if not is_pruned(entry.name, norecursedirs):
                         pending.append(entry.path)
                 elif entry.name.endswith(_CODE) or entry.name in _CONFIG_FILES:
                     info = entry.stat()

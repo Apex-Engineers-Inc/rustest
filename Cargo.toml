@@ -52,7 +52,7 @@ toml = "0.8"
 ruff_python_parser = { git = "https://github.com/astral-sh/ruff/", rev = "fb2b844c0a72b9ee4578f836f407938cc2ab1b79" }
 ruff_python_ast = { git = "https://github.com/astral-sh/ruff/", rev = "fb2b844c0a72b9ee4578f836f407938cc2ab1b79" }
 
-# Job objects, and nothing else.  A worker is put in its own job at spawn
+# Job objects, and one symbol lookup.  A worker is put in its own job at spawn
 # (`src/engine/collect.rs::JobObject`) so that closing the job handle kills the worker *and
 # every process the tests it ran spawned* — and so that a killed or crashed orchestrator
 # takes its pool with it instead of leaving interpreters spinning for hours (#140).  There
@@ -63,6 +63,9 @@ windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_System_JobObjects",
+  # `GetProcAddress`, for the one CPython function pyo3 does not import
+  # (`src/engine/audit.rs`).
+  "Win32_System_LibraryLoader",
   # `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` embeds `IO_COUNTERS`, which lives under
   # Threading.  The extended struct is not optional: `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
   # is documented as requiring it, and the basic struct silently ignores the flag.

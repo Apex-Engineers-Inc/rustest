@@ -967,6 +967,10 @@ def _posix(path: str) -> str:
 #: an exit code where the caller's type annotation says ``RunReport``. Both are the
 #: quiet-wrong-answer class this project refuses. A caller on the old signature gets an
 #: immediate ``TypeError`` naming the keyword instead — see CHANGELOG.md for the mapping.
+#: Where ``--affected`` takes a run's report from: a file would have to be written and read back.
+report_sink: Callable[[Mapping[str, Any]], None] | None = None
+
+
 def run(
     *,
     paths: Sequence[str],
@@ -1191,6 +1195,8 @@ def run(
         report = cast("_RunReport", json.loads(payload))
         if (labels := report.get("pytest_fallback")) is not None and labels:
             raise NeedsPytest(labels, report.get("discarded", 0))
+        if report_sink is not None:
+            report_sink(report)
 
         # Written before anything is printed, so a report exists even if rendering the
         # summary somehow fails -- the conformance harness treats a missing report as a

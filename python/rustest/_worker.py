@@ -3557,8 +3557,8 @@ class FixtureRunner:
         hooks = _hookwire_mod.hook_runner() if _hookwire_mod is not None else None
         self._anyio_pending = anyio_backend
         calls = None
-        if _affected_mod is not None and fixturedef.scope != "function":
-            calls = _affected_mod.shared()  # later tests use the value without calling this
+        if _affected_mod is not None and fixturedef.scope in ("session", "package"):
+            calls = _affected_mod.shared()  # later test files use the value without calling this
         try:
             if hooks is not None and hooks.runs("pytest_fixture_setup"):
                 value = self._hooked_call(
@@ -3581,8 +3581,6 @@ class FixtureRunner:
                 _ = _affected_mod.switch(calls)
             self._finalizers[_SCOPE_BUCKET[fixturedef.scope]].append(finalizer)
         self._cache[fixturedef] = _Cached(value, param_key, finalizer)
-        if calls is not None and _affected_mod is not None:
-            _affected_mod.root(value)
         return value, fixturedef
 
     def _hooked_call(
@@ -4136,10 +4134,11 @@ class FixtureRunner:
         exceptions: list[BaseException] = []
         for bucket in _BUCKET_ORDER[: limit + 1]:
             stack = self._finalizers[bucket]
-            # `--affected`: a wide fixture's teardown is no one test's (the test that happens
-            # to be last, or a run of some tests that never sets the fixture up).
+            # `--affected`: the teardown of a fixture that outlives a test file is no one
+            # file's (the file that happens to be last, or a run of some files that never
+            # sets the fixture up).
             calls = None
-            if _affected_mod is not None and bucket != "function" and stack:
+            if _affected_mod is not None and bucket == "session" and stack:
                 calls = _affected_mod.shared()
             while stack:
                 try:
@@ -7710,19 +7709,15 @@ def execute_test(test_id: str) -> ResultResponse:
     fault_mark = _hookwire_mod.fault_mark() if _hookwire_mod is not None else None
     late = _drain_previous(plan, runner, recorded)
     if _affected_mod is not None:
-        _affected_mod.begin(test_id)  # after the previous test's wide teardown, which is its
+        _affected_mod.begin(test_id)  # after the previous file's teardown, which is its own
 
     capture = _worker_capture()
     _shipped.clear()
     global _call_s
     _call_s = 0.0  # a test whose body never ran (a skip, a setup error) costs no call time
     started = time.perf_counter()
-    try:
-        with capture.window(), warnings_window(plan.id, plan.marks, recorded), _timeout(plan.marks):
-            reports = _run_phases(plan, runner, capture)
-    finally:
-        if _affected_mod is not None:
-            _affected_mod.end()  # what runs until the next test begins is no one test's
+    with capture.window(), warnings_window(plan.id, plan.marks, recorded), _timeout(plan.marks):
+        reports = _run_phases(plan, runner, capture)
     duration = time.perf_counter() - started
     result = _result_for(
         plan, reports, duration, _call_s, capture.drain(), recorded, _faults_since(fault_mark)
@@ -8258,7 +8253,7 @@ def _install_warning_filters(lines: Sequence[str]) -> None:
 #: ``--cov`` must not pay an import on its shutdown path, and `False` here is the whole check.
 _coverage_started: bool = False
 
-#: :mod:`rustest._affected` while this run records what each test calls, else ``None``.
+#: :mod:`rustest._affected` while this run records what each test file calls, else ``None``.
 _affected_mod: types.ModuleType | None = None
 
 #: Execution plans for every test this worker has collected, keyed by manifest id.

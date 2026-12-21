@@ -770,22 +770,34 @@ def _cache_dir(args: argparse.Namespace, resolved: Mapping[str, Any]) -> str | N
 
 
 @contextlib.contextmanager
-def _recording() -> Generator[str]:
-    """The workers started in here record what each test calls, into the directory answered."""
-    import tempfile
-
+def _recording(cache_dir: str | None) -> Generator[str]:
+    """The workers started in here record what each test file calls, into the directory
+    answered: one in the cache directory.  (Not ``tempfile``'s: importing that costs a run
+    40 ms.)"""
     from ._affected import ENV
 
-    with tempfile.TemporaryDirectory(prefix="rustest-affected-") as directory:
-        os.environ[ENV] = directory
-        try:
-            yield directory
-        finally:
-            del os.environ[ENV]
-            if keep := os.environ.get("RUSTEST_AFFECTED_KEEP", ""):  # for checking the selection
-                import shutil
+    directory = os.path.join(cache_dir or "", f"affected-{os.getpid()}.parts")
+    try:
+        if cache_dir is None:
+            raise OSError
+        os.makedirs(directory, exist_ok=True)
+    except OSError:
+        import tempfile
 
-                _ = shutil.copytree(directory, keep, dirs_exist_ok=True)
+        directory = tempfile.mkdtemp(prefix="rustest-affected-")
+    os.environ[ENV] = directory
+    try:
+        yield directory
+    finally:
+        del os.environ[ENV]
+        if keep := os.environ.get("RUSTEST_AFFECTED_KEEP", ""):  # for checking the selection
+            import shutil
+
+            _ = shutil.copytree(directory, keep, dirs_exist_ok=True)
+        with contextlib.suppress(OSError):
+            for name in os.listdir(directory):
+                os.remove(os.path.join(directory, name))
+            os.rmdir(directory)
 
 
 #: The options that change which tests run or what they do, so each value has its own record,
@@ -809,12 +821,12 @@ _POOL_ENV = "RUSTEST_AFFECTED_POOL"
 
 
 def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, Any]) -> int:
-    """``--affected``: run the tests that call what changed since they last passed."""
-    import hashlib
+    """``--affected``: run the test files that call what changed since they last passed."""
     import io
     import json
+    import time
 
-    from . import _affected, _watch, rust
+    from . import _affected, _watch, core, rust
     from ._boot import install_times
     from .core import _pool_size
 
@@ -845,7 +857,7 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
     several = _pool_size(args.workers) > 1
     own = (getattr(args, "hook_context", None) or {}).get("unknown_args")  # a conftest's options
     asked = repr((sorted(os.path.abspath(path) for path in scope), options, cwd, several, own))
-    name = f"affected-{hashlib.sha256(asked.encode()).hexdigest()[:12]}.bin"
+    name = f"affected-{_affected._digest(asked)[:12]}.bin"
     snapshot = _watch.scan(
         _watch.choose_roots(rootdir, paths, cwd),
         [str(p) for p in resolved.get("norecursedirs", [])],
@@ -891,29 +903,27 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
     held = io.StringIO()  # `--llm`: what a run of some tests printed, until it is the answer
 
     def go(targets: list[str], whole: list[str] | None) -> tuple[int, str | None]:
-        """Run *targets*; the exit code, and why a run of only some tests was not enough."""
-        report = args.report_json or os.path.join(directory, "report.json")
-        # By what the file is, not by the clock: a clock set back in a run would make this
-        # run's report an earlier run's, and what it showed would be lost.
-        before = _affected.stamp(report)
-        if whole is None:
-            code = _run_with(args, targets, keyword=args.pattern, report_json=report)
-        else:
-            # A few tests of a suite recorded on a pool see a pool still (`worker_id`).
-            if several:
-                os.environ[_POOL_ENV] = str(_pool_size(args.workers))
-            try:
-                with contextlib.redirect_stdout(held) if args.llm else contextlib.nullcontext():
-                    code = _run_with(args, targets, keyword=args.pattern, report_json=report)
-            finally:
-                _ = os.environ.pop(_POOL_ENV, None)
-        document = None
-        with contextlib.suppress(OSError, ValueError):
-            if _affected.stamp(report) != before:  # this run's, not one an earlier run left
-                with open(report, encoding="utf-8") as handle:
-                    document = json.load(handle)
-        if document is None:
+        """Run *targets* (the test files *whole*, ``None`` for everything); the exit code, and
+        why a run of only some test files was not enough."""
+        reports: list[Mapping[str, Any]] = []
+        core.report_sink = reports.append  # not from a file: reading one back costs 20 ms
+        report = args.report_json
+        # A file written from here on is the run's doing, or an edit it may not have seen.
+        # (A little earlier than now: a file system's clock can run that far behind.)
+        began = time.time_ns() - 10_000_000
+        # A few tests of a suite recorded on a pool see a pool still (`worker_id`).
+        if whole is not None and several:
+            os.environ[_POOL_ENV] = str(_pool_size(args.workers))
+        try:
+            quiet = whole is not None and args.llm
+            with contextlib.redirect_stdout(held) if quiet else contextlib.nullcontext():
+                code = _run_with(args, targets, keyword=args.pattern, report_json=report)
+        finally:
+            _ = os.environ.pop(_POOL_ENV, None)
+            core.report_sink = None
+        if not reports:
             return code, None
+        document = reports[-1]
         if code not in _watch.COMPLETE or document.get("stopped_early", False):
             # Interrupted, or `-x`: what it did not reach is unknown, and what it showed
             # failing is not forgotten for that.
@@ -921,7 +931,7 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
             _ = record.save()
             return code, None
         try:
-            more = record.update(directory, _affected.statuses(document), whole, files)
+            more = record.update(directory, _affected.statuses(document), whole, files, began)
         except _affected.Unrecorded as exc:
             say(f"could not record this run ({exc}): the next run starts from the last record")
             return code, None
@@ -930,7 +940,7 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
         return code, more
 
     picked = record.select(files)
-    with _recording() as directory:
+    with _recording(cache_dir) as directory:
         if not isinstance(picked, str):
             whole, ids = picked
             if not whole and not ids:
@@ -954,16 +964,15 @@ def _affected_main(args: argparse.Namespace, paths: list[str], resolved: dict[st
 
                     render(document, verbosity=_verbosity(args), full=args.llm_full)
                 return 0
-            targets = [
-                _watch.argument(target, rootdir, cwd) for target in record.ordered(whole, ids)
-            ]
-            code, picked = go(targets, whole)
+            chosen_files = record.ordered(whole, ids)
+            targets = [_watch.argument(target, rootdir, cwd) for target in chosen_files]
+            code, picked = go(targets, chosen_files)
             if code == 4:
-                picked = "a recorded test is gone"
+                picked = "a recorded test file is gone"
             elif code == 5:
                 picked = "an edited test file holds no test any more"
             if picked is None:
-                ran = f"{len(ids)} tests" + (f" and {len(whole)} test files" if whole else "")
+                ran = f"{len(chosen_files)} of {len(files)} test files"
                 say(
                     f"ran only what calls the code changed since it last passed ({ran});"
                     + " run without --affected for the whole suite"
@@ -1021,7 +1030,7 @@ def _watch_main(args: argparse.Namespace, paths: list[str], resolved: dict[str, 
         if installed != install_times():  # their `sys.path` predates an install
             rust.prestart(sys.executable, 0)
         if spec.record and args.cov is None:  # recording re-arms `--cov`'s events at every test
-            with _recording() as directory:
+            with _recording(cache_dir) as directory:
                 code = _run_with(args, spec.paths, keyword=spec.keyword, report_json=report)
                 if code in _watch.COMPLETE:
                     with open(report, encoding="utf-8") as handle:

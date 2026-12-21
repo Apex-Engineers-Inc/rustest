@@ -9,14 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`--affected` runs only the tests that call what changed.** The first run records which
-  functions each test called; later runs skip a test that passed with all of them unchanged,
-  and say on stderr what they ran and why. A change to a name (a new function, class,
-  constant or import, a signature, a docstring, a method) runs the tests that use the name; a
-  comment or a reformat runs nothing. Anything that cannot be pinned on single tests (a
-  statement a file runs when imported, a conftest, a shared fixture, a cache, state one test
-  leaves for the next) runs everything. See the CLI guide for what is counted and what is not
-  seen.
+- **`--affected` runs only the test files that call what changed.** The first run records
+  which functions each test file called; later runs skip a file whose tests passed with all of
+  them unchanged, and say on stderr what they ran and why. A change to a name (a new function,
+  class, constant or import, a signature, a docstring, a method) runs the test files that use
+  the name; a comment or a reformat runs nothing. Anything that cannot be pinned on single
+  test files (a statement a file runs when imported, a conftest, a session fixture, a cache)
+  runs everything. Like `--lf` and `-n`, it expects tests not to depend on the tests of other
+  files. See the CLI guide for what is counted and what is not seen.
 
 ### Changed
 

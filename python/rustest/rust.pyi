@@ -1,6 +1,6 @@
 """Type stubs for the rustest Rust extension module.
 
-The extension exposes exactly four functions -- the engine's boundary. The event classes,
+The extension exposes the engine's boundary, and ``--affected``'s audit filter. The event classes,
 ``PyRunReport``/``PyTestResult``/``CollectionError`` and ``run``/``getfixturevalue`` that used
 to be declared here belonged to the v1 engine, deleted in Phase 4 Task 2.
 """
@@ -82,6 +82,17 @@ def collect(
     does not exist, an unusable config file, or a malformed ``-k``/``-m`` expression) and
     ``RuntimeError`` for an orchestration failure. A test file that fails to import raises
     nothing -- it is data in ``errors``.
+    """
+    ...
+
+def audit_filter(
+    callback: Callable[[str, tuple[Any, ...]], object] | None, names: Sequence[str] = ...
+) -> None:
+    """Call *callback* with the audit events named in *names*, and with no other; ``None`` ends it.
+
+    ``--affected``'s recorder (``rustest._affected``): a hook written in Python is called for
+    every event there is. The hook itself stays for the life of the process, and the names
+    are those of the first call.
     """
     ...
 
