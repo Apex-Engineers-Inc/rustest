@@ -2350,3 +2350,18 @@ def test_deselect_runs_natively_and_counts_as_pytest_counts(tmp_path: Path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 passed, 2 deselected" in result.stdout + result.stderr
     assert "handing" not in result.stderr
+
+
+def test_a_hand_off_is_not_remembered_for_a_tree_too_big_to_look_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file run from elsewhere, with no config file, has a home directory for a rootdir."""
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    memo, root, argv = str(tmp_path / "handoff.json"), str(tmp_path), ["tests"]
+    monkeypatch.setattr(_fallback, "_MOST", 2)
+    _fallback.remember(memo, root, argv, [], ["why"])
+    assert not os.path.exists(memo)
+    monkeypatch.setattr(_fallback, "_MOST", 3)
+    _fallback.remember(memo, root, argv, [], ["why"])
+    monkeypatch.setattr(_fallback, "_MOST", 2)
+    assert _fallback.recall(memo, root, argv, []) == []

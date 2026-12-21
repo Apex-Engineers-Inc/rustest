@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A test file run from another directory no longer stalls.** With no config file, its
+  rootdir is the common parent of the file and the working directory, often the home
+  directory. Once one such run had handed over to pytest, every later one looked at every
+  `.py` file under that rootdir before starting (measured: 2 min 11 s for a three-test file,
+  2.5 s now). Past 5,000 directories a hand-over is no longer remembered.
+- **An annotation only a type checker can resolve no longer stops collection** on Python 3.14
+  and later. A test or fixture annotated with a name imported under `if TYPE_CHECKING:` was a
+  collection error (`NameError`), because rustest evaluated the annotations to find the
+  arguments; pytest does not, and now neither does rustest.
+
 ## [1.1.2] - 2026-12-21
 
 ### Changed
