@@ -78,7 +78,7 @@ jobs:
           - {name: musllinux-x86_64, os: ubuntu-latest, manylinux: musllinux_1_2, smoke: false}
           - {name: musllinux-aarch64, os: ubuntu-24.04-arm, manylinux: musllinux_1_2, smoke: false}
           - {name: windows, os: windows-latest, manylinux: auto, smoke: true}
-          - {name: macos, os: macos-latest, manylinux: auto, smoke: true}
+          - {name: macos, os: macos-15, manylinux: auto, smoke: true}
     steps:
       - uses: actions/checkout@v4
 
