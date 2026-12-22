@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-22
+
 ### Fixed
 
 - **`-n` no longer leaves workers idle over test files that share a name.** Files with the
