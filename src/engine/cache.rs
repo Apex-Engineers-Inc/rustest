@@ -169,11 +169,11 @@ pub fn write_last_failed(cache_dir: &Path, entries: &BTreeMap<String, bool>) -> 
 /// test id -> seconds. What the scheduler weighs a file by (`collect.rs::file_weights`).
 const DURATIONS_FILE: &str = "rustest/durations";
 
-/// The same record of the call phase alone (the body, without fixture setup and teardown):
-/// what a split file is weighed and cut by (`collect.rs::Dispatch::split_costly_files`), so a
-/// module fixture's setup, which lands on the first test of each slice, cannot feed the next
-/// plan.
-const CALL_DURATIONS_FILE: &str = "rustest/durations-call";
+/// The same record of each test's own time (its total less the class-, module-, package- and
+/// session-scoped fixture setup it ran): what a split file is weighed and cut by
+/// (`collect.rs::Dispatch::split_costly_files`), so a module fixture's setup, which lands on
+/// the first test of each slice, cannot feed the next plan.
+const OWN_DURATIONS_FILE: &str = "rustest/durations-own";
 
 fn durations_path(cache_dir: &Path) -> PathBuf {
     cache_dir.join(CACHE_VALUES_DIR).join(DURATIONS_FILE)
@@ -186,9 +186,9 @@ pub fn read_durations(cache_dir: &Path) -> BTreeMap<String, u64> {
     read_record(&durations_path(cache_dir))
 }
 
-/// [`read_durations`] of the call phase alone.
-pub fn read_call_durations(cache_dir: &Path) -> BTreeMap<String, u64> {
-    read_record(&cache_dir.join(CACHE_VALUES_DIR).join(CALL_DURATIONS_FILE))
+/// [`read_durations`] of each test's own time.
+pub fn read_own_durations(cache_dir: &Path) -> BTreeMap<String, u64> {
+    read_record(&cache_dir.join(CACHE_VALUES_DIR).join(OWN_DURATIONS_FILE))
 }
 
 fn read_record(path: &Path) -> BTreeMap<String, u64> {
@@ -198,18 +198,18 @@ fn read_record(path: &Path) -> BTreeMap<String, u64> {
         .unwrap_or_default()
 }
 
-/// [`record_durations`] of the call phase alone.
+/// [`record_durations`] of each test's own time.
 ///
 /// ponytail: like the total record, entries of deleted or renamed files are pruned only by a
 /// complete run of their file; a stale entry can split a file by tests it no longer has
 /// (an empty slice), until then.
-pub fn record_call_durations(
+pub fn record_own_durations(
     cache_dir: &Path,
     ran: impl IntoIterator<Item = (String, f64)>,
     complete: bool,
 ) {
     record_into(
-        &cache_dir.join(CACHE_VALUES_DIR).join(CALL_DURATIONS_FILE),
+        &cache_dir.join(CACHE_VALUES_DIR).join(OWN_DURATIONS_FILE),
         ran,
         complete,
     );

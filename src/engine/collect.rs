@@ -18,13 +18,14 @@
 //! manifest is assembled by *dispatch index*, never in completion order, so the output is
 //! byte-identical whichever worker answers first and however many workers there are.
 //!
-//! **Same-stem routing.**  Files are routed to workers by a hash of the file **stem**, not
-//! round-robin.  Two `test_dup.py` files in different non-package directories must land on
-//! the *same* interpreter, because that is the only way the second import hits Python's
-//! module cache and reproduces pytest's `import file mismatch` collection error
+//! **Same-name routing.**  Files that import under one module name ([`import_names`]) are
+//! routed to one worker.  Two `test_dup.py` files in different non-package directories must
+//! land on the *same* interpreter, because that is the only way the second import hits
+//! Python's module cache and reproduces pytest's `import file mismatch` collection error
 //! (`_pytest/python.py::importtestmodule`).  Round-robin would put them in different
 //! processes, where both import cleanly and the manifest silently disagrees with pytest.
-//! Distinct stems still spread across the pool, so balance survives.
+//! Two `test_dup.py` files each inside a package import as `a.test_dup` and `b.test_dup`,
+//! clash nowhere, and spread across the pool like any other pair.
 //!
 //! **Loud on drift.**  The protocol is internal — orchestrator and worker ship in the same
 //! wheel — so any deviation is a bug, and a bug must fail the run rather than half-work:
@@ -772,6 +773,9 @@ pub(crate) struct Dispatch {
     /// `ResolvedConfig::cache_dir`: where the last-failed store is read and written.
     pub(crate) cache_dir: PathBuf,
     pub(crate) targets: Vec<PathBuf>,
+    /// Per target: the module name it imports under ([`import_names`]). Files that share one
+    /// share a worker ([`route`]).
+    pub(crate) names: Vec<String>,
     /// Per target, in walk order: the Tier S manifest cache key for a file whose assertions
     /// may be rewritten, or `None`.
     ///
@@ -787,8 +791,8 @@ pub(crate) struct Dispatch {
     /// Per target: its expected cost in microseconds ([`file_weights`]), what [`route`] packs
     /// by.
     pub(crate) weights: Vec<u64>,
-    /// The call-phase duration record (test id -> microseconds,
-    /// `cache::read_call_durations`): what a file's split is decided and its slices cut by
+    /// The record of each test's own time (test id -> microseconds,
+    /// `cache::read_own_durations`): what a file's split is decided and its slices cut by
     /// ([`Dispatch::split_costly_files`], [`cut_slices`]).
     pub(crate) durations: BTreeMap<String, u64>,
     /// Per target: the file was named as an argument (a path or a node id), pytest's
@@ -833,6 +837,7 @@ impl Dispatch {
         };
         self.assignments = route(
             &self.targets,
+            &self.names,
             &dynamic,
             pool_size,
             &self.weights,
@@ -844,8 +849,8 @@ impl Dispatch {
     /// tests in several workers (here in contiguous slices, fixed before the run): a file whose recorded cost alone exceeds the pool's fair share
     /// (`total / workers`) is collected by up to `workers` workers, and each runs one contiguous
     /// slice of its tests ([`cut_slices`], at the barrier). Every other file stays whole. Only a
-    /// file the duration record knows is split, and only one whose stem no other file shares
-    /// (same-stem files share an interpreter, [`route`]), and into no more slices than carry
+    /// file the duration record knows is split, and only one whose import name no other file
+    /// shares (such files share an interpreter, [`route`]), and into no more slices than carry
     /// [`MIN_SLICE_US`] of recorded tests each. The pool may grow to `workers` for it.
     ///
     /// Which files split, and onto which workers, is fixed here, before any worker is spawned
@@ -858,12 +863,10 @@ impl Dispatch {
         if workers < 2 || dynamic.is_empty() {
             return;
         }
-        // Weighed by the call phase alone (the record the cut uses too): a module fixture's
-        // setup lands on the first test of every slice, so a total would grow with the split
-        // and move the next plan. A file without that record weighs its total and never splits.
-        // ponytail: the call phase leaves out function-scoped fixture setup too, so a file slow
-        // only through per-test fixtures never splits; record each test's own time (total minus
-        // wide-scope setup) if such files show up.
+        // Weighed by each test's own time (the record the cut uses too): its total less the
+        // class-, module-, package- and session-scoped setup it ran. That setup lands on the
+        // first test of every slice, so a total would grow with the split and move the next
+        // plan. A file without that record weighs its total and never splits.
         let mut recorded: HashMap<&str, (usize, u64)> = HashMap::new();
         for (id, micros) in &self.durations {
             let entry = recorded
@@ -880,11 +883,9 @@ impl Dispatch {
                     micros.saturating_add(FILE_IMPORT_US)
                 })
         };
-        let mut stems: HashMap<String, usize> = HashMap::new();
+        let mut shared: HashMap<&str, usize> = HashMap::new();
         for index in &dynamic {
-            *stems
-                .entry(crate::engine::file_stem_lossy(&self.targets[*index]))
-                .or_default() += 1;
+            *shared.entry(self.names[*index].as_str()).or_default() += 1;
         }
         let total = dynamic
             .iter()
@@ -908,7 +909,7 @@ impl Dispatch {
                     && byte_share > 0
                     && size > byte_share
                     && size >= COLD_SPLIT_MIN_BYTES
-                    && stems[&crate::engine::file_stem_lossy(&self.targets[index])] == 1
+                    && shared[self.names[index].as_str()] == 1
                 {
                     let count = (size.div_ceil(byte_share) as usize).min(workers);
                     slices.insert(index, (count, self.weights[index] / count as u64));
@@ -916,10 +917,7 @@ impl Dispatch {
                 continue;
             };
             let weight = weigh(index);
-            if share == 0
-                || weight <= share
-                || stems[&crate::engine::file_stem_lossy(&self.targets[index])] > 1
-            {
+            if share == 0 || weight <= share || shared[self.names[index].as_str()] > 1 {
                 continue;
             }
             let tested = weight.saturating_sub(FILE_IMPORT_US);
@@ -943,6 +941,7 @@ impl Dispatch {
         let items = dynamic.len() + slices.values().map(|(count, _)| count - 1).sum::<usize>();
         self.assignments = route(
             &self.targets,
+            &self.names,
             &dynamic,
             workers.min(items),
             &self.weights,
@@ -1113,9 +1112,9 @@ pub(crate) fn plan_with_options(
         .map(|outcome| outcome.and_then(Result::ok))
         .collect();
 
-    // Only the files Tier S could **not** answer reach a worker.  Routing stays the stem hash
-    // over that subset: same-stem files are always dynamic together (Tier S refuses a shared
-    // stem outright), so the property the hash exists for — one interpreter per stem, which is
+    // Only the files Tier S could **not** answer reach a worker.  Files that import under one
+    // name are always dynamic together (they share a stem, and Tier S refuses a shared stem
+    // outright), so the property the routing keeps — one interpreter per import name, which is
     // what reproduces pytest's `import file mismatch` — survives the filtering.
     let dynamic: Vec<usize> = (0..targets.len())
         .filter(|index| static_tests[*index].is_none())
@@ -1138,11 +1137,19 @@ pub(crate) fn plan_with_options(
         crate::engine::cache::read_durations(&config.cache_dir)
     };
     let weights = file_weights(&targets, &config.rootdir, &durations);
-    let assignments = route(&targets, &dynamic, pool_size, &weights, &BTreeMap::new());
+    let names = import_names(&targets);
+    let assignments = route(
+        &targets,
+        &names,
+        &dynamic,
+        pool_size,
+        &weights,
+        &BTreeMap::new(),
+    );
     let durations = if crate::engine::cache::cache_provider_off(options.hook_context.as_ref()) {
         BTreeMap::new()
     } else {
-        crate::engine::cache::read_call_durations(&config.cache_dir)
+        crate::engine::cache::read_own_durations(&config.cache_dir)
     };
 
     // Over `targets` rather than the dynamic subset, so the vector stays indexed by target
@@ -1199,6 +1206,7 @@ pub(crate) fn plan_with_options(
         rootdir_path: config.rootdir.clone(),
         cache_dir: config.cache_dir.clone(),
         targets,
+        names,
         assert_keys,
         assignments,
         weights,
@@ -2733,16 +2741,66 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Which worker collects `path`: a hash of the file **stem**, so every same-stem file
-/// lands on one interpreter (see the module docs for why that is load-bearing).
+/// A worker for the import name `name`, by hash: the **tie-break** inside [`route`], not the
+/// router itself. A hash is a fine way to break a tie between two equal-weight groups and a
+/// poor way to balance a pool, because `hash % workers` is not a permutation and its
+/// collisions are what left two of Pynite's sixteen workers with no files at all.
+fn worker_for(name: &str, workers: usize) -> usize {
+    (fnv1a(name.as_bytes()) % workers.max(1) as u64) as usize
+}
+
+/// The module name each target imports under in pytest's default `prepend` import mode: the
+/// port of `_worker.py::resolve_module_identity`, which is what the worker really imports by.
+/// A file whose directory has no `__init__.py` imports under its bare stem (`test_a`); a file
+/// in a package chain under its dotted name from the top of the chain (`tests.unit.test_a`).
+/// Two files clash in `sys.modules`, and so must share an interpreter ([`route`]), only when
+/// these names are equal.
 ///
-/// Retained as the **tie-break** inside [`route`] rather than as the router itself: a hash
-/// is a fine way to break a tie between two equal-weight groups and a poor way to balance a
-/// pool, because `hash % workers` is not a permutation and its collisions are what left two
-/// of Pynite's sixteen workers with no files at all.
-fn worker_for(path: &Path, workers: usize) -> usize {
-    let stem = crate::engine::file_stem_lossy(path);
-    (fnv1a(stem.as_bytes()) % workers.max(1) as u64) as usize
+/// A directory counts as a package only with an ASCII identifier for a name, which is
+/// stricter than Python's `str.isidentifier`: the walk can stop below where the worker's
+/// does, never above. The name is then a suffix of the worker's, so two files the worker
+/// names alike are named alike here too, and the cost of the difference is only that files
+/// under such a directory may share a worker they did not need to.
+fn import_names(targets: &[PathBuf]) -> Vec<String> {
+    // Per directory, as the worker memoizes it: a suite asks about the same few directories
+    // for every file.
+    let mut packages: HashMap<&Path, bool> = HashMap::new();
+    targets
+        .iter()
+        .map(|path| {
+            let stem = crate::engine::file_stem_lossy(path);
+            // A package's own `__init__.py` imports as the package.
+            let mut parts = Vec::new();
+            if stem != "__init__" {
+                parts.push(stem.clone());
+            }
+            let mut parent = path.parent();
+            while let Some(dir) = parent {
+                let name = dir
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let named = name
+                    .starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+                    && name
+                        .chars()
+                        .all(|each| each.is_ascii_alphanumeric() || each == '_');
+                let package = *packages
+                    .entry(dir)
+                    .or_insert_with(|| named && dir.join("__init__.py").is_file());
+                if !package {
+                    break;
+                }
+                parts.push(name);
+                parent = dir.parent();
+            }
+            if parts.is_empty() {
+                return stem;
+            }
+            parts.reverse();
+            parts.join(".")
+        })
+        .collect()
 }
 
 /// What a file is assumed to cost a worker beyond its own bytes: one module import.
@@ -2830,10 +2888,10 @@ pub(crate) fn file_weights(
 /// handed no files at all while the top three held 67% of the pool's CPU, and each of those
 /// two still cost a full interpreter startup to do nothing.
 ///
-/// **The item is a stem group, not a file.**  Same-stem files must share an interpreter —
-/// that is what reproduces pytest's `import file mismatch`, and Tier S refuses a shared stem
-/// outright so the group is always entirely dynamic — so a group is indivisible here and is
-/// weighed as the sum of its members.
+/// **The item is a name group, not a file.**  Files that import under one module name
+/// (`names`, [`import_names`]) must share an interpreter — that is what reproduces pytest's
+/// `import file mismatch`, and Tier S refuses a shared stem outright so the group is always
+/// entirely dynamic — so a group is indivisible here and is weighed as the sum of its members.
 ///
 /// **The weight is [`file_weights`]'**: the previous run's measured time when there is one,
 /// file size plus [`FILE_IMPORT_WEIGHT`] otherwise. Size was the only signal before there
@@ -2843,7 +2901,7 @@ pub(crate) fn file_weights(
 /// **Deterministic**, and deliberately so: the same tree and the same record produce the
 /// same plan, or a `-n 4` reproduction of a routing bug is not a reproduction (the record
 /// moves with every run's timings: pass the same one, or `-p no:cacheprovider`).  Ties in
-/// weight break on [`worker_for`]'s stem hash and then on the stem itself, neither of which
+/// weight break on [`worker_for`]'s name hash and then on the name itself, neither of which
 /// depends on walk order or filesystem timing.
 ///
 /// **A split file** (`slices`: target -> slice count and each slice's weight,
@@ -2851,6 +2909,7 @@ pub(crate) fn file_weights(
 /// in each of their lists.
 fn route(
     targets: &[PathBuf],
+    names: &[String],
     dynamic: &[usize],
     pool_size: usize,
     weights: &[u64],
@@ -2861,16 +2920,15 @@ fn route(
         return assignments;
     }
 
-    // Group by stem, keeping each group's members in walk order so a worker still collects
-    // its files in the order the tree presented them.
-    let mut order: Vec<String> = Vec::new();
-    let mut groups: HashMap<String, (u64, Vec<usize>)> = HashMap::new();
+    // Group by import name, keeping each group's members in walk order so a worker still
+    // collects its files in the order the tree presented them.
+    let mut order: Vec<&String> = Vec::new();
+    let mut groups: HashMap<&String, (u64, Vec<usize>)> = HashMap::new();
     for index in dynamic {
-        let path = &targets[*index];
-        let stem = crate::engine::file_stem_lossy(path);
+        let name = &names[*index];
         let weight = weights[*index];
-        let entry = groups.entry(stem.clone()).or_insert_with(|| {
-            order.push(stem);
+        let entry = groups.entry(name).or_insert_with(|| {
+            order.push(name);
             (0, Vec::new())
         });
         entry.0 = entry.0.saturating_add(weight);
@@ -2884,32 +2942,30 @@ fn route(
         let (right_weight, _) = &groups[right];
         right_weight
             .cmp(left_weight)
-            .then_with(|| {
-                worker_for(Path::new(left), pool_size).cmp(&worker_for(Path::new(right), pool_size))
-            })
+            .then_with(|| worker_for(left, pool_size).cmp(&worker_for(right, pool_size)))
             .then_with(|| left.cmp(right))
     });
 
     // A split file's slices, each weighed as its share of the tests plus one import, enter
     // the order where their weight puts them (stable: the group order above breaks ties).
     let mut items: Vec<(u64, &String)> = Vec::new();
-    for stem in &order {
-        let (weight, members) = &groups[stem];
+    for &name in &order {
+        let (weight, members) = &groups[name];
         match (
             members.as_slice(),
             members.first().and_then(|m| slices.get(m)),
         ) {
             ([_], Some(&(count, slice))) if count > 1 => {
-                items.extend((0..count).map(|_| (slice, stem)));
+                items.extend((0..count).map(|_| (slice, name)));
             }
-            _ => items.push((*weight, stem)),
+            _ => items.push((*weight, name)),
         }
     }
     items.sort_by_key(|item| std::cmp::Reverse(item.0));
 
     let mut load = vec![0u64; pool_size];
-    for (weight, stem) in items {
-        let (_, members) = &groups[stem];
+    for (weight, name) in items {
+        let (_, members) = &groups[name];
         // `min_by_key` returns the **first** minimum, so an empty pool fills 0, 1, 2 … and
         // the plan for N equal files on N workers is the identity rather than a scramble.
         // A slice skips a worker that already holds one of its file's.
@@ -3829,7 +3885,7 @@ impl Worker {
                     id: echoed,
                     status,
                     duration_s,
-                    call_s,
+                    own_s,
                     message,
                     stdout,
                     stderr,
@@ -3874,7 +3930,7 @@ impl Worker {
                         id: echoed,
                         status,
                         duration_s,
-                        call_s,
+                        own_s,
                         message,
                         stdout,
                         stderr,
@@ -5257,27 +5313,61 @@ assert True
 
     // --- routing ----------------------------------------------------------
 
-    /// Same stem, same worker — the rule that lets a worker reproduce pytest's
-    /// "import file mismatch" for two identically named modules.
+    /// A file imports under its bare stem unless its directory is a package, and then under
+    /// its dotted name from the top of the package chain: `_worker.py::resolve_module_identity`,
+    /// which is what decides whether two files clash in one interpreter (issue #179).
     #[test]
-    fn routing_sends_every_same_stem_file_to_one_worker() {
-        for workers in 1..8 {
-            let a = worker_for(Path::new("/repo/alpha/test_dup.py"), workers);
-            let b = worker_for(Path::new("/repo/beta/nested/test_dup.py"), workers);
-            assert_eq!(a, b, "stem routing must ignore the directory ({workers})");
-            assert!(a < workers);
-        }
+    fn import_names_are_the_dotted_names_the_worker_imports_under() {
+        let tmp = tree(&[
+            ("alpha/test_dup.py", ""),
+            ("beta/nested/test_dup.py", ""),
+            ("pkg/__init__.py", ""),
+            ("pkg/test_dup.py", ""),
+            ("pkg/sub/__init__.py", ""),
+            ("pkg/sub/test_dup.py", ""),
+            // Not an identifier: the chain stops below it, as pytest's does.
+            ("my-tests/__init__.py", ""),
+            ("my-tests/inner/__init__.py", ""),
+            ("my-tests/inner/test_dup.py", ""),
+            // No `__init__.py` in between: `orphan` is not part of `pkg`.
+            ("pkg/orphan/test_dup.py", ""),
+        ]);
+        let named = |files: &[&str]| {
+            let targets: Vec<PathBuf> = files.iter().map(|file| tmp.path().join(file)).collect();
+            import_names(&targets)
+        };
+        assert_eq!(
+            named(&[
+                "alpha/test_dup.py",
+                "beta/nested/test_dup.py",
+                "pkg/test_dup.py",
+                "pkg/sub/test_dup.py",
+                "my-tests/inner/test_dup.py",
+                "pkg/orphan/test_dup.py",
+                "pkg/sub/__init__.py",
+                "my-tests/__init__.py",
+            ]),
+            [
+                "test_dup",
+                "test_dup",
+                "pkg.test_dup",
+                "pkg.sub.test_dup",
+                "inner.test_dup",
+                "test_dup",
+                "pkg.sub",
+                "__init__",
+            ]
+        );
     }
 
-    /// ...while distinct stems still spread over the pool, so routing by stem does not
-    /// silently degenerate into a one-worker pool.
+    /// Distinct names spread over the pool, so the tie-break hash does not silently
+    /// degenerate into one worker.
     #[test]
-    fn routing_spreads_distinct_stems_across_the_pool() {
+    fn routing_spreads_distinct_names_across_the_pool() {
         let workers = 4;
         let mut counts = vec![0usize; workers];
         for i in 0..200 {
-            let path = PathBuf::from(format!("/repo/test_mod_{i}.py"));
-            counts[worker_for(&path, workers)] += 1;
+            counts[worker_for(&format!("test_mod_{i}"), workers)] += 1;
         }
         let min = *counts.iter().min().unwrap();
         let max = *counts.iter().max().unwrap();
@@ -5447,7 +5537,7 @@ assert True
         for file in ["test_b.py", "test_c.py", "sub/test_c.py"] {
             ran.push((format!("{file}::test_x"), 5.0));
         }
-        crate::engine::cache::record_call_durations(&cache, ran, true);
+        crate::engine::cache::record_own_durations(&cache, ran, true);
 
         let split = plan(4);
         assert_eq!(split.len(), 1, "{split:?}");
@@ -5500,7 +5590,7 @@ assert True
 
         let cache = tmp.path().join(crate::engine::cache::CACHE_DIR);
         let ran = vec![("test_b.py::test_x".to_string(), 0.001)];
-        crate::engine::cache::record_call_durations(&cache, ran, true);
+        crate::engine::cache::record_own_durations(&cache, ran, true);
         assert!(plan(4).is_empty(), "a record exists: it decides, not size");
     }
 
@@ -5633,6 +5723,63 @@ assert True
             together,
             "a same-stem pair was split across workers: {plan:?}"
         );
+    }
+
+    /// Same stem in **different packages**: the files import as `pkg_a.test_dup`,
+    /// `pkg_b.test_dup` and `pkg_c.test_dup`, clash nowhere, and take a worker each (issue
+    /// #179: one worker ran all three while the rest of the pool sat idle).
+    #[test]
+    fn routing_spreads_same_stem_files_that_are_in_packages() {
+        let plan = routed(
+            &[
+                ("pkg_a/__init__.py", 0),
+                ("pkg_a/test_dup.py", 10),
+                ("pkg_b/__init__.py", 0),
+                ("pkg_b/test_dup.py", 10),
+                ("pkg_c/__init__.py", 0),
+                ("pkg_c/test_dup.py", 10),
+            ],
+            3,
+        );
+        assert_eq!(plan, vec![vec!["test_dup".to_string()]; 3]);
+    }
+
+    /// ...and such a file can be split, where a file that shares its import name cannot.
+    #[test]
+    fn a_costly_file_in_a_package_splits_though_another_package_has_its_stem() {
+        let body = module("x");
+        let tmp = tree(&[
+            ("pkg_a/__init__.py", ""),
+            ("pkg_a/test_dup.py", body.as_str()),
+            ("pkg_b/__init__.py", ""),
+            ("pkg_b/test_dup.py", body.as_str()),
+        ]);
+        let mut ran: Vec<(String, f64)> = (0..10)
+            .map(|index| (format!("pkg_a/test_dup.py::test_{index}"), 1.0))
+            .collect();
+        ran.push(("pkg_b/test_dup.py::test_x".to_string(), 5.0));
+        let cache = tmp.path().join(crate::engine::cache::CACHE_DIR);
+        crate::engine::cache::record_own_durations(&cache, ran, true);
+
+        let mut dispatch = plan_with_options(
+            tmp.path(),
+            &[],
+            4,
+            &CollectOptions {
+                tier: TierMode::DynamicOnly,
+                cache: CacheMode::Off,
+                ..CollectOptions::default()
+            },
+        )
+        .unwrap();
+        dispatch.split_costly_files(4);
+        let relative = dispatch.relative_targets();
+        let split: Vec<&str> = dispatch
+            .split_targets()
+            .into_keys()
+            .map(|target| relative[target].as_str())
+            .collect();
+        assert_eq!(split, ["pkg_a/test_dup.py"]);
     }
 
     /// Each worker's files stay in **walk order**, however the packing reordered them.
@@ -5788,7 +5935,10 @@ assert True
         // Without this the fixture could quietly become a one-worker test the day the hash
         // changes, and would then assert nothing about ordering across workers at all.
         let (_, targets) = discover_default(tmp.path(), &[]).unwrap();
-        let used: HashSet<usize> = targets.iter().map(|path| worker_for(path, 2)).collect();
+        let used: HashSet<usize> = import_names(&targets)
+            .iter()
+            .map(|name| worker_for(name, 2))
+            .collect();
         assert!(
             used.len() >= 2,
             "the fixture must actually spread over both workers, got {used:?}"

@@ -1549,12 +1549,12 @@ def test_a_passing_result_matches_the_golden_line(tmp_path: Path) -> None:
     with isolated_worker_state():
         (result,) = run_module(target, tmp_path)
 
-    assert list(result) == ["op", "id", "status", "duration_s", "call_s"]
+    assert list(result) == ["op", "id", "status", "duration_s", "own_s"]
     assert result["op"] == "test_result"
     assert result["id"] == "test_ok.py::test_ok"
     assert result["status"] == "passed"
     assert isinstance(result["duration_s"], float)
-    assert 0.0 <= result.get("call_s", -1.0) <= result["duration_s"]
+    assert 0.0 <= result.get("own_s", -1.0) <= result["duration_s"]
 
     encoded = encode_response(result)
     for key in ('"message":', '"stdout":', '"stderr":'):
@@ -1584,7 +1584,7 @@ def test_a_populated_result_keeps_the_serde_field_order(tmp_path: Path) -> None:
         "id",
         "status",
         "duration_s",
-        "call_s",
+        "own_s",
         "message",
         "stdout",
         "stderr",
@@ -1622,6 +1622,58 @@ def test_the_duration_covers_the_whole_protocol(tmp_path: Path) -> None:
         (result,) = run_module(target, tmp_path)
     assert result["status"] == "passed"
     assert result["duration_s"] >= 0.1
+
+
+def test_own_time_keeps_function_fixtures_and_leaves_out_wider_ones(tmp_path: Path) -> None:
+    """``own_s`` is what a test costs wherever it runs, which is what ``-n`` splits a file by.
+
+    A function-scoped fixture is paid by every test, so it counts (issue #179: a file slow
+    only in such fixtures weighed nothing and never split). A module- or class-scoped fixture,
+    and one it asks for itself, is paid once per slice by whichever test comes first, so it
+    does not.
+    """
+    target = write(
+        tmp_path / "test_own.py",
+        """
+        import time
+
+        import pytest
+
+
+        @pytest.fixture(scope="session")
+        def inner():
+            time.sleep(0.1)
+
+
+        @pytest.fixture(scope="module")
+        def wide(request):
+            request.getfixturevalue("inner")
+            time.sleep(0.1)
+
+
+        @pytest.fixture(scope="class")
+        def classy():
+            time.sleep(0.1)
+
+
+        @pytest.fixture
+        def narrow():
+            time.sleep(0.1)
+
+
+        class TestOwn:
+            def test_first(self, wide, classy, narrow):
+                pass
+
+            def test_second(self, wide, classy, narrow):
+                pass
+        """,
+    )
+    with isolated_worker_state():
+        first, second = run_module(target, tmp_path)
+    assert first["duration_s"] >= 0.4, "the first test set everything up"
+    for result in (first, second):
+        assert 0.1 <= result.get("own_s", -1.0) < 0.2, result
 
 
 # ---------------------------------------------------------------------------

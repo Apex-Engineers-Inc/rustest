@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`-n` no longer leaves workers idle over test files that share a name.** Files with the
+  same name were all sent to one worker, even when each was in its own package (a directory
+  with an `__init__.py`) and so imported under a different module name. Only files that
+  import under the same name now share a worker, which still gives pytest's
+  `import file mismatch` error for them. A file in a package can also be split across
+  workers when another package has a file of the same name. (#179)
+- **A test file that is slow in its fixtures is split across workers.** Under `-n`, a file
+  was weighed for splitting by the time spent in its test bodies alone, so a file whose time
+  went on function-scoped fixtures never split. A test's time now includes its
+  function-scoped fixtures. Class-, module-, package- and session-scoped setup is still left
+  out. The first run after upgrading splits by file size, as a run with no record does.
+  (#179)
+
 ## [1.1.2] - 2026-12-21
 
 ### Changed

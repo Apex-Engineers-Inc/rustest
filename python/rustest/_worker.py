@@ -461,15 +461,16 @@ class ResultResponse(TypedDict):
     that imports it — the same trap that renamed ``TestPlan`` to :class:`ExecutionPlan`.
 
     ``message``/``stdout``/``stderr`` are **omitted, never empty** — an unremarkable pass is
-    the five-key line (``call_s`` included), the shape the golden test pins.
+    the five-key line (``own_s`` included), the shape the golden test pins.
     """
 
     op: str
     id: str
     status: str
     duration_s: float
-    #: The call phase's share of it, the body alone (what the split weighs and cuts by).
-    call_s: NotRequired[float]
+    #: The test's own share of it: all but the class-, module-, package- and session-scoped
+    #: fixture setup it happened to run (what the split weighs and cuts by).
+    own_s: NotRequired[float]
     message: NotRequired[str]
     stdout: NotRequired[str]
     stderr: NotRequired[str]
@@ -3202,6 +3203,9 @@ class FixtureRunner:
         #: ``None`` before the first :meth:`setup`, which is when a runner driven directly by
         #: a test of this module can still ask for a loop.
         self._active: tuple[FixtureClosure, Mapping[str, object]] | None = None
+        #: Seconds spent setting up fixtures wider than function scope since
+        #: :func:`execute_test` last zeroed it: what a test's ``own_s`` leaves out.
+        self.wide_s = 0.0
 
     # -- setup ------------------------------------------------------------
 
@@ -3264,7 +3268,7 @@ class FixtureRunner:
         ``self.parent.obj(self.name)`` -- the ``TestCase`` constructed with the method name
         it will run.
 
-        Building the ``TestCase`` **here** rather than in :func:`_run_call` is what makes
+        Building the ``TestCase`` **here** rather than in :func:`_run_body` is what makes
         MECHANISM M4 fixable at all. pytest's ``unittest_setup_method_fixture`` calls
         ``setup(request.instance, request.function)``, so ``setup_method`` must receive the
         *same* object the body then runs on; a second instance constructed at call time
@@ -3545,6 +3549,12 @@ class FixtureRunner:
 
         hooks = _hookwire_mod.hook_runner() if _hookwire_mod is not None else None
         self._anyio_pending = anyio_backend
+        # Timed only for a wide fixture: a function-scoped one costs nothing here.
+        # ponytail: a wide parametrized fixture's teardown of its previous parameter (the
+        # `_finish` above) is not timed, so it counts as the test's own; time it if a suite
+        # with slow ones splits unevenly.
+        wide = fixturedef.scope != "function"
+        wide_before, started = (self.wide_s, time.perf_counter()) if wide else (0.0, 0.0)
         try:
             if hooks is not None and hooks.runs("pytest_fixture_setup"):
                 value = self._hooked_call(
@@ -3560,6 +3570,10 @@ class FixtureRunner:
                 )
             raise
         finally:
+            if wide:
+                # Assigned, not added: a wide fixture the body asked for itself
+                # (`getfixturevalue`) is inside this one's time already.
+                self.wide_s = wide_before + (time.perf_counter() - started)
             # `FixtureDef.execute` schedules the finalizer "even if the setup failed": a
             # finalizer the body registered, or a hook wrapper raising after the body ran,
             # must not leak the fixture's teardown.
@@ -5783,7 +5797,7 @@ def _replay(exc: BaseException) -> types.FunctionType:
     time would repeat any side effect it had before failing. Raising the same exception
     object again keeps its original traceback (the block's own frames, pointing at
     ``{path}:L{line}``) intact; the one frame this adds, for this closure itself, is
-    filtered out by :func:`_visible_frames` the same way ``_run_call``'s own frame is.
+    filtered out by :func:`_visible_frames` the same way ``_run_body``'s own frame is.
     """
 
     def replay() -> None:
@@ -6205,7 +6219,7 @@ def _visible_frames(exc: BaseException, cut: types.CodeType | None = None) -> li
       ``__tracebackhide__``, which is how ``rustest.fail()`` and every user-written assertion
       helper keep themselves out of the report.
 
-    This worker's own frames go too: ``_run_phases`` and ``_run_call`` are between the
+    This worker's own frames go too: ``_run_phases`` and ``_run_body`` are between the
     protocol loop and the test, and naming them in a failure message would send an operator
     reading it into the runner instead of into their test.
     """
@@ -7009,22 +7023,6 @@ def _condition_namespace(plan: ExecutionPlan) -> Mapping[str, object]:
     return vars(plan.module)
 
 
-#: The current test's call-phase seconds (:func:`_run_call`), answered as ``call_s``: what the
-#: split weighs and cuts a file by, so a wide fixture's setup does not land on whichever test
-#: a slice starts with and move the cuts from run to run.
-_call_s = 0.0
-
-
-def _run_call(plan: ExecutionPlan, runner: FixtureRunner, kwargs: Mapping[str, object]) -> None:
-    """Run the test body (timed into :data:`_call_s`)."""
-    global _call_s
-    started = time.perf_counter()
-    try:
-        _run_body(plan, runner, kwargs)
-    finally:
-        _call_s = time.perf_counter() - started
-
-
 def _run_body(plan: ExecutionPlan, runner: FixtureRunner, kwargs: Mapping[str, object]) -> None:
     """Run the test body: a ``TestCase`` through ``unittest``, anything else directly."""
     if plan.unittest_case is not None:
@@ -7368,7 +7366,7 @@ def _phases(
                 if xfailed is not None and not xfailed.run:
                     raise _XFailed("[NOTRUN] " + xfailed.reason)
                 try:
-                    _run_call(plan, runner, kwargs)
+                    _run_body(plan, runner, kwargs)
                 finally:
                     if xfailed is None:
                         xfailed = _current_xfail(runner, plan, namespace)
@@ -7478,7 +7476,7 @@ def _hooked_phases(
                 xfailed[0] = evaluate_xfail_marks(node.own_markers, namespace)
 
     def runner_call(item: object) -> None:
-        _run_call(plan, runner, funcargs)
+        _run_body(plan, runner, funcargs)
 
     def runner_teardown(item: object) -> None:
         torn[0] = True
@@ -7694,14 +7692,16 @@ def execute_test(test_id: str) -> ResultResponse:
 
     capture = _worker_capture()
     _shipped.clear()
-    global _call_s
-    _call_s = 0.0  # a test whose body never ran (a skip, a setup error) costs no call time
+    runner.wide_s = 0.0
     started = time.perf_counter()
     with capture.window(), warnings_window(plan.id, plan.marks, recorded), _timeout(plan.marks):
         reports = _run_phases(plan, runner, capture)
     duration = time.perf_counter() - started
+    # The test's own time: what it costs wherever it runs. A wide fixture's setup lands on
+    # whichever test a slice starts with, and would move the split's cuts from run to run.
+    own = max(duration - runner.wide_s, 0.0)
     result = _result_for(
-        plan, reports, duration, _call_s, capture.drain(), recorded, _faults_since(fault_mark)
+        plan, reports, duration, own, capture.drain(), recorded, _faults_since(fault_mark)
     )
     if late is not None:
         result["previous_teardown"] = late
@@ -7749,7 +7749,7 @@ def _result_for(
     plan: ExecutionPlan,
     reports: Sequence[PhaseReport],
     duration: float,
-    call_s: float,
+    own_s: float,
     captured: tuple[str, str],
     recorded: list[RecordedWarningDict],
     handoff: list[str],
@@ -7772,7 +7772,7 @@ def _result_for(
         "id": plan.id,
         "status": status,
         "duration_s": duration,
-        "call_s": call_s,
+        "own_s": own_s,
     }
     if message is not None and message:
         result["message"] = message
