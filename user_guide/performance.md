@@ -183,7 +183,7 @@ Stated rather than implied, because they bound what the absolute seconds mean:
 
 - **Use the worker pool.** `-n` defaults to 4, capped by CPU count. Work is distributed by
   file. With an explicit `-n`, a file that alone outweighs its share of the pool is cut into
-  slices that run on several workers, by the last run's recorded call times or, on a first
+  slices that run on several workers, by the last run's recorded test times or, on a first
   run, evenly by test count; without `-n` every file stays whole, so a suite concentrated in
   one enormous file cannot be parallelised past it. File granularity is what limits
   cachetools in the table above.

@@ -234,8 +234,9 @@ fn mentions_plugin_fixture(source: &str) -> Option<&'static str> {
 /// * **stem collisions.**  Two `test_dup.py` files in different non-package directories import
 ///   under the same module name, and the second one is pytest's `import file mismatch`
 ///   collection error (`_worker.py::_import_mismatch_message`).  The orchestrator routes
-///   same-stem files to one worker precisely so that error reproduces; a static answer would
-///   silently collect both.  Every file whose stem is shared goes to D.
+///   files that import under one name to one worker precisely so that error reproduces; a
+///   static answer would silently collect both.  Every file whose stem is shared goes to D,
+///   which is more than need be for files in packages (they import under dotted names).
 /// * **the conftest chain**, which is per directory and shared by every file in it, so it is
 ///   analysed once and cached.
 #[cfg(test)]

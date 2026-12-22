@@ -136,8 +136,9 @@ def test_a_node_id_run_is_not_split(tmp_path: Path) -> None:
 
 
 def test_a_slow_module_fixture_does_not_move_the_split(tmp_path: Path) -> None:
-    """The split is weighed and cut by call time: the module fixture's setup, which lands on
-    each slice's first test, does not feed the next plan. Two identical runs, one split line."""
+    """The split is weighed and cut by each test's own time: the module fixture's setup, which
+    lands on each slice's first test, does not feed the next plan. Two identical runs, one
+    split line."""
     slow = _SLOW.replace("    return os.getpid()", "    time.sleep(1.5)\n    return os.getpid()")
     tree = make_tree(tmp_path, "stable", {**_FILES, "test_slow.py": slow})
     _ = _llm(tree, "-n", "4")  # the record
@@ -146,3 +147,39 @@ def test_a_slow_module_fixture_does_not_move_the_split(tmp_path: Path) -> None:
     for _ in range(2):
         lines.append([line for line in _llm(tree, "-n", "4") if line["t"] == "split"])
     assert lines[0] and lines[0] == lines[1], lines
+
+
+def test_a_file_slow_in_its_function_fixtures_is_split(tmp_path: Path) -> None:
+    """A function-scoped fixture is paid by every test wherever it runs, so it counts toward
+    the split (issue #179: such a file weighed nothing and never split)."""
+    slow = (
+        "import time\n"
+        "import pytest\n"
+        "@pytest.fixture\n"
+        "def project():\n"
+        "    time.sleep(0.3)\n"
+        "@pytest.mark.parametrize('n', range(8))\n"
+        "def test_slow(project, n):\n"
+        "    pass\n"
+    )
+    tree = make_tree(tmp_path, "setup", {**_FILES, "test_slow.py": slow})
+    _ = _llm(tree, "-n", "2")  # the record
+
+    splits = [line for line in _llm(tree, "-n", "2") if line["t"] == "split"]
+    assert [line["file"] for line in splits] == ["test_slow.py"], splits
+
+
+def test_same_named_files_in_packages_each_get_a_worker(tmp_path: Path) -> None:
+    """Three ``test_dup.py``, each in its own package, import as ``pkg_a.test_dup`` and so on:
+    nothing clashes, and no worker waits while another runs all three (issue #179)."""
+    files = {"test_quick.py": "def test_quick():\n    pass\n"}
+    for name in ("pkg_a", "pkg_b", "pkg_c"):
+        files[f"{name}/__init__.py"] = ""
+        files[f"{name}/test_dup.py"] = "import time\ndef test_slow():\n    time.sleep(0.2)\n"
+    tree = make_tree(tmp_path, "packages", files)
+
+    env = {**clean_env(), "RUSTEST_SCHEDULE_TRACE": "1"}
+    result = run([sys.executable, "-m", "rustest", "-n", "4", "-p", "no:cacheprovider"], tree, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stderr.count(" ran 1 files,") == 4, result.stderr

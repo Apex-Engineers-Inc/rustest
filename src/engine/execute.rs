@@ -498,9 +498,9 @@ pub struct TestOutcome {
     pub status: TestStatus,
     #[serde(rename = "duration")]
     pub duration_s: f64,
-    /// The call phase's share (the worker's `call_s`), recorded for the split; not reported.
+    /// The test's own share (the worker's `own_s`), recorded for the split; not reported.
     #[serde(skip)]
-    pub call_s: Option<f64>,
+    pub own_s: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2355,12 +2355,12 @@ fn run_attempt(
                     .map(|test| (test.id.clone(), test.duration_s)),
                 complete,
             );
-            crate::engine::cache::record_call_durations(
+            crate::engine::cache::record_own_durations(
                 &dispatch.cache_dir,
                 report
                     .tests
                     .iter()
-                    .filter_map(|test| Some((test.id.clone(), test.call_s?))),
+                    .filter_map(|test| Some((test.id.clone(), test.own_s?))),
                 complete,
             );
             crate::engine::cache::record_pool_size(&dispatch.cache_dir, pool_size);
@@ -3204,7 +3204,7 @@ mod tests {
             id: id.to_string(),
             status,
             duration_s: 0.0,
-            call_s: None,
+            own_s: None,
             message: None,
             stdout: None,
             stderr: None,
@@ -3523,7 +3523,7 @@ mod tests {
                     id: "tests/test_a.py::test_bad".to_string(),
                     status: TestStatus::Failed,
                     duration_s: 0.5,
-                    call_s: None,
+                    own_s: None,
                     message: Some("assert 1 == 2".to_string()),
                     stdout: Some("computing\n".to_string()),
                     stderr: None,
@@ -4313,7 +4313,7 @@ def test_bails():
     // Scheduling and protocol, against scripted workers
     // =====================================================================
 
-    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":20}\n')"#;
+    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":21}\n')"#;
 
     fn scripted(script: &str) -> WorkerLauncher {
         assert!(
