@@ -296,12 +296,14 @@ as its own module instance, so a module- or class-scoped fixture sets up once pe
 - A file is split when the last run's recorded times say it costs more than `total / workers`;
   slices carry at least half a second each and break at a class boundary where one is close.
   A test's time includes its function-scoped fixtures, and leaves out the class-, module-,
-  package- and session-scoped setup it happened to run.
+  package- and session-scoped setup it happened to run. A class-scoped fixture of a test
+  outside any class is set up for every test, as in pytest, and counts.
 - With no record (first run, or CI without a cached `.rustest_cache`), a file larger than one
   worker's share is split evenly by test count.
 - Files stay whole without `-n`, when node ids, `--lf` or `--ff` narrow the run, on a `--watch`
-  rerun, and when another test file imports under the same module name: the same file name,
-  with neither file in a package (a directory with an `__init__.py`). Such files also share
+  rerun, and when another test file imports under the same module name: the same file name
+  with neither file in a package (a directory with an `__init__.py`), or the same package
+  path under two roots (`a/tests/test_x.py` and `b/tests/test_x.py`). Such files also share
   one worker, which is what gives pytest's `import file mismatch` error.
 - `--llm` prints a `split` line per split file; `RUSTEST_SCHEDULE_TRACE=1` prints it on stderr.
 - A test that only passes after another test in the same file ran in the same process can fail

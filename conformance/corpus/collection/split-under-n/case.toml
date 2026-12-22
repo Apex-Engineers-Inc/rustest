@@ -1,4 +1,4 @@
-# A file whose recorded test time (seeded_cache/v/rustest/durations-own; seeded_cache is the
+# A file whose recorded test time (seeded_cache/v/rustest/durations-call; seeded_cache is the
 # case's cache_dir) alone exceeds its share of a pool of two is cut into two contiguous slices,
 # one per worker, each its own module instance; `pytest -n 2` (xdist's default --dist load) also
 # spreads it. Graded against REAL pytest-xdist by outcome: module- and class-scoped fixtures, an

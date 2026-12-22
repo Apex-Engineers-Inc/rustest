@@ -172,8 +172,10 @@ const DURATIONS_FILE: &str = "rustest/durations";
 /// The same record of each test's own time (its total less the class-, module-, package- and
 /// session-scoped fixture setup it ran): what a split file is weighed and cut by
 /// (`collect.rs::Dispatch::split_costly_files`), so a module fixture's setup, which lands on
-/// the first test of each slice, cannot feed the next plan.
-const OWN_DURATIONS_FILE: &str = "rustest/durations-own";
+/// the first test of each slice, cannot feed the next plan. The file is named for what it held
+/// through 1.1.2, the call phase alone: a record from then is read as it is, and replaced by
+/// the first complete run.
+const OWN_DURATIONS_FILE: &str = "rustest/durations-call";
 
 fn durations_path(cache_dir: &Path) -> PathBuf {
     cache_dir.join(CACHE_VALUES_DIR).join(DURATIONS_FILE)

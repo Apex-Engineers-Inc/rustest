@@ -101,7 +101,7 @@ traceback filtering — because those distinguish one outcome from another.
   ``conformance/corpus/fixtures/module-param-reorder``, which the gate catches on the
   **ordered** ids alone: the tally, the id set and the exit code all agree.
 * *``session`` and ``package`` scope are **per worker**, for setup and teardown alike.*  A
-  worker is handed a subset of the run's files (``src/engine/collect.rs`` routes by stem hash),
+  worker is handed a subset of the run's files (``src/engine/collect.rs::route``),
   so a session fixture is instantiated once per worker process — pytest-xdist's contract, and
   the same boundary the asyncio loops have.  The conftest chain's ``FixtureDef`` objects
   are cached per conftest (the value cache keys on their identity).  See
@@ -328,7 +328,7 @@ __all__ = [
 #: v19: ``batch_done`` carries ``overlapped`` (how many tests ran overlapped under
 #: ``asyncio_concurrency``) and ``serial`` (``[id, why]`` for each ``concurrent``-marked test
 #: that ran alone). Both omitted when empty.
-PROTOCOL_VERSION: Final = 20
+PROTOCOL_VERSION: Final = 21
 
 #: The pytest the compat layer emulates: what ``PYTEST_VERSION`` says, which pytest sets for
 #: the whole run (:func:`handle_init`).
@@ -468,8 +468,9 @@ class ResultResponse(TypedDict):
     id: str
     status: str
     duration_s: float
-    #: The test's own share of it: all but the class-, module-, package- and session-scoped
-    #: fixture setup it happened to run (what the split weighs and cuts by).
+    #: The test's own share of it: all but the setup of the fixtures wider than the test
+    #: (class scope in a class, module, package, session) that it happened to run. What the
+    #: split weighs and cuts by.
     own_s: NotRequired[float]
     message: NotRequired[str]
     stdout: NotRequired[str]
@@ -1683,7 +1684,7 @@ _SCOPE_INDEX: Final[Mapping[str, int]] = {name: index for index, name in enumera
 #:
 #: ``package`` and ``session`` collapse onto one worker-lifetime *teardown* bucket.
 #: **Documented limitation, not an oversight:** a worker is handed an arbitrary subset of
-#: the run's files (``src/engine/collect.rs`` routes by stem hash), so it cannot know when the
+#: the run's files (``src/engine/collect.rs::route``), so it cannot know when the
 #: last test of a package — or of the session — has run anywhere else.  A package fixture
 #: is therefore not torn down at the package boundary.
 #:
@@ -3203,8 +3204,8 @@ class FixtureRunner:
         #: ``None`` before the first :meth:`setup`, which is when a runner driven directly by
         #: a test of this module can still ask for a loop.
         self._active: tuple[FixtureClosure, Mapping[str, object]] | None = None
-        #: Seconds spent setting up fixtures wider than function scope since
-        #: :func:`execute_test` last zeroed it: what a test's ``own_s`` leaves out.
+        #: Seconds spent setting up fixtures wider than the test since :func:`execute_test`
+        #: last zeroed it: what a test's ``own_s`` leaves out.
         self.wide_s = 0.0
 
     # -- setup ------------------------------------------------------------
@@ -3549,11 +3550,15 @@ class FixtureRunner:
 
         hooks = _hookwire_mod.hook_runner() if _hookwire_mod is not None else None
         self._anyio_pending = anyio_backend
-        # Timed only for a wide fixture: a function-scoped one costs nothing here.
+        # Timed only for a fixture wider than the test: a function-scoped one costs nothing
+        # here, and neither does a class-scoped one outside a class, which lives and dies with
+        # its test (:meth:`note_test_boundary`, :func:`_wide_from`).
         # ponytail: a wide parametrized fixture's teardown of its previous parameter (the
         # `_finish` above) is not timed, so it counts as the test's own; time it if a suite
         # with slow ones splits unevenly.
-        wide = fixturedef.scope != "function"
+        wide = fixturedef.scope != "function" and (
+            fixturedef.scope != "class" or self._current_class is not None
+        )
         wide_before, started = (self.wide_s, time.perf_counter()) if wide else (0.0, 0.0)
         try:
             if hooks is not None and hooks.runs("pytest_fixture_setup"):

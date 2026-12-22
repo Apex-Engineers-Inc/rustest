@@ -866,7 +866,7 @@ impl Dispatch {
         // Weighed by each test's own time (the record the cut uses too): its total less the
         // class-, module-, package- and session-scoped setup it ran. That setup lands on the
         // first test of every slice, so a total would grow with the split and move the next
-        // plan. A file without that record weighs its total and never splits.
+        // plan. A file without that record weighs its total, and splits only on a first run.
         let mut recorded: HashMap<&str, (usize, u64)> = HashMap::new();
         for (id, micros) in &self.durations {
             let entry = recorded
@@ -1112,10 +1112,10 @@ pub(crate) fn plan_with_options(
         .map(|outcome| outcome.and_then(Result::ok))
         .collect();
 
-    // Only the files Tier S could **not** answer reach a worker.  Files that import under one
-    // name are always dynamic together (they share a stem, and Tier S refuses a shared stem
-    // outright), so the property the routing keeps — one interpreter per import name, which is
-    // what reproduces pytest's `import file mismatch` — survives the filtering.
+    // Only the files Tier S could **not** answer reach a worker.  Same-stem files are always
+    // dynamic together (Tier S refuses a shared stem outright), so the property the routing
+    // keeps — one interpreter per import name, which is what reproduces pytest's `import file
+    // mismatch` — survives the filtering.
     let dynamic: Vec<usize> = (0..targets.len())
         .filter(|index| static_tests[*index].is_none())
         .collect();
@@ -2753,8 +2753,11 @@ fn worker_for(name: &str, workers: usize) -> usize {
 /// port of `_worker.py::resolve_module_identity`, which is what the worker really imports by.
 /// A file whose directory has no `__init__.py` imports under its bare stem (`test_a`); a file
 /// in a package chain under its dotted name from the top of the chain (`tests.unit.test_a`).
-/// Two files clash in `sys.modules`, and so must share an interpreter ([`route`]), only when
-/// these names are equal.
+/// Two test files clash in `sys.modules`, and so must share an interpreter ([`route`]), only
+/// when these names are equal. (Two roots that each hold a package of one name, `a/tests/` and
+/// `b/tests/`, clash on the package instead: pytest fails the second root's files with
+/// `ModuleNotFoundError` unless their dotted names are equal too. That was never grouped for,
+/// and is not now.)
 ///
 /// A directory counts as a package only with an ASCII identifier for a name, which is
 /// stricter than Python's `str.isidentifier`: the walk can stop below where the worker's
@@ -2890,8 +2893,9 @@ pub(crate) fn file_weights(
 ///
 /// **The item is a name group, not a file.**  Files that import under one module name
 /// (`names`, [`import_names`]) must share an interpreter — that is what reproduces pytest's
-/// `import file mismatch`, and Tier S refuses a shared stem outright so the group is always
-/// entirely dynamic — so a group is indivisible here and is weighed as the sum of its members.
+/// `import file mismatch`, and Tier S refuses a shared stem outright so same-stem files are
+/// always dynamic together — so a group is indivisible here and is weighed as the sum of its
+/// members.
 ///
 /// **The weight is [`file_weights`]'**: the previous run's measured time when there is one,
 /// file size plus [`FILE_IMPORT_WEIGHT`] otherwise. Size was the only signal before there
@@ -4456,7 +4460,7 @@ mod tests {
         WorkerLauncher::scripted(&worker_python(), vec!["-c".to_string(), script.to_string()])
     }
 
-    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":20}\n')"#;
+    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":21}\n')"#;
 
     /// A well-behaved stand-in worker that collects nothing but **records itself**: one log
     /// file per process (named by pid, created at startup) listing the files it was asked
@@ -5331,6 +5335,10 @@ assert True
             ("my-tests/inner/test_dup.py", ""),
             // No `__init__.py` in between: `orphan` is not part of `pkg`.
             ("pkg/orphan/test_dup.py", ""),
+            // An identifier to Python and not to this port, which stops below where the
+            // worker does: the file may share a worker it did not need to, never the reverse.
+            ("café/__init__.py", ""),
+            ("café/test_dup.py", ""),
         ]);
         let named = |files: &[&str]| {
             let targets: Vec<PathBuf> = files.iter().map(|file| tmp.path().join(file)).collect();
@@ -5346,6 +5354,7 @@ assert True
                 "pkg/orphan/test_dup.py",
                 "pkg/sub/__init__.py",
                 "my-tests/__init__.py",
+                "café/test_dup.py",
             ]),
             [
                 "test_dup",
@@ -5356,6 +5365,7 @@ assert True
                 "test_dup",
                 "pkg.sub",
                 "__init__",
+                "test_dup",
             ]
         );
     }
@@ -5496,7 +5506,7 @@ assert True
 
     /// **Within-file splitting.** A file whose recorded cost alone exceeds the pool's share is
     /// collected by several workers, one slice each, at most one per worker; the plan is the
-    /// same every time for the same record. No record, or a stem another file shares, keeps
+    /// same every time for the same record. No record, or a name another file shares, keeps
     /// every file whole.
     #[test]
     fn a_costly_recorded_file_is_split_across_distinct_workers() {
@@ -5701,7 +5711,7 @@ assert True
         );
     }
 
-    /// Same stem, same worker — through the **plan**, not through [`worker_for`] alone,
+    /// Same import name, same worker — through the **plan**, not through [`worker_for`] alone,
     /// because the bin-pack is what has to honour it now and it is the property pytest's
     /// `import file mismatch` reproduction rests on.  The two files differ wildly in size
     /// so a router weighing them independently would certainly split them.
@@ -5963,7 +5973,7 @@ assert True
         assert!(manifest.errors.is_empty(), "{:?}", manifest.errors);
     }
 
-    /// The reason routing is by stem: two `test_dup.py` in different non-package
+    /// The reason routing is by import name: two `test_dup.py` in different non-package
     /// directories land on the **same** worker, so the second import hits Python's module
     /// cache and produces pytest's own "import file mismatch" collection error.  With
     /// round-robin they would land on different processes and both collect cleanly —
@@ -5980,6 +5990,30 @@ assert True
         assert_eq!(ids(&manifest), vec!["alpha/test_dup.py::test_alpha"]);
         assert_eq!(manifest.errors.len(), 1, "{:?}", manifest.errors);
         assert_eq!(manifest.errors[0].path, "beta/test_dup.py");
+        assert!(
+            manifest.errors[0].message.contains("import file mismatch"),
+            "unexpected message: {}",
+            manifest.errors[0].message
+        );
+    }
+
+    /// ...and so do two files with one **dotted** name under different roots: `pkg.test_dup`
+    /// twice. This is where [`import_names`] and the worker's own naming must agree, on a real
+    /// tree: grouped here, the second import is the mismatch; apart, both would collect.
+    #[test]
+    fn same_dotted_name_under_two_roots_keeps_pytests_import_file_mismatch() {
+        let tmp = tree(&[
+            ("alpha/pkg/__init__.py", ""),
+            ("alpha/pkg/test_dup.py", &module("alpha")),
+            ("beta/pkg/__init__.py", ""),
+            ("beta/pkg/test_dup.py", &module("beta")),
+        ]);
+
+        let manifest = collect_default(tmp.path(), &[], &real_worker(), 2).unwrap();
+
+        assert_eq!(ids(&manifest), vec!["alpha/pkg/test_dup.py::test_alpha"]);
+        assert_eq!(manifest.errors.len(), 1, "{:?}", manifest.errors);
+        assert_eq!(manifest.errors[0].path, "beta/pkg/test_dup.py");
         assert!(
             manifest.errors[0].message.contains("import file mismatch"),
             "unexpected message: {}",

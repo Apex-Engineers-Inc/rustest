@@ -4313,7 +4313,7 @@ def test_bails():
     // Scheduling and protocol, against scripted workers
     // =====================================================================
 
-    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":20}\n')"#;
+    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":21}\n')"#;
 
     fn scripted(script: &str) -> WorkerLauncher {
         assert!(

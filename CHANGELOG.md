@@ -19,8 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was weighed for splitting by the time spent in its test bodies alone, so a file whose time
   went on function-scoped fixtures never split. A test's time now includes its
   function-scoped fixtures. Class-, module-, package- and session-scoped setup is still left
-  out. The first run after upgrading splits by file size, as a run with no record does.
-  (#179)
+  out. (#179)
 
 ## [1.1.2] - 2026-12-21
 

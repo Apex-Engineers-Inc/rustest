@@ -1630,7 +1630,7 @@ def test_own_time_keeps_function_fixtures_and_leaves_out_wider_ones(tmp_path: Pa
     A function-scoped fixture is paid by every test, so it counts (issue #179: a file slow
     only in such fixtures weighed nothing and never split). A module- or class-scoped fixture,
     and one it asks for itself, is paid once per slice by whichever test comes first, so it
-    does not.
+    does not. Outside a class, a class-scoped fixture is set up for every test, and counts.
     """
     target = write(
         tmp_path / "test_own.py",
@@ -1642,18 +1642,18 @@ def test_own_time_keeps_function_fixtures_and_leaves_out_wider_ones(tmp_path: Pa
 
         @pytest.fixture(scope="session")
         def inner():
-            time.sleep(0.1)
+            time.sleep(0.3)
 
 
         @pytest.fixture(scope="module")
         def wide(request):
             request.getfixturevalue("inner")
-            time.sleep(0.1)
+            time.sleep(0.3)
 
 
         @pytest.fixture(scope="class")
         def classy():
-            time.sleep(0.1)
+            time.sleep(0.3)
 
 
         @pytest.fixture
@@ -1667,13 +1667,19 @@ def test_own_time_keeps_function_fixtures_and_leaves_out_wider_ones(tmp_path: Pa
 
             def test_second(self, wide, classy, narrow):
                 pass
+
+
+        def test_outside_a_class(classy):
+            pass
         """,
     )
     with isolated_worker_state():
-        first, second = run_module(target, tmp_path)
-    assert first["duration_s"] >= 0.4, "the first test set everything up"
+        first, second, outside = run_module(target, tmp_path)
+    assert first["duration_s"] >= 1.0, "the first test set everything up"
     for result in (first, second):
-        assert 0.1 <= result.get("own_s", -1.0) < 0.2, result
+        # Any one wide fixture counted by mistake would add 0.3 s.
+        assert 0.1 <= result.get("own_s", -1.0) < 0.3, result
+    assert outside.get("own_s", -1.0) >= 0.3, outside
 
 
 # ---------------------------------------------------------------------------
@@ -2058,7 +2064,7 @@ def test_a_system_exit_is_an_ordinary_failure_and_the_run_continues(tmp_path: Pa
 def test_a_failure_message_names_the_test_not_the_runner(tmp_path: Path) -> None:
     """Port of pytest's traceback filters — the runner's own frames are not the user's problem.
 
-    Without the filter the message opens with ``_run_phases``/``_run_call`` and, for a
+    Without the filter the message opens with ``_run_phases``/``_run_body`` and, for a
     ``TestCase``, four frames of ``unittest.case`` plumbing before reaching the assertion.
     """
     target = write(
