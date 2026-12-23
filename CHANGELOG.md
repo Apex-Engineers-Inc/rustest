@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A parametrized module- or class-scoped fixture is set up once per parameter.** rustest ran
+  tests in source order, so tests sharing a `scope="module", params=["a", "b"]` fixture
+  alternated between the parameters, and the fixture was torn down and set up again for almost
+  every test. Tests that share a parameter now run together, in pytest's order. A
+  `session`- or `package`-scoped one is grouped within each file, not across files.
+
 ## [1.1.3] - 2026-12-22
 
 ### Fixed

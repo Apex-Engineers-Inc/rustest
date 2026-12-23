@@ -2383,8 +2383,8 @@ def test_the_4871_dependent_cascade_survives_a_file_boundary(tmp_path: Path) -> 
     that did not exist before this fix, because the whole registry was thrown away instead.
 
     **The ordering oracle is an invariant, not a transcript**, and deliberately so: pytest
-    groups items by the higher-scoped parameter (``reorder_items``) and this worker does not,
-    the standing ``fixtures/module-param-reorder`` divergence, so the two sides visit the
+    groups items by the higher-scoped parameter across files (``reorder_items``) and this worker
+    does so only within one, so the two sides visit the
     parameters in different orders and cannot have the same event list.  What must agree — and
     what #4871 is — is that ``teardown:derived(X)`` immediately precedes ``teardown:base:X``
     every single time.  Checked on both transcripts.

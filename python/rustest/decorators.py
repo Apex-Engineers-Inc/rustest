@@ -509,6 +509,12 @@ def _cross_product_cases(
             # Per-parameter marks survive a cross product and **accumulate**: a case built
             # from an xfailed outer value and a slow inner value carries both, which is what
             # pytest produces (each `parametrize` contributes its set's marks to the item).
+            indirect = (
+                *cast("Sequence[Any]", existing_case.get("indirect", ())),
+                *cast("Sequence[Any]", new_case.get("indirect", ())),
+            )
+            if indirect:
+                merged["indirect"] = indirect
             marks = [
                 *cast("Sequence[Any]", existing_case.get("marks", ())),
                 *cast("Sequence[Any]", new_case.get("marks", ())),
@@ -611,6 +617,12 @@ def parametrize(
         case_ids = [str(case["id"]) for case in new_cases]
         for case, unique in zip(new_cases, _unique_parameterset_ids(case_ids), strict=True):
             case["id"] = unique
+        if normalized_indirect and len(normalized_indirect) == len(normalized_names):
+            # Only a call that routes *every* name through a fixture takes those fixtures'
+            # scope (`_pytest/python.py::_find_parametrized_scope`), so only its cases can
+            # group tests; the worker reads this in `_worker._high_scope_params`.
+            for index, case in enumerate(new_cases):
+                case["indirect"] = ((normalized_names, index),)
 
         # Check if there are already parametrizations from previous decorators
         holder = _holder(func)

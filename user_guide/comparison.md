@@ -86,7 +86,7 @@ pytest whole, with one line saying why. These tables show what runs on rustest's
 | Assertion introspection | Yes | Yes | Assertions are rewritten; a failure shows the values (`assert 41 == 42`) |
 | Parallel execution | With pytest-xdist | Yes | Built in: `-n` / `--workers` (default 4, capped by CPU count). Under `-n` a long file can be split across workers |
 | Output capture, `-s` | Yes | Yes | |
-| Reordering tests by fixture scope | Yes | No | rustest keeps source order, so a parametrized higher-scoped fixture is set up more often |
+| Grouping tests by fixture parameter | Yes | Within a file | A session- or package-scoped parametrized fixture used by several files is set up once per file |
 | Pass/fail/skip summary, tracebacks | Yes | Yes | pytest's `FAILURES` and short summary sections |
 | `--durations` | Yes | Partly | Accepted and ignored with a note; per-test times are in `--report-json` |
 | JSON report | With pytest-json-report | Yes | `--report-json`, and `--llm` for JSONL |
@@ -162,7 +162,7 @@ def test_total():
         raise ValueError("invalid input")
 ```
 
-The differences you can observe (session fixtures per worker, no reordering, fewer pytest
+The differences you can observe (session fixtures per worker, grouping within a file, fewer pytest
 internals) are listed with their cost in
 [pytest compatibility](pytest-compat.md#known-gaps-with-their-cost).
 

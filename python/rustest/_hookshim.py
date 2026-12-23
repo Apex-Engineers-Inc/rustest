@@ -282,6 +282,9 @@ class ItemRecord:
     #: before later-run hooks see the list.  ponytail: shown to such a hook it is a violation;
     #: porting ``_pytest/fixtures.py::reorder_items`` between those impls is the upgrade.
     reordered: bool = False
+    #: Where the test stands in its file before that reordering, which the worker has already
+    #: applied to the records it sends: what a hook pytest runs *before* it is shown.
+    position: int = 0
 
     def to_wire(self) -> dict[str, Any]:
         """The JSON-able form the worker sends and receives (see :func:`wire_exact`)."""
@@ -307,6 +310,7 @@ class ItemRecord:
             "kind": self.kind,
             "parametrized": self.parametrized,
             "reordered": self.reordered,
+            "position": self.position,
         }
 
     @staticmethod
@@ -331,6 +335,7 @@ class ItemRecord:
             kind=str(data["kind"]),
             parametrized=bool(data["parametrized"]),
             reordered=bool(data["reordered"]),
+            position=int(data["position"]),
         )
 
 
@@ -2860,6 +2865,7 @@ class HookRunner:
                     f"collected an item the hook runtime cannot model ({record.kind})"
                 )
                 return empty
+        grouped = records
         if any(record.reordered for record in records):
             # pytest's FixtureManager reorders by fixture scope between the plain impls
             # registered after sessionstart and those before it; see `ItemRecord.reordered`.
@@ -2871,6 +2877,9 @@ class HookRunner:
                         + " reordering gives them (a parametrized fixture wider than function)"
                     )
                     return empty
+            # The impls left run before that reordering, so they see each file in source order.
+            files = {path: n for n, path in enumerate(dict.fromkeys(r.path for r in records))}
+            records = sorted(records, key=lambda r: (files[r.path], r.position))
         counts = Counter(record.nodeid for record in records)
         st.duplicates = {nodeid for nodeid, count in counts.items() if count > 1}
         prepared = [self._with_earlier_marks(record) for record in records]
@@ -2895,6 +2904,14 @@ class HookRunner:
                 return empty
             seen.add(id(item))
             ordered.append(ids[id(item)])
+        if records is not grouped and [id(i) for i in shown] == [
+            id(i) for i in items if id(i) in seen
+        ]:
+            # Nothing was moved, so what is left keeps the grouped order.
+            # ponytail: a hook that does move items has the last word, where pytest would group
+            # its result again; porting `reorder_items` here is the upgrade.
+            kept = {id(r) for item, r in zip(items, records, strict=True) if id(item) in seen}
+            ordered = [r.nodeid for r in grouped if id(r) in kept]
         counted = {id(item) for item in st.deselected}
         if counted & seen:
             self._violate_quietly("reported an item as deselected and kept it")

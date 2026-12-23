@@ -223,8 +223,9 @@ Compatibility is the default, not a mode, but it is not total. rustest does not 
   `record_xml_attribute`. Requesting one is an error that names it, never a silent skip. A
   test file that uses `pytester` runs under pytest, and only that file does.
 - **`--runxfail`**. Passing it hands the session to pytest.
-- **Item reordering** for tests that share a higher-scoped parametrized fixture. rustest
-  keeps source order, so such a fixture can be set up more times than under pytest.
+- **Grouping tests across files** by the parameter of a `session`- or `package`-scoped
+  parametrized fixture. rustest groups them within each file, so such a fixture is set up
+  again for every file that uses it.
 
 The complete list is in
 [pytest compatibility](https://apex-engineers-inc.github.io/rustest/user-guide/pytest-compat.html).
