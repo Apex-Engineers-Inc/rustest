@@ -330,6 +330,7 @@ def build_record(
     own_count: int,
     parametrized: bool,
     reordered: bool,
+    position: int,
     kind: str,
 ) -> dict[str, Any]:
     """The :class:`ItemRecord` of one collected test, in wire form.
@@ -364,6 +365,7 @@ def build_record(
         kind=kind,
         parametrized=parametrized,
         reordered=reordered,
+        position=position,
     )
     return record.to_wire()
 

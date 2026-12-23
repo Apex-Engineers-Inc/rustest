@@ -183,11 +183,42 @@ SHAPES: dict[str, str] = {
 }
 
 
-def _run(tmp_path: Path, command: list[str], log: str) -> list[str]:
+#: `pytest_collection_modifyitems` hooks pytest runs before its own reordering: they are shown
+#: source order, so one that goes by position must pick the same tests.
+EARLY_HOOKS: dict[str, tuple[str, str]] = {
+    "tryfirst-slice": (".", "items[:] = items[:3]"),
+    "tryfirst-filter": (".", "items[:] = [i for i in items if 'test_1' not in i.name]"),
+    "tryfirst-mark": (".", "items[1].add_marker(pytest.mark.skip)"),
+    "subdirectory-slice": ("sub", "items[:] = items[:3]"),
+    "subdirectory-mark": ("sub", "items[1].add_marker(pytest.mark.skip)"),
+}
+
+
+@pytest.mark.parametrize("hook", list(EARLY_HOOKS))
+def test_a_hook_before_the_grouping_sees_source_order(hook: str, tmp_path: Path) -> None:
+    where, body = EARLY_HOOKS[hook]
+    (tmp_path / "sub").mkdir()
+    _ = (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    _ = (tmp_path / where / "conftest.py").write_text(
+        f"import pytest\n\n@pytest.hookimpl(tryfirst={where == '.'})\n"
+        + f"def pytest_collection_modifyitems(items):\n    {body}\n",
+        encoding="utf-8",
+    )
+    source = _HEADER + textwrap.dedent(SHAPES["module"])
+    _ = (tmp_path / "sub" / "test_shape.py").write_text(source, encoding="utf-8")
+
+    target = "sub/test_shape.py" if where == "." else "."
+    expected = _run(tmp_path, ["pytest", "-q", "-p", "no:cacheprovider"], "pytest.log", target)
+    actual = _run(tmp_path, ["rustest", "-n", "1", "--no-pytest-fallback"], "rustest.log", target)
+
+    assert actual == expected
+
+
+def _run(tmp_path: Path, command: list[str], log: str, target: str = "test_shape.py") -> list[str]:
     path = tmp_path / log
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST_", "RUSTEST_"))}
     done = subprocess.run(
-        [sys.executable, "-m", *command, str(tmp_path / "test_shape.py")],
+        [sys.executable, "-m", *command, str(tmp_path / target)],
         cwd=tmp_path,
         env={**env, "GROUPING_LOG": str(path)},
         capture_output=True,

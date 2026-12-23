@@ -9223,9 +9223,10 @@ def _attach_records(
     """Give each collected test the ``ItemRecord`` a ``pytest_collection_modifyitems`` hook is
     shown (``_hookwire.build_record``), built from the plan collection already made."""
     assert _hookwire_mod is not None
-    by_id = {plan.id: plan for plan in plans}
+    # The plans are in source order; *tests* are grouped (:func:`_reorder_entries`).
+    by_id = {plan.id: (position, plan) for position, plan in enumerate(plans)}
     for entry in tests:
-        plan = by_id.get(entry["id"])
+        position, plan = by_id.get(entry["id"], (0, None))
         if plan is None:
             continue
         entry["record"] = _hookwire_mod.build_record(
@@ -9238,6 +9239,7 @@ def _attach_records(
             own_count=plan.record_own,
             parametrized=plan.parametrized,
             reordered=_reordered_by_fixtures(plan),
+            position=position,
             kind=plan.record_kind,
         )
 
