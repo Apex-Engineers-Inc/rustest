@@ -327,7 +327,7 @@ Each is a pinned case in the conformance corpus unless noted.
 | **Selecting a class with no tests** | `rustest test_m.py::TestEmpty` exits 4 (`ERROR: not found`); pytest exits 5. | Only the exit code differs. |
 | **`pytest.exit()` at import time** | Exit 3 rather than pytest's 2. From a test, fixture or hook it matches pytest. | Only the exit code differs. |
 | **Session fixtures across workers** | Built once per worker; each worker gets a subset of files. At `-n 1` this is pytest's behaviour; across a pool, pytest-xdist's. | Shared state crosses files within a worker, not across the pool. |
-| **No item reordering** | rustest keeps source order instead of grouping by higher-scoped parametrized fixtures. | A module-scoped `params=["a", "b"]` fixture: 2 setups under pytest, 4 here. |
+| **Tests are grouped by fixture parameter within a file only** | pytest also groups across files, for a `session`- or `package`-scoped `params=[...]` fixture. | A session-scoped `params=["a", "b"]` fixture used by three files: 2 setups under pytest, 6 here. |
 | **`package` scope** | Cached for the worker's lifetime, not torn down at the package boundary. | Late teardown. |
 | **Async concurrency** | Tests in one loop scope run sequentially, as under pytest-asyncio. | None; not a divergence. An opt-in overlap exists ([Async testing](async-testing.md)). |
 | **Markdown code blocks** | Off by default; `--codeblocks` or `[tool.rustest] codeblocks = true` turns it on. Then fences in a `.md` file named as an argument are collected; a directory walk collects none. | Name the files: `rustest user_guide/*.md --codeblocks`. |

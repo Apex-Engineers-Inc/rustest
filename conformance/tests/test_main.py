@@ -32,15 +32,9 @@ from conformance.harness.runners import (
 # evidence in that task's report. The point of asserting the *set* rather than the size is
 # that a divergence cannot be papered over by editing a ledger: a new key fails here until
 # someone has written down what it is.
-ADJUDICATED_COLLECT_WAIVERS: set[str] = {
-    # pytest's `reorder_items` groups items by a higher-scoped parametrized fixture; v2 has
-    # no session-wide pass, so the collected ORDER differs while the id set does not.
-    "fixtures/module-param-reorder",
-}
+ADJUDICATED_COLLECT_WAIVERS: set[str] = set()
 
 ADJUDICATED_RUN_WAIVERS: set[str] = {
-    # The collect-gate entry above, which diverges identically once the tests are run.
-    "fixtures/module-param-reorder",
     # A conftest session fixture is rebuilt per FILE, not per worker: `build_registry` makes
     # fresh `FixtureDef` objects and the runner's cache is keyed on their identity.
     "fixtures/session-scope",

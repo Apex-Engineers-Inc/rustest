@@ -189,8 +189,7 @@ class TestB:
     async def test_b0(self, per_class): await span("b0")
     async def test_b1(self, per_class): await span("b1")
 
-# one function, so the ids are grouped by the module param under both runners (rustest does
-# not reorder items across functions: conformance/corpus/fixtures/module-param-reorder)
+# the ids are grouped by the module param under both runners
 @pytest.mark.concurrent
 @pytest.mark.parametrize("i", range(2))
 async def test_w(wide, i): await span(f"w{i}-{wide}")

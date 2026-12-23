@@ -149,8 +149,7 @@ def _waived_cases() -> set[str]:
     Read rather than hard-coded, so this module cannot drift from the gate's ledger — and
     read *only* for the pytest leg. The Tier S question is legs 1 vs 2, and a pre-existing
     Tier-D divergence says nothing about it, so a waived case is still fully compared between
-    the two tiers. (Today the single entry is ``fixtures/module-param-reorder``: v2 has no
-    ``reorder_items`` pass, which changes the *order* of the ids both tiers produce.)
+    the two tiers. (Today there is none.)
     """
     import tomllib
 

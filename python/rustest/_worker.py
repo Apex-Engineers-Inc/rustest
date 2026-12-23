@@ -83,23 +83,13 @@ traceback filtering — because those distinguish one outcome from another.
   inert, which is the same *behaviour* and one fewer line of output.
 * *Markdown code blocks are a rustest tier with no pytest counterpart.*  See
   :func:`collect_markdown`.
-* *No item reordering, and the visible symptom is a **setup-count** difference, not just an
-  ordering one.*  pytest groups tests sharing a higher-scoped parametrized fixture
-  (`_pytest/fixtures.py::reorder_items`); that pass needs the whole session's item list,
-  which a per-file worker does not have.  Ids stay correct, but the fixture is re-set-up every
-  time the parameter changes instead of once per group, **at every scope above ``function``**:
-
-  * two tests sharing a *module*-scoped ``params=["a","b"]`` fixture cost **2** setups under
-    pytest (grouped ``a a b b``) and **4** here (interleaved ``a b a b``);
-  * three files sharing a *session*- or *package*-scoped ``params=["a","b"]`` fixture cost
-    **2** under pytest and **6** here — one per file per parameter.
-
-  Both measured.  The second is the one worth naming explicitly, because the conftest
-  cache below fixed the *unparametrized* session case and left this one exactly where it was:
-  the value cache keys on ``(FixtureDef, param)``, and sharing the ``FixtureDef`` does nothing
-  when the param differs on every file.  See :func:`collect_module`.  Pinned by
-  ``conformance/corpus/fixtures/module-param-reorder``, which the gate catches on the
-  **ordered** ids alone: the tally, the id set and the exit code all agree.
+* *Items are reordered within a file, not across files.*  pytest groups the tests that share a
+  parameter of a fixture wider than ``function`` (`_pytest/fixtures.py::reorder_items`), so the
+  fixture is set up once per parameter.  :func:`_reorder_entries` is that pass over one file's
+  tests, which is all a **module**- or **class**-scoped parameter can ever group.  A
+  *session*- or *package*-scoped ``params=[...]`` fixture used by several files is still set
+  up once per file per parameter: three files sharing ``params=["a","b"]`` cost **2** setups
+  under pytest and **6** here, because grouping them would interleave the files.
 * *``session`` and ``package`` scope are **per worker**, for setup and teardown alike.*  A
   worker is handed a subset of the run's files (``src/engine/collect.rs::route``),
   so a session fixture is instantiated once per worker process — pytest-xdist's contract, and
@@ -140,6 +130,7 @@ from collections.abc import (
     Set as AbstractSet,
 )
 import ast
+from collections import OrderedDict, deque
 import contextlib
 from contextlib import AbstractContextManager
 import contextvars
@@ -1312,6 +1303,7 @@ def _parametrization(func: object) -> "list[_Case] | None":
     raw_ids: list[str] = []
     valuesets: list[Mapping[str, object]] = []
     marksets: list[tuple[MarkSpec, ...]] = []
+    routed: list[tuple[_Indirect, ...]] = []
     for case in cast(Sequence[object], cases):
         if not isinstance(case, dict):
             # Silently collapsing to a single unparametrized entry would delete every
@@ -1338,12 +1330,18 @@ def _parametrization(func: object) -> "list[_Case] | None":
             if isinstance(raw_marks, (list, tuple))
             else ()
         )
-    return list(zip(_unique_parameterset_ids(raw_ids), valuesets, marksets, strict=True))
+        routed.append(cast("tuple[_Indirect, ...]", entry.get("indirect", ())))
+    return list(zip(_unique_parameterset_ids(raw_ids), valuesets, marksets, routed, strict=True))
 
 
-#: One parametrization case: its id component, the values it supplies, and the marks that
-#: **that set alone** carries (`pytest.param(..., marks=...)`).
-_Case = tuple[str, Mapping[str, object], tuple["MarkSpec", ...]]
+#: One ``parametrize`` call that routes all of its names through fixtures: the names, and the
+#: position in that call's values (pytest's ``CallSpec2.indices``).
+_Indirect = tuple[tuple[str, ...], int]
+
+#: One parametrization case: its id component, the values it supplies, the marks that
+#: **that set alone** carries (`pytest.param(..., marks=...)`), and the :data:`_Indirect` calls
+#: it draws from, in call order.
+_Case = tuple[str, Mapping[str, object], tuple["MarkSpec", ...], tuple[_Indirect, ...]]
 
 
 def _cross_product_cases(outer: list[_Case], inner: list[_Case]) -> list[_Case]:
@@ -1370,9 +1368,10 @@ def _cross_product_cases(outer: list[_Case], inner: list[_Case]) -> list[_Case]:
             f"{inner_id}-{outer_id}",
             {**outer_values, **inner_values},
             (*outer_marks, *inner_marks),
+            (*inner_routed, *outer_routed),
         )
-        for inner_id, inner_values, inner_marks in inner
-        for outer_id, outer_values, outer_marks in outer
+        for inner_id, inner_values, inner_marks, inner_routed in inner
+        for outer_id, outer_values, outer_marks, outer_routed in outer
     ]
 
 
@@ -2512,16 +2511,23 @@ def fixture_param_dimensions(
     """
     dimensions: list[tuple[str, tuple[tuple[str, object, tuple[MarkSpec, ...]], ...]]] = []
     for argname in closure.names:
-        defs = closure.arg2defs.get(argname)
-        if not defs or argname in direct_argnames:
+        if argname in direct_argnames:
             continue
-        for fixturedef in reversed(defs):
-            if fixturedef.params is not None:
-                dimensions.append((argname, fixturedef.params))
-                break
-            if argname not in fixturedef.argnames:
-                break
+        fixturedef = _parametrized_def(closure, argname)
+        if fixturedef is not None and fixturedef.params is not None:
+            dimensions.append((argname, fixturedef.params))
     return dimensions
+
+
+def _parametrized_def(closure: FixtureClosure, argname: str) -> FixtureDef | None:
+    """The definition of *argname* whose ``params=`` parametrize the test, nearest first (see
+    :func:`fixture_param_dimensions`); not always the nearest one, whose scope may differ."""
+    for fixturedef in reversed(closure.arg2defs.get(argname, ())):
+        if fixturedef.params is not None:
+            return fixturedef
+        if argname not in fixturedef.argnames:
+            break
+    return None
 
 
 @dataclass(frozen=True)
@@ -2564,6 +2570,9 @@ class ExecutionPlan:
     #: where ``add_marker`` inserts.
     func_mark_count: int = 0
     has_function_marks: bool = False
+    #: The parameters this test draws for fixtures wider than ``function``, as ``(scope,
+    #: fixture name, position)``: what :func:`_reorder_entries` groups by.
+    high_scope_params: tuple[tuple[str, str, int], ...] = ()
 
     @property
     def class_name(self) -> str | None:
@@ -4962,9 +4971,14 @@ def _chain_cases(first: list[_Case], second: list[_Case]) -> list[_Case]:
     """Two ``metafunc.parametrize`` calls in a row: the first call's id component leads and its
     cases vary slowest."""
     return [
-        (f"{a_id}-{b_id}", {**a_values, **b_values}, (*a_marks, *b_marks))
-        for a_id, a_values, a_marks in first
-        for b_id, b_values, b_marks in second
+        (
+            f"{a_id}-{b_id}",
+            {**a_values, **b_values},
+            (*a_marks, *b_marks),
+            (*a_routed, *b_routed),
+        )
+        for a_id, a_values, a_marks, a_routed in first
+        for b_id, b_values, b_marks, b_routed in second
     ]
 
 
@@ -5152,16 +5166,12 @@ def _collect_function(
     )
     if trail_cases is not None:
         cases = trail_cases if cases is None else _chain_cases(trail_cases, cases)
-    lead: list[tuple[str | None, Mapping[str, object], tuple[MarkSpec, ...]]] = (
-        [(None, {}, ())] if lead_cases is None else list(lead_cases)
-    )
-    direct_cases: list[tuple[str | None, Mapping[str, object], tuple[MarkSpec, ...]]] = (
-        [(None, {}, ())]
-        if cases is None
-        else [(case_id, values, case_marks) for case_id, values, case_marks in cases]
-    )
+    no_case: tuple[None, Mapping[str, object], tuple[MarkSpec, ...], tuple[_Indirect, ...]]
+    no_case = (None, {}, (), ())
+    lead = [no_case] if lead_cases is None else lead_cases
+    direct_cases = [no_case] if cases is None else cases
     parametrized = frozenset(
-        name for _case_id, values, _m in (*direct_cases, *lead) for name in values
+        name for _case_id, values, _m, _r in (*direct_cases, *lead) for name in values
     )
     # `outer_indirect` carries a **class-level** `@parametrize(..., indirect=[...])`, whose
     # metadata `decorators.py::parametrize` wrote onto the class object where a method cannot
@@ -5203,9 +5213,13 @@ def _collect_function(
     keywords = _function_keywords(func, has_function_marks, is_parametrized)
 
     entries: list[CollectedTestDict] = []
-    for (lead_id, lead_values, lead_marks), combination in itertools.product(
-        lead, itertools.product(*(values for _name, values in dimensions))
+    for (lead_id, lead_values, lead_marks, lead_routed), positions in itertools.product(
+        lead, itertools.product(*(range(len(values)) for _name, values in dimensions))
     ):
+        combination = [
+            values[index] for (_name, values), index in zip(dimensions, positions, strict=True)
+        ]
+        drawn = dict(zip((name for name, _values in dimensions), positions, strict=True))
         fixture_ids = [param_id for param_id, _value, _marks in combination]
         fixture_params = {
             dimension[0]: value for dimension, (_id, value, _marks) in zip(dimensions, combination)
@@ -5213,7 +5227,7 @@ def _collect_function(
         # A `pytest.param(..., marks=...)` inside a fixture's `params=` marks the tests that
         # draw that value, exactly as one inside `@parametrize` marks its own case.
         fixture_marks = [mark for _id, _value, marks in combination for mark in marks]
-        for case_id, own_values, own_marks in direct_cases:
+        for case_id, own_values, own_marks, own_routed in direct_cases:
             case_values = {**lead_values, **own_values}
             case_marks = (*lead_marks, *own_marks)
             id_parts = [
@@ -5268,6 +5282,7 @@ def _collect_function(
                     parametrized=is_parametrized,
                     func_mark_count=len(own),
                     has_function_marks=has_function_marks,
+                    high_scope_params=_high_scope_params(closure, lead_routed, drawn, own_routed),
                 )
             )
     return entries
@@ -5653,20 +5668,8 @@ def collect_module(
     deliberately skips conftests so a caller that only has a module in hand gets a
     predictable, self-contained registry; :func:`collect_file` always passes the real one).
 
-    **Known limitation, and it is a behavioural one, not a cosmetic one.**  pytest reorders
-    collected items so that tests sharing a higher-scoped parametrized fixture run
-    consecutively (`_pytest/fixtures.py::reorder_items`, invoked from
-    ``pytest_collection_modifyitems``).  That pass is a no-op for ``function`` scope
-    (``reorder_items_atscope`` returns early on ``scope is Scope.Function``) and operates on
-    the whole session's item list, which a per-file worker does not have.
-
-    The visible consequence is **how many times a fixture is set up**, not just what order
-    the ids come in.  Probed: two tests sharing a module-scoped ``params=["a","b"]`` fixture
-    run ``2`` setups under pytest (grouped ``a a b b``) and ``4`` here (interleaved
-    ``a b a b``, each switch re-creating the fixture).  For an expensive fixture that is a
-    performance and a semantics difference — anything the fixture accumulates is reset twice
-    as often.  No corpus case has one; closing it needs the reorder in the orchestrator's
-    manifest assembly, where the whole run's items exist.
+    **Tests sharing a parameter of a wide-scoped fixture are returned together**, as pytest
+    runs them (:func:`_reorder_entries`).
     """
     if _safe_getattr(module, "__test__", True) is False:
         return [], []
@@ -5709,7 +5712,115 @@ def collect_module(
                 obj, name, (), None, module_marks, registry, context, module_cases, module_indirect
             )
         )
-    return entries, context.plans
+    return _reorder_entries(entries, context.plans), context.plans
+
+
+#: `_pytest/fixtures.py::HIGH_SCOPES`, widest first.
+_HIGH_SCOPES: Final = ("session", "package", "module", "class")
+
+
+def _high_scope_params(
+    closure: FixtureClosure,
+    before: Sequence[_Indirect],
+    drawn: Mapping[str, int],
+    after: Sequence[_Indirect],
+) -> tuple[tuple[str, str, int], ...]:
+    """The ``(scope, name, position)`` of each parameter a test draws wider than ``function``.
+
+    *drawn* holds the fixtures' own ``params=``, each at the scope of the definition carrying
+    them; *before* and *after* are the indirect ``parametrize`` calls pytest makes on either
+    side of those, each at the narrowest scope of its fixtures (`_pytest/python.py::
+    _find_parametrized_scope`).
+    """
+    if not (before or drawn or after):
+        return ()
+    found: dict[str, tuple[str, int]] = {}
+
+    def add_calls(calls: Iterable[_Indirect]) -> None:
+        for names, index in calls:
+            scopes = [defs[-1].scope for name in names if (defs := closure.arg2defs.get(name))]
+            wide = bool(scopes) and all(scope in _HIGH_SCOPES for scope in scopes)
+            scope = max(scopes, key=_HIGH_SCOPES.index) if wide else "function"
+            found.update((name, (scope, index)) for name in names)
+
+    add_calls(before)
+    for name, index in drawn.items():
+        owner = _parametrized_def(closure, name)
+        found[name] = ("function" if owner is None else owner.scope, index)
+    add_calls(after)
+    return tuple(
+        (scope, name, index) for name, (scope, index) in found.items() if scope in _HIGH_SCOPES
+    )
+
+
+def _reorder_entries(
+    entries: list[CollectedTestDict], plans: Sequence[ExecutionPlan]
+) -> list[CollectedTestDict]:
+    """Put the tests that share a parameter of a wide-scoped fixture next to each other.
+
+    Port of `_pytest/fixtures.py::reorder_items` over one file's tests.  A fixture's value is
+    dropped when its parameter changes, so without this pass N tests over a module-scoped
+    ``params=[...]`` fixture set it up N times per parameter instead of once.
+    """
+    by_id = {plan.id: plan for plan in plans if plan.high_scope_params}
+    if not by_id:
+        return entries
+    #: Per scope: item -> its keys, and key -> its items. An item is its position in *entries*;
+    #: a key is pytest's ``ParamArgKey`` less the path, which one file makes constant.
+    keys_of: dict[str, dict[int, dict[_ParamKey, None]]] = {scope: {} for scope in _HIGH_SCOPES}
+    items_of: dict[str, dict[_ParamKey, OrderedDict[int, None]]] = {
+        scope: {} for scope in _HIGH_SCOPES
+    }
+    for item, entry in enumerate(entries):
+        plan = by_id.get(entry["id"])
+        for scope, name, index in plan.high_scope_params if plan is not None else ():
+            key = (name, index, plan.owner if plan is not None and scope == "class" else None)
+            keys_of[scope].setdefault(item, {})[key] = None
+            items_of[scope].setdefault(key, OrderedDict())[item] = None
+    order = _reorder_at_scope(dict.fromkeys(range(len(entries))), keys_of, items_of, 0)
+    return [entries[item] for item in order]
+
+
+#: `_pytest/fixtures.py::ParamArgKey`: the fixture, the parameter's position, and for class
+#: scope the class.
+_ParamKey = tuple[str, int, type | None]
+
+
+def _reorder_at_scope(
+    items: dict[int, None],
+    keys_of: Mapping[str, Mapping[int, dict[_ParamKey, None]]],
+    items_of: Mapping[str, Mapping[_ParamKey, OrderedDict[int, None]]],
+    depth: int,
+) -> dict[int, None]:
+    """Port of `_pytest/fixtures.py::reorder_items_atscope`, line for line."""
+    if depth == len(_HIGH_SCOPES) or len(items) < 3:
+        return items
+    scope = _HIGH_SCOPES[depth]
+    ignore: set[_ParamKey] = set()
+    pending = deque(items)
+    done: dict[int, None] = {}
+    while pending:
+        without_key: dict[int, None] = {}
+        slicing: _ParamKey | None = None
+        while pending:
+            item = pending.popleft()
+            if item in done or item in without_key:
+                continue
+            keys = [key for key in keys_of[scope].get(item, ()) if key not in ignore]
+            if not keys:
+                without_key[item] = None
+                continue
+            slicing = keys[-1]
+            for match in reversed([i for i in items_of[scope][slicing] if i in items]):
+                pending.appendleft(match)
+                for other in _HIGH_SCOPES:
+                    for key in keys_of[other].get(match, ()):
+                        items_of[other][key].move_to_end(match, last=False)
+            break
+        done.update(_reorder_at_scope(without_key, keys_of, items_of, depth + 1))
+        if slicing is not None:
+            ignore.add(slicing)
+    return done
 
 
 def enumerate_module(
