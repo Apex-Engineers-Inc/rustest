@@ -1895,6 +1895,116 @@ def test_a_test_that_closes_stdout_keeps_its_own_failure(tmp_path: Path) -> None
     assert result["message"] != worker.CAPTURE_CLOSED_MESSAGE
 
 
+CLOSES_STDIN = """
+import sys
+
+
+def test_closes():
+    sys.stdin.close()
+
+
+def test_after():
+    assert True
+"""
+
+
+def test_a_test_that_closes_stdin_does_not_kill_the_worker(tmp_path: Path) -> None:
+    """Issue #173: sys.stdin.close() must not end the protocol loop.
+
+    Before the fix the worker shared the instruction pipe as sys.stdin, so a close
+    raised ValueError on the next readline and exited 3. pytest reports 2 passed.
+    """
+    target = write(tmp_path / "test_close_stdin.py", CLOSES_STDIN)
+    proc = _run_worker(
+        [
+            _init_line(tmp_path),
+            {"op": "collect_file", "path": target.as_posix()},
+            {"op": "execute_test", "id": "test_close_stdin.py::test_closes"},
+            {"op": "execute_test", "id": "test_close_stdin.py::test_after"},
+            {"op": "shutdown"},
+        ]
+    )
+
+    assert proc.returncode == 0, f"the worker died: {proc.stderr}"
+    messages = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert [message["op"] for message in messages] == [
+        "ready",
+        "collected",
+        "test_result",
+        "test_result",
+        "bye",
+    ], "every queued test must still be answered"
+    closer, after = messages[2:4]
+    assert (closer["id"], closer["status"]) == ("test_close_stdin.py::test_closes", "passed")
+    assert (after["id"], after["status"]) == ("test_close_stdin.py::test_after", "passed")
+
+
+def test_a_test_that_reads_stdin_fails_like_pytest_not_hangs(tmp_path: Path) -> None:
+    """Issue #173: input() must raise pytests OSError, not hang on the pipe.
+
+    Before the fix the worker blocked forever reading the instruction channel.
+    pytest fails the test in about a second with the captured-stdin OSError.
+    """
+    target = write(
+        tmp_path / "test_asks.py",
+        """
+        def test_asks():
+            input()
+        """,
+    )
+    proc = _run_worker(
+        [
+            _init_line(tmp_path),
+            {"op": "collect_file", "path": target.as_posix()},
+            {"op": "execute_test", "id": "test_asks.py::test_asks"},
+            {"op": "shutdown"},
+        ]
+    )
+
+    assert proc.returncode == 0, f"the worker died or hung: {proc.stderr}"
+    result = json.loads(proc.stdout.splitlines()[2])
+    assert result["status"] == "failed"
+    assert "reading from stdin while output is captured" in result["message"]
+
+
+def test_a_child_process_that_reads_stdin_gets_eof_not_the_pipe(tmp_path: Path) -> None:
+    """Issue #173: a subprocess inherits the null device, not the instruction pipe."""
+    target = write(
+        tmp_path / "test_child_stdin.py",
+        """
+        import subprocess
+        import sys
+
+
+        def test_child_sees_eof():
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; raise SystemExit(0 if sys.stdin.read(1) == chr(0) * 0 else 1)",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            assert proc.returncode == 0
+        """,
+    )
+    proc = _run_worker(
+        [
+            _init_line(tmp_path),
+            {"op": "collect_file", "path": target.as_posix()},
+            {"op": "execute_test", "id": "test_child_stdin.py::test_child_sees_eof"},
+            {"op": "shutdown"},
+        ]
+    )
+
+    assert proc.returncode == 0, f"the worker died: {proc.stderr}"
+    result = json.loads(proc.stdout.splitlines()[2])
+    assert result["status"] == "passed", result
+
+
 BOUNDARY_OUTPUT = """
 import pytest
 
