@@ -1,7 +1,10 @@
 """The collection worker: one file in, collected-test data out.
 
 The Rust orchestrator spawns ``python -m rustest._worker`` and talks to it over
-stdin/stdout in JSON lines (one object per line, newline-terminated, flushed).  The
+stdin/stdout in JSON lines (one object per line, newline-terminated, flushed).  Both
+channels are moved off the public fds before any test runs — stdout via
+:func:`_detach_protocol_stream`, stdin via :func:`_detach_protocol_stdin` — so a test
+cannot block on, swallow, or close the instruction pipe (issue #173).  The
 wire contract is frozen in ``src/engine/protocol.rs`` and ``src/engine/manifest.rs``; the
 golden strings there are authority and are mirrored byte-for-byte by this module's
 tests.  Two rules are easy to violate and impossible to detect downstream:
@@ -157,6 +160,7 @@ import types
 from typing import (
     TYPE_CHECKING,
     Any,
+    BinaryIO,
     Final,
     Literal,
     NoReturn,
@@ -6918,8 +6922,10 @@ class _Capture:
 
     Structure is pytest's default capture mode, `--capture=fd`
     (`_pytest/capture.py::CaptureManager.start_global_capturing` -> ``MultiCapture`` of
-    ``FDCapture``), reduced to out and err: fd 0 is the worker's request channel and nothing
-    here may touch it.  ``rustest._builtins.FdCapture`` also redirects ``sys.stdout`` /
+    ``FDCapture``), reduced to out and err: fd 0 is the null device after
+    :func:`_detach_protocol_stdin` (the request channel lives on a private descriptor),
+    and nothing here needs to touch it.  ``rustest._builtins.FdCapture`` also redirects
+    ``sys.stdout`` /
     ``sys.stderr`` onto the same temporary file, which is what keeps a ``print()`` and a raw
     fd write in the order they happened.
 
@@ -9860,6 +9866,128 @@ def _detach_protocol_stream(stream: TextIO) -> TextIO:
     return detached
 
 
+class _DontReadFromInput:
+    """stdin stand-in for a worker: reads raise pytest's captured-stdin ``OSError``.
+
+    Port of ``_pytest.capture.DontReadFromInput``.  Workers have no terminal — under
+    capture pytest raises this error, and under ``-s`` a pytest-xdist worker still has
+    nothing useful to read — so rustest always installs this object (issue #173).
+    ``close`` is a no-op so ``sys.stdin.close()`` cannot end the protocol loop.
+    """
+
+    @property
+    def encoding(self) -> str:
+        stdin = sys.__stdin__
+        return "utf-8" if stdin is None else stdin.encoding
+
+    def read(self, size: int = -1) -> str:  # noqa: ARG002
+        raise OSError(
+            "pytest: reading from stdin while output is captured!  Consider using `-s`."
+        )
+
+    readline = read
+
+    def __next__(self) -> str:
+        return self.readline()
+
+    def readlines(self, hint: int | None = -1) -> list[str]:  # noqa: ARG002
+        raise OSError(
+            "pytest: reading from stdin while output is captured!  Consider using `-s`."
+        )
+
+    def __iter__(self) -> Iterator[str]:
+        return self
+
+    def fileno(self) -> int:
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no fileno()")
+
+    def flush(self) -> None:
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no flush()")
+
+    def isatty(self) -> bool:
+        return False
+
+    def close(self) -> None:
+        pass
+
+    def readable(self) -> bool:
+        return False
+
+    def seek(self, offset: int, whence: int = 0) -> int:  # noqa: ARG002
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no seek(int)")
+
+    def seekable(self) -> bool:
+        return False
+
+    def tell(self) -> int:
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no tell()")
+
+    def truncate(self, size: int | None = None) -> int:  # noqa: ARG002
+        raise io.UnsupportedOperation("cannot truncate stdin")
+
+    def write(self, data: str) -> int:  # noqa: ARG002
+        raise io.UnsupportedOperation("cannot write to stdin")
+
+    def writelines(self, lines: Iterable[str]) -> None:  # noqa: ARG002
+        raise io.UnsupportedOperation("Cannot write to stdin")
+
+    def writable(self) -> bool:
+        return False
+
+    def __enter__(self) -> _DontReadFromInput:
+        return self
+
+    def __exit__(
+        self,
+        type: type[BaseException] | None,
+        value: BaseException | None,
+        traceback: types.TracebackType | None,
+    ) -> None:
+        pass
+
+    @property
+    def buffer(self) -> BinaryIO:
+        return cast(BinaryIO, self)
+
+def _detach_protocol_stdin() -> TextIO:
+    """Move the instruction channel off **fd 0**, and give tests a stdin that cannot steal it.
+
+    Structural twin of :func:`_detach_protocol_stream` for the request half of the protocol.
+    Without this, a test calling ``input()`` blocks on the instruction pipe (and would
+    swallow a request if one arrived), and ``sys.stdin.close()`` ends the worker's loop with
+    ``ValueError: I/O operation on closed file`` — issue #173.  pytest's capture raises
+    ``OSError: pytest: reading from stdin while output is captured!`` on the same read, and
+    treats a close as a no-op.
+
+    Both halves are needed:
+
+    * ``os.dup`` gives the protocol a **private** descriptor that a test cannot redirect or
+      close through fd 0;
+    * ``os.dup2(null, 0)`` makes fd 0 the null device, so a child process a test starts
+      inherits EOF rather than the instruction pipe — matching a pytest-xdist worker, which
+      also has no terminal;
+    * ``sys.stdin`` is rebound to :class:`_DontReadFromInput`, whose reads raise pytest's
+      ``OSError`` and whose ``close`` is a no-op.
+
+    Returns the original stream unchanged when it has no file descriptor — a ``StringIO``
+    under a unit test, a pipe replacement under an embedded run.  Same contract as
+    :func:`_detach_protocol_stream`.
+    """
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):  # pragma: no cover - not a real worker
+        return cast(TextIO, sys.stdin)
+    private = os.dup(fd)
+    null = os.open(os.devnull, os.O_RDONLY)
+    try:
+        _ = os.dup2(null, fd)
+    finally:
+        os.close(null)
+    protocol_in = cast(TextIO, os.fdopen(private, "r", encoding="utf-8", newline="\n"))
+    sys.stdin = cast(TextIO, _DontReadFromInput())
+    return protocol_in
+
+
 def main() -> int:
     """Run the protocol loop: read a request per line, write a response per line.
 
@@ -9868,6 +9996,10 @@ def main() -> int:
     fd and repoints fd 1 at stderr, so neither a stray ``print`` nor a raw ``os.write(1, …)``
     can reach the JSON-lines stream.  ``sys.stdout`` is rebound to stderr on top of that,
     before any test module is imported, so import-time output is forwarded rather than lost.
+    stdin is reserved the same way: :func:`_detach_protocol_stdin` dups the instruction
+    pipe onto a private fd, points fd 0 at the null device, and rebinds ``sys.stdin`` to
+    :class:`_DontReadFromInput`, so a test cannot block on, swallow, or close the pipe
+    (issue #173).
 
     **Exit codes**, and they are three distinct diagnoses:
 
@@ -9893,10 +10025,11 @@ def main() -> int:
     install_pytest_shim()
 
     _reconfigure(sys.stdout)
-    _reconfigure(sys.stdin)
     _reconfigure(sys.stderr)
     protocol_out = _detach_protocol_stream(sys.stdout)
     sys.stdout = sys.stderr
+    protocol_in = _detach_protocol_stdin()
+    _reconfigure(protocol_in)
 
     flushed_at = time.monotonic()
 
@@ -9928,7 +10061,7 @@ def main() -> int:
 
     try:
         try:
-            return _protocol_loop(emit, emit_buffered, flush)
+            return _protocol_loop(protocol_in, emit, emit_buffered, flush)
         except _Exit as exc:
             # `pytest.exit()`.  The banner is pytest's own wording
             # (`_pytest/main.py::wrap_session`:
@@ -9991,6 +10124,7 @@ def main() -> int:
 
 
 def _protocol_loop(
+    protocol_in: TextIO,
     emit: Callable[[Mapping[str, object]], None],
     emit_buffered: Callable[[Mapping[str, object]], None],
     flush: Callable[[], object],
@@ -10004,7 +10138,7 @@ def _protocol_loop(
     (results inside a batch), and ``flush`` closes a batch.  A batch that used ``emit`` would work and buy nothing; one that never called
     ``flush`` would hang."""
     while True:
-        line = sys.stdin.readline()
+        line = protocol_in.readline()
         if not line:
             return 0
         if not line.strip():
