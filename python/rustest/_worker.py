@@ -9866,77 +9866,90 @@ def _detach_protocol_stream(stream: TextIO) -> TextIO:
     return detached
 
 
-class _DontReadFromInput:
-    """stdin stand-in for a worker: reads raise pytest's captured-stdin ``OSError``.
+class _DontReadFromInput(TextIO):
+    """``sys.stdin`` while output is captured: reads raise pytest's ``OSError``.
 
-    Port of ``_pytest.capture.DontReadFromInput``.  Workers have no terminal — under
-    capture pytest raises this error, and under ``-s`` a pytest-xdist worker still has
-    nothing useful to read — so rustest always installs this object (issue #173).
-    ``close`` is a no-op so ``sys.stdin.close()`` cannot end the protocol loop.
+    Port of ``_pytest.capture.DontReadFromInput``.  The ``TextIO`` base is part of the port: it
+    is where ``closed``, ``errors``, ``name`` and ``mode`` come from.
     """
 
     @property
+    @override
     def encoding(self) -> str:
         stdin = sys.__stdin__
         return "utf-8" if stdin is None else stdin.encoding
 
+    @override
     def read(self, size: int = -1) -> str:  # noqa: ARG002
-        raise OSError(
-            "pytest: reading from stdin while output is captured!  Consider using `-s`."
-        )
+        raise OSError("pytest: reading from stdin while output is captured!  Consider using `-s`.")
 
     readline = read
 
+    @override
     def __next__(self) -> str:
         return self.readline()
 
+    @override
     def readlines(self, hint: int | None = -1) -> list[str]:  # noqa: ARG002
-        raise OSError(
-            "pytest: reading from stdin while output is captured!  Consider using `-s`."
-        )
+        raise OSError("pytest: reading from stdin while output is captured!  Consider using `-s`.")
 
+    @override
     def __iter__(self) -> Iterator[str]:
         return self
 
+    @override
     def fileno(self) -> int:
         raise io.UnsupportedOperation("redirected stdin is pseudofile, has no fileno()")
 
+    @override
     def flush(self) -> None:
         raise io.UnsupportedOperation("redirected stdin is pseudofile, has no flush()")
 
+    @override
     def isatty(self) -> bool:
         return False
 
+    @override
     def close(self) -> None:
         pass
 
+    @override
     def readable(self) -> bool:
         return False
 
+    @override
     def seek(self, offset: int, whence: int = 0) -> int:  # noqa: ARG002
         raise io.UnsupportedOperation("redirected stdin is pseudofile, has no seek(int)")
 
+    @override
     def seekable(self) -> bool:
         return False
 
+    @override
     def tell(self) -> int:
         raise io.UnsupportedOperation("redirected stdin is pseudofile, has no tell()")
 
+    @override
     def truncate(self, size: int | None = None) -> int:  # noqa: ARG002
         raise io.UnsupportedOperation("cannot truncate stdin")
 
+    @override
     def write(self, data: str) -> int:  # noqa: ARG002
         raise io.UnsupportedOperation("cannot write to stdin")
 
+    @override
     def writelines(self, lines: Iterable[str]) -> None:  # noqa: ARG002
         raise io.UnsupportedOperation("Cannot write to stdin")
 
+    @override
     def writable(self) -> bool:
         return False
 
+    @override
     def __enter__(self) -> _DontReadFromInput:
         return self
 
+    @override
     def __exit__(
         self,
         type: type[BaseException] | None,
@@ -9946,32 +9959,26 @@ class _DontReadFromInput:
         pass
 
     @property
+    @override
     def buffer(self) -> BinaryIO:
-        return cast(BinaryIO, self)
+        return cast(BinaryIO, cast(object, self))
+
 
 def _detach_protocol_stdin() -> TextIO:
-    """Move the instruction channel off **fd 0**, and give tests a stdin that cannot steal it.
+    """Move the instruction channel off **fd 0**, and point fd 0 at the null device.
 
-    Structural twin of :func:`_detach_protocol_stream` for the request half of the protocol.
-    Without this, a test calling ``input()`` blocks on the instruction pipe (and would
-    swallow a request if one arrived), and ``sys.stdin.close()`` ends the worker's loop with
-    ``ValueError: I/O operation on closed file`` — issue #173.  pytest's capture raises
-    ``OSError: pytest: reading from stdin while output is captured!`` on the same read, and
-    treats a close as a no-op.
+    The request half of :func:`_detach_protocol_stream`.  Were the protocol ``sys.stdin``
+    itself, a test calling ``input()`` would wait on the instruction pipe, one closing
+    ``sys.stdin`` would end the worker's loop, and a child process would inherit the pipe
+    (issue #173).
 
-    Both halves are needed:
+    ``sys.stdin`` itself is left alone, and now reads end of file.  Under ``-s`` that is what a
+    test gets; under capture the ``init`` request replaces it with :class:`_DontReadFromInput`.
+    Not here: a worker started before the run is configured learns of ``-s`` only from the
+    ``environ`` request that precedes ``init`` (``src/engine/prestart.rs``).
 
-    * ``os.dup`` gives the protocol a **private** descriptor that a test cannot redirect or
-      close through fd 0;
-    * ``os.dup2(null, 0)`` makes fd 0 the null device, so a child process a test starts
-      inherits EOF rather than the instruction pipe — matching a pytest-xdist worker, which
-      also has no terminal;
-    * ``sys.stdin`` is rebound to :class:`_DontReadFromInput`, whose reads raise pytest's
-      ``OSError`` and whose ``close`` is a no-op.
-
-    Returns the original stream unchanged when it has no file descriptor — a ``StringIO``
-    under a unit test, a pipe replacement under an embedded run.  Same contract as
-    :func:`_detach_protocol_stream`.
+    Returns ``sys.stdin`` unchanged when it has no file descriptor, as
+    :func:`_detach_protocol_stream` does.
     """
     try:
         fd = sys.stdin.fileno()
@@ -9983,9 +9990,7 @@ def _detach_protocol_stdin() -> TextIO:
         _ = os.dup2(null, fd)
     finally:
         os.close(null)
-    protocol_in = cast(TextIO, os.fdopen(private, "r", encoding="utf-8", newline="\n"))
-    sys.stdin = cast(TextIO, _DontReadFromInput())
-    return protocol_in
+    return cast(TextIO, os.fdopen(private, "r", encoding="utf-8", newline="\n"))
 
 
 def main() -> int:
@@ -9996,10 +10001,8 @@ def main() -> int:
     fd and repoints fd 1 at stderr, so neither a stray ``print`` nor a raw ``os.write(1, …)``
     can reach the JSON-lines stream.  ``sys.stdout`` is rebound to stderr on top of that,
     before any test module is imported, so import-time output is forwarded rather than lost.
-    stdin is reserved the same way: :func:`_detach_protocol_stdin` dups the instruction
-    pipe onto a private fd, points fd 0 at the null device, and rebinds ``sys.stdin`` to
-    :class:`_DontReadFromInput`, so a test cannot block on, swallow, or close the pipe
-    (issue #173).
+    stdin is reserved the same way, by :func:`_detach_protocol_stdin`, so a test cannot block
+    on, swallow, or close the instruction pipe (issue #173).
 
     **Exit codes**, and they are three distinct diagnoses:
 
@@ -10029,7 +10032,6 @@ def main() -> int:
     protocol_out = _detach_protocol_stream(sys.stdout)
     sys.stdout = sys.stderr
     protocol_in = _detach_protocol_stdin()
-    _reconfigure(protocol_in)
 
     flushed_at = time.monotonic()
 
@@ -10152,6 +10154,9 @@ def _protocol_loop(
 
         op = request.get("op")
         if op == "init":
+            # Before any conftest is imported, and after the `environ` request that may set `-s`.
+            if capture_enabled():
+                sys.stdin = _DontReadFromInput()
             emit(handle_init(request))
         elif op == "environ":
             # This worker started before the run did (`src/engine/prestart.rs`): make its

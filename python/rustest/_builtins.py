@@ -200,8 +200,8 @@ class CaptureResult(NamedTuple):
     err: str
 
 
-#: `_pytest/capture.py::patchsysdict`.  ``0`` is deliberately absent: the worker's stdin is
-#: the protocol's request channel, and nothing here may touch it.
+#: `_pytest/capture.py::patchsysdict`.  ``0`` is absent: the worker replaces
+#: ``sys.stdin`` once, for its whole life (``_worker._DontReadFromInput``).
 _PATCH_SYS_NAME: Final[Mapping[int, str]] = {1: "stdout", 2: "stderr"}
 
 
@@ -424,8 +424,8 @@ class FdCapture:
 class MultiCapture:
     """Port of `_pytest/capture.py::MultiCapture` (l. 620-745), out and err only.
 
-    ``in_`` is not modelled: capturing stdin would mean touching fd 0, which in a worker is
-    the protocol's request channel.
+    ``in_`` is not modelled: a worker's fd 0 is already the null device, and ``sys.stdin``
+    already refuses reads (``_worker._DontReadFromInput``).
     """
 
     def __init__(self, out: SysCapture | FdCapture, err: SysCapture | FdCapture) -> None:
