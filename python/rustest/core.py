@@ -1082,6 +1082,10 @@ def run(
         failure), 2 collection errors, 5 nothing collected, 4 for a usage error and 3 for
         an orchestration failure.
     """
+    if report_json is not None:
+        from ._fallback import drop_report
+
+        drop_report(report_json)
     try:
         coverage = _CoverageRun.prepare(cov, cov_report, list(paths), cov_fail_under)
     except ValueError as exc:

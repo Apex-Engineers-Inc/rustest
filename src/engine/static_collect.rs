@@ -48,7 +48,7 @@
 //! Param ids are **not** recomputed from pytest's `IdMaker`.  The worker consumes ids that
 //! `python/rustest/decorators.py` computed at decoration time (`_build_cases` ->
 //! `_resolve_case_id` -> `_generate_param_id`), and `_worker.py::_parametrization` copies
-//! them verbatim, with `_unique_parameterset_ids` applied on top.  Tier S therefore ports
+//! them verbatim: `_unique_parameterset_ids` runs per `parametrize` call.  Tier S therefore ports
 //! *those* functions, divergences included — porting pytest's instead would produce ids that
 //! match neither tier and break every `-k` a user has written.  [`generate_param_id`] and
 //! [`unique_parameterset_ids`] name their sources line by line.
@@ -1272,6 +1272,11 @@ fn unique_parameterset_ids(ids: Vec<String>) -> Vec<String> {
     for id in &ids {
         *counts.entry(id).or_insert(0) += 1;
     }
+    // How many entries of `resolved` hold each id, so that a candidate is one lookup.
+    let mut in_use: HashMap<String, usize> = ids.iter().fold(HashMap::new(), |mut found, id| {
+        *found.entry(id.clone()).or_insert(0) += 1;
+        found
+    });
     let mut suffixes: HashMap<String, usize> = HashMap::new();
     let mut resolved = ids.clone();
     for (index, value) in ids.iter().enumerate() {
@@ -1285,10 +1290,14 @@ fn unique_parameterset_ids(ids: Vec<String>) -> Vec<String> {
         };
         let counter = suffixes.entry(value.clone()).or_insert(0);
         let mut candidate = format!("{value}{separator}{counter}");
-        while resolved.iter().any(|existing| existing == &candidate) {
+        while in_use.get(&candidate).is_some_and(|count| *count > 0) {
             *counter += 1;
             candidate = format!("{value}{separator}{counter}");
         }
+        if let Some(count) = in_use.get_mut(value) {
+            *count -= 1;
+        }
+        *in_use.entry(candidate.clone()).or_insert(0) += 1;
         resolved[index] = candidate;
         *suffixes.get_mut(value).unwrap() += 1;
     }
@@ -2201,7 +2210,12 @@ impl<'a> Scan<'a> {
                 };
             cases.push((id, bound));
         }
-        Ok(cases)
+        // Per call, before stacked calls are joined, as `decorators.py::parametrize` does it.
+        let (ids, bound): (Vec<_>, Vec<_>) = cases.into_iter().unzip();
+        Ok(unique_parameterset_ids(ids)
+            .into_iter()
+            .zip(bound)
+            .collect())
     }
 
     // -- tests -----------------------------------------------------------
@@ -2290,18 +2304,24 @@ impl<'a> Scan<'a> {
             needs: Vec::new(),
             tier: Tier::Static,
             record: None,
+            nth: 0,
         };
 
         Ok(Some(match cases {
             None => vec![entry(None, &[])],
             Some(cases) => {
-                let ids = unique_parameterset_ids(
-                    cases.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(),
-                );
+                // Joined ids can still meet, and then only the worker can say which test is
+                // which (`CollectedTest::nth`).
+                let mut seen = HashSet::with_capacity(cases.len());
+                if !cases.iter().all(|(id, _)| seen.insert(id.as_str())) {
+                    return Err(Dynamic::new(
+                        Reason::NonLiteralParametrize,
+                        format!("{name} has parametrized cases that share an id"),
+                    ));
+                }
                 cases
                     .iter()
-                    .zip(ids)
-                    .map(|((_, bound), id)| entry(Some(&id), bound))
+                    .map(|(id, bound)| entry(Some(id), bound))
                     .collect()
             }
         }))

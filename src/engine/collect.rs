@@ -2304,7 +2304,8 @@ fn select_node_ids(
     }
 
     // Pass 2, `genitems` and the duplicate drop.
-    let mut items_of: HashMap<usize, HashMap<&[String], usize>> = HashMap::new();
+    // Several items can share one name (`CollectedTest::nth`): pytest's walk matches them all.
+    let mut items_of: HashMap<usize, HashMap<&[String], Vec<usize>>> = HashMap::new();
     let mut seen_items: HashSet<(usize, usize)> = HashSet::new();
     let mut picks = Vec::new();
     for (entry, matched) in dispatch.entries.iter().zip(walks) {
@@ -2315,18 +2316,28 @@ fn select_node_ids(
         };
         let names = &names_of[&target];
         let items = items_of.entry(target).or_insert_with(|| {
-            names
-                .iter()
-                .enumerate()
-                .map(|(index, names)| (names.as_slice(), index))
-                .collect()
+            let mut items: HashMap<&[String], Vec<usize>> = HashMap::with_capacity(names.len());
+            for (index, names) in names.iter().enumerate() {
+                items.entry(names.as_slice()).or_default().push(index);
+            }
+            items
         });
+        // A node matched by name is an item or a class, never both, so an argument's items can be
+        // put back in source order: ones that share a name need not be next to each other.
+        let mut named: Vec<usize> = matched
+            .iter()
+            .filter_map(|node| items.get(node.as_slice()))
+            .flatten()
+            .copied()
+            .collect();
+        named.sort_unstable();
+        named.retain(|&item| seen_items.insert((target, item)));
+        picks.extend(named.into_iter().map(|item| (target, item)));
         for node in matched {
-            if let Some(&item) = items.get(node.as_slice()) {
-                if seen_items.insert((target, item)) {
-                    picks.push((target, item));
-                }
-            } else if collected.insert((target, node.clone())) {
+            if items.contains_key(node.as_slice()) {
+                continue;
+            }
+            if collected.insert((target, node.clone())) {
                 picks.extend(
                     (0..names.len())
                         .filter(|index| names[*index].starts_with(&node))
@@ -3829,6 +3840,7 @@ impl Worker {
     pub(crate) fn execute_batch(
         &mut self,
         ids: &[String],
+        nth: Vec<u32>,
         stop_on_failure: bool,
         max_fail: Option<usize>,
         stop_on_handoff: bool,
@@ -3841,6 +3853,7 @@ impl Worker {
         let base = out.len();
         let request = WorkerRequest::ExecuteBatch {
             ids: ids.to_vec(),
+            nth,
             stop_on_failure,
             max_fail,
             commit_marks: std::mem::take(&mut self.commit_marks),
@@ -4460,7 +4473,7 @@ mod tests {
         WorkerLauncher::scripted(&worker_python(), vec!["-c".to_string(), script.to_string()])
     }
 
-    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":21}\n')"#;
+    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":22}\n')"#;
 
     /// A well-behaved stand-in worker that collects nothing but **records itself**: one log
     /// file per process (named by pid, created at startup) listing the files it was asked

@@ -922,8 +922,8 @@ struct WorkerRun {
 /// What the main thread hands one worker across the barrier: its tests, in batches.
 ///
 /// The outer `Vec` is one entry per **module instance**, and that is the unit of an
-/// `execute_batch` request; the inner is `(report slot, test id)` in selection order.
-type Assignment = Vec<Vec<(usize, String)>>;
+/// `execute_batch` request; the inner is `(report slot, test id, CollectedTest::nth)` in selection order.
+type Assignment = Vec<Vec<(usize, String, u32)>>;
 
 /// What the main thread sends a worker thread across the barrier: a
 /// `pytest_collection_modifyitems` stage to run and answer (any number, in order), then its
@@ -1005,7 +1005,48 @@ fn modify_items(
             Err(_) => return Err(RunError::Collect(CollectError::WorkerPanicked { worker })),
         }
     }
+    if let Some(id) = answers
+        .first()
+        .and_then(|effects| ambiguous_effect(tests, effects))
+    {
+        answers[0].reasons.push(format!(
+            "{}a pytest_collection_modifyitems hook marks or removes one of \
+             several tests with the node id {id}, and rustest cannot tell which",
+            crate::engine::collect::HOOK_RUNTIME_PREFIX
+        ));
+    }
     Ok(settle(answers, launcher, options.pytest_fallback))
+}
+
+/// A node id several of `tests` share that the hooks marked, or kept only some of. Effects name
+/// tests by id, so applying one of these could skip or drop the wrong test. Removing them all is
+/// clear, and so is an order: every test still runs, though two that share an id keep their own
+/// order where a hook swapped them.
+fn ambiguous_effect<'a>(tests: &'a [CollectedTest], effects: &ItemEffects) -> Option<&'a str> {
+    if tests.iter().all(|test| test.nth == 0) {
+        return None;
+    }
+    let mut offered: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for test in tests {
+        *offered.entry(&test.id).or_default() += 1;
+    }
+    let mut kept: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for id in &effects.order {
+        *kept.entry(id).or_default() += 1;
+    }
+    let marked: std::collections::HashSet<&str> = effects
+        .marks
+        .iter()
+        .map(|added| added.nodeid.as_str())
+        .collect();
+    tests
+        .iter()
+        .filter(|test| test.nth > 0)
+        .map(|test| test.id.as_str())
+        .find(|id| {
+            let left = kept.get(id).copied().unwrap_or(0);
+            left > 0 && (marked.contains(id) || left != offered[id])
+        })
 }
 
 /// Every worker's answer to one stage, made one: a reason in any answer, or two different
@@ -2433,7 +2474,7 @@ struct Staged {
     /// with no id cannot match `-k` or `-m`, and pytest does not try either.
     module_skipped: usize,
     /// Indexed by worker, then by **batch** (one module instance): `(report slot, test id)`.
-    per_worker: Vec<Vec<Vec<(usize, String)>>>,
+    per_worker: Vec<Vec<Vec<(usize, String, u32)>>>,
     /// Warnings recorded during collection, in walk order.
     warnings: Vec<RecordedWarning>,
     /// Non-empty: a `pytest_collection_modifyitems` stage could not be answered natively,
@@ -2761,7 +2802,7 @@ fn stage(
     // Selection order, cut into a new batch whenever a worker's next test belongs to a
     // different target — one target is one module object, and a batch is one module
     // instance (see the module docs).
-    let mut batches: Vec<Vec<Vec<(usize, String)>>> = vec![Vec::new(); pool_size];
+    let mut batches: Vec<Vec<Vec<(usize, String, u32)>>> = vec![Vec::new(); pool_size];
     let mut current: Vec<Option<usize>> = vec![None; pool_size];
     let mut selected = Vec::new();
 
@@ -2774,7 +2815,7 @@ fn stage(
             batches[worker].push(Vec::new());
         }
         if let Some(batch) = batches[worker].last_mut() {
-            batch.push((selected.len(), test.id.clone()));
+            batch.push((selected.len(), test.id.clone(), test.nth));
         }
         selected.push(test);
     }
@@ -3016,7 +3057,12 @@ fn worker_life(
         if group.is_empty() {
             continue;
         }
-        let ids: Vec<String> = group.iter().map(|(_, id)| id.clone()).collect();
+        let ids: Vec<String> = group.iter().map(|(_, id, _)| id.clone()).collect();
+        let nth: Vec<u32> = if group.iter().any(|(_, _, nth)| *nth > 0) {
+            group.iter().map(|(_, _, nth)| *nth).collect()
+        } else {
+            Vec::new()
+        };
         // Filled as the results stream in, so a batch cut short by `pytest.exit()` still
         // yields everything the worker answered before it went — pytest keeps those too.
         let mut outcomes: Vec<TestOutcome> = Vec::with_capacity(ids.len());
@@ -3048,6 +3094,7 @@ fn worker_life(
         let batch_began = Instant::now();
         let batch = worker.execute_batch(
             &ids,
+            nth,
             signals.fail_fast,
             budget,
             signals.pytest_fallback,
@@ -3059,7 +3106,7 @@ fn worker_life(
         busy += batch_began.elapsed();
         // The results are folded in **before** the batch's own outcome is inspected, so the
         // `SessionExit` arm below returns with them already recorded.
-        for ((slot, _), outcome) in group.iter().zip(outcomes) {
+        for ((slot, _, _), outcome) in group.iter().zip(outcomes) {
             if outcome.status.is_failure() {
                 if signals.fail_fast {
                     signals.stop.store(true, Ordering::SeqCst);
@@ -4313,7 +4360,7 @@ def test_bails():
     // Scheduling and protocol, against scripted workers
     // =====================================================================
 
-    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":21}\n')"#;
+    const READY: &str = r#"sys.stdout.write('{"op":"ready","protocol_version":22}\n')"#;
 
     fn scripted(script: &str) -> WorkerLauncher {
         assert!(
@@ -5626,6 +5673,7 @@ def pytest_collection_modifyitems(config, items):
             needs: Vec::new(),
             tier: crate::engine::manifest::Tier::Dynamic,
             record: None,
+            nth: 0,
         }
     }
 
@@ -5670,5 +5718,40 @@ def pytest_collection_modifyitems(config, items):
             ..effects
         };
         assert!(apply_effects(&mut tests, &[0], &unknown).is_err());
+    }
+
+    /// Two tests with one id: a mark or a removal could be meant for either, a new order not.
+    #[test]
+    fn effects_on_one_of_two_tests_with_an_id_are_ambiguous() {
+        let mut second = bare("t.py::a");
+        second.nth = 1;
+        let tests = [bare("t.py::a"), bare("t.py::b"), second];
+        let effects = |order: &[&str], marked: Option<&str>| ItemEffects {
+            order: order.iter().map(|id| (*id).to_string()).collect(),
+            deselected: Vec::new(),
+            vanished: Vec::new(),
+            marks: marked
+                .map(|id| crate::engine::protocol::AddedMark {
+                    nodeid: id.to_string(),
+                    mark: crate::engine::manifest::MarkSpec {
+                        name: "skip".to_string(),
+                        args: Vec::new(),
+                        kwargs: serde_json::Map::new(),
+                    },
+                    append: true,
+                })
+                .into_iter()
+                .collect(),
+            reasons: Vec::new(),
+        };
+        let (a, b) = ("t.py::a", "t.py::b");
+        assert_eq!(ambiguous_effect(&tests, &effects(&[b, a, a], None)), None);
+        assert_eq!(ambiguous_effect(&tests, &effects(&[a, a], Some(b))), None);
+        assert_eq!(ambiguous_effect(&tests, &effects(&[b], None)), None);
+        assert_eq!(
+            ambiguous_effect(&tests, &effects(&[a, a], Some(a))),
+            Some(a)
+        );
+        assert_eq!(ambiguous_effect(&tests, &effects(&[a, b], None)), Some(a));
     }
 }

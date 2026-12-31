@@ -147,7 +147,9 @@ use serde::{Deserialize, Serialize};
 /// knew its environment; every other line is v19's.
 /// **v21** renames `test_result`'s `call_s` to `own_s` and changes what it measures: the test's
 /// whole time less the fixture setup wider than the test, where it was the call phase alone.
-pub const PROTOCOL_VERSION: u32 = 21;
+/// **v22** adds `nth` to a collected test and to `execute_batch`: which of a file's tests with
+/// one node id is meant. An id alone does not say (`CollectedTest::nth`).
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// `skip_serializing_if` for a count; it needs a predicate over a reference.
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -395,6 +397,10 @@ pub enum WorkerRequest {
     /// orchestrator's own between-batch check cannot see inside a request in flight.
     ExecuteBatch {
         ids: Vec<String>,
+        /// `CollectedTest::nth` of each of `ids`, or omitted when every one is 0, which is
+        /// every batch of a file whose ids are unique (v22).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        nth: Vec<u32>,
         stop_on_failure: bool,
         /// `--maxfail`'s **remaining budget** for this batch, or absent for no limit.
         ///
@@ -772,9 +778,9 @@ mod tests {
         }
     }
 
-    const INIT_LINE: &str = r#"{"op":"init","protocol_version":21,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_test_loop_scope":"session"}"#;
-    const INIT_LINE_WITH_FIXTURE_SCOPE: &str = r#"{"op":"init","protocol_version":21,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_fixture_loop_scope":"session","asyncio_default_test_loop_scope":"session"}"#;
-    const INIT_LINE_WITH_COVERAGE: &str = r#"{"op":"init","protocol_version":21,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_test_loop_scope":"session","coverage":{"sources":["/repo/src"],"data_dir":"/tmp/rustest-cov-abc"}}"#;
+    const INIT_LINE: &str = r#"{"op":"init","protocol_version":22,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_test_loop_scope":"session"}"#;
+    const INIT_LINE_WITH_FIXTURE_SCOPE: &str = r#"{"op":"init","protocol_version":22,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_fixture_loop_scope":"session","asyncio_default_test_loop_scope":"session"}"#;
+    const INIT_LINE_WITH_COVERAGE: &str = r#"{"op":"init","protocol_version":22,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_test_loop_scope":"session","coverage":{"sources":["/repo/src"],"data_dir":"/tmp/rustest-cov-abc"}}"#;
     const COLLECT_FILE_LINE: &str = r#"{"op":"collect_file","path":"/repo/tests/test_math.py"}"#;
     const COLLECT_FILE_REWRITE_LINE: &str = r#"{"op":"collect_file","path":"/repo/tests/test_math.py","assert_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}"#;
     const EXECUTE_TEST_LINE: &str = r#"{"op":"execute_test","id":"tests/test_math.py::test_add"}"#;
@@ -875,7 +881,7 @@ mod tests {
             }
         });
 
-        let line = r#"{"op":"init","protocol_version":21,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_test_loop_scope":"session","pythonpath":["/repo/src","/repo/vendor"]}"#;
+        let line = r#"{"op":"init","protocol_version":22,"rootdir":"/repo","invocation_dir":"/repo/tests","python_files":["test_*.py","*_test.py"],"python_classes":["Test*"],"python_functions":["test*"],"asyncio_mode":"auto","asyncio_default_test_loop_scope":"session","pythonpath":["/repo/src","/repo/vendor"]}"#;
         assert_eq!(
             serde_json::to_string(&with_paths).expect("init serializes"),
             line
@@ -1008,6 +1014,14 @@ mod tests {
         assert!(!EXECUTE_TEST_LINE.contains(r#""qualname":"#));
     }
 
+    /// `nth` is on the wire only for a batch that needs it (v22).
+    #[test]
+    fn a_batch_with_a_shared_id_says_which_test_is_meant() {
+        let line = r#"{"op":"execute_batch","ids":["t.py::a","t.py::a"],"nth":[0,1],"stop_on_failure":false}"#;
+        let request: WorkerRequest = serde_json::from_str(line).expect("decodes");
+        assert_eq!(serde_json::to_string(&request).expect("serializes"), line);
+    }
+
     /// `ids` is an **array**, `stop_on_failure` a **bool**, and both are always present —
     /// there is no "empty means all" and no defaulted flag, because either would let a
     /// truncated line decode as a well-formed request that runs the wrong set of tests.
@@ -1018,6 +1032,7 @@ mod tests {
                 "tests/test_math.py::test_add".to_string(),
                 "tests/test_math.py::test_sub".to_string(),
             ],
+            nth: Vec::new(),
             stop_on_failure: false,
             max_fail: None,
             commit_marks: false,
@@ -1112,7 +1127,7 @@ mod tests {
 
     // --- responses --------------------------------------------------------
 
-    const READY_LINE: &str = r#"{"op":"ready","protocol_version":21}"#;
+    const READY_LINE: &str = r#"{"op":"ready","protocol_version":22}"#;
     const COLLECTED_TESTS_LINE: &str = r#"{"op":"collected","path":"/repo/tests/test_math.py","tests":[{"id":"tests/test_math.py::test_add","path":"tests/test_math.py","qualname":"test_add"}]}"#;
     const COLLECTED_ERROR_LINE: &str = r#"{"op":"collected","path":"/repo/tests/test_broken.py","error":{"path":"tests/test_broken.py","message":"ImportError: No module named 'nope'"}}"#;
     const TEST_RESULT_PASSED_LINE: &str = r#"{"op":"test_result","id":"tests/test_math.py::test_add","status":"passed","duration_s":0.125}"#;
@@ -1141,6 +1156,7 @@ mod tests {
                 needs: Vec::new(),
                 tier: crate::engine::manifest::Tier::Dynamic,
                 record: None,
+                nth: 0,
             }],
             error: None,
             skipped: None,
@@ -1824,6 +1840,7 @@ mod tests {
                     "tests/test_math.py::test_add".to_string(),
                     "tests/test_math.py::test_sub".to_string(),
                 ],
+                nth: vec![0, 1],
                 stop_on_failure: true,
                 max_fail: None,
                 commit_marks: false,
