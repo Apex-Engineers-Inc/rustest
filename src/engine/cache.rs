@@ -242,21 +242,41 @@ fn record_into(path: &Path, ran: impl IntoIterator<Item = (String, f64)>, comple
         .into_iter()
         .map(|(id, seconds)| (id, (seconds.max(0.0) * 1e6) as u64))
         .collect();
+    // Held until the record is replaced: runs that end together each read, merge and write it,
+    // and the last would drop what the others added.
+    let _lock = lock_record(path);
     let mut record = read_record(path);
     if complete {
         let files: HashSet<&str> = ran.iter().map(|(id, _)| file_of(id)).collect();
         record.retain(|id, _| !files.contains(file_of(id)));
     }
     record.extend(ran);
-    let temporary = path.with_extension("tmp");
-    let written = path
-        .parent()
-        .is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
-        && serde_json::to_string(&record)
-            .is_ok_and(|content| std::fs::write(&temporary, content).is_ok());
-    if written && std::fs::rename(&temporary, path).is_err() {
-        let _ = std::fs::remove_file(&temporary);
+    if let Ok(content) = serde_json::to_vec(&record) {
+        let _ = super::manifest_cache::write_atomically(path, &content);
     }
+}
+
+/// An exclusive lock beside `path`, released when dropped (or when the process dies). The record
+/// itself cannot be locked: it is replaced, not rewritten. `None` after a second, or where the
+/// filesystem has no locks: the run then writes unlocked, for a heuristic is not worth waiting on.
+fn lock_record(path: &Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))
+        .ok()?;
+    for _ in 0..100 {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::Error(_)) => return None,
+        }
+    }
+    None
 }
 
 /// The file part of a node id (`tests/test_a.py::test_x` -> `tests/test_a.py`).
@@ -687,5 +707,31 @@ mod tests {
         let lf = set(&["tests/test_\u{e9}.py::test_x", "x/test_\u{8bd5}.py::test_y"]);
         let skip = last_failed_skip(&all, &[], &lf, |index| index == 1).expect("switches on");
         assert_eq!(skip.collect, vec![false, true, true]);
+    }
+
+    /// Runs that end together keep each other's durations.
+    #[test]
+    fn concurrent_runs_keep_each_others_durations() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        std::thread::scope(|scope| {
+            for run in 0..8 {
+                scope.spawn(move || {
+                    let id = format!("test_{run}.py::test_x");
+                    record_durations(dir, [(id, 0.5)], true);
+                });
+            }
+        });
+        assert_eq!(read_durations(dir).len(), 8);
+    }
+
+    /// A lock that cannot be taken costs nothing but the lock.
+    #[test]
+    fn durations_are_recorded_without_a_lock() {
+        let tmp = TempDir::new().unwrap();
+        let path = durations_path(tmp.path());
+        std::fs::create_dir_all(path.with_extension("lock")).unwrap();
+        record_durations(tmp.path(), [("test_a.py::test_x".to_string(), 0.5)], true);
+        assert_eq!(read_durations(tmp.path()).len(), 1);
     }
 }

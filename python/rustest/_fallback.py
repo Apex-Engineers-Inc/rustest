@@ -690,6 +690,35 @@ def _kill_tree(child: subprocess.Popen[bytes]) -> None:
     _ = child.wait()
 
 
+def drop_report(path: str | None) -> None:
+    """Remove the report an earlier run left at *path*, before this run starts: a run that ends
+    without writing one (a broken conftest, a usage error, a crash) must not leave the last
+    run's passes to be read as its own. Only a regular file goes (a link's target, not the
+    link), and never what ``/dev/stdout`` or ``/dev/fd/3`` is redirected to."""
+    if path is None or not os.path.isfile(path):
+        return
+    if os.path.abspath(path).startswith(("/dev/", "/proc/")):
+        return
+    try:
+        os.unlink(os.path.realpath(path))
+    except OSError as exc:
+        print(f"rustest: could not remove the earlier report {path}: {exc}", file=sys.stderr)
+
+
+def report_path(argv: Sequence[str]) -> str | None:
+    """``--report-json``'s value in *argv*, read without the parser: a command line the parser
+    refuses still names the report it will not write."""
+    found: str | None = None
+    for index, token in enumerate(argv):
+        if token == "--":
+            break
+        if token == "--report-json" and index + 1 < len(argv):
+            found = argv[index + 1]
+        elif token.startswith("--report-json="):
+            found = token.partition("=")[2]
+    return found
+
+
 def _deliver(
     path: str,
     code: int,
@@ -961,6 +990,7 @@ def run(
             sys.stdout.flush()
             os.execv(sys.executable, command)
         return _wait(subprocess.Popen(command))
+    drop_report(report_json)
     handle, path = tempfile.mkstemp(prefix="rustest-report-", suffix=".json")
     os.close(handle)
     # `--llm` reads each failure's message, so it needs a traceback style it can count on,

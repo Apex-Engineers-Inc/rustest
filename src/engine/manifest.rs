@@ -108,6 +108,15 @@ pub struct CollectedTest {
     /// verbatim at the barrier; never read here and never written to a manifest or a cache.
     #[serde(default, skip_serializing)]
     pub record: Option<serde_json::Value>,
+    /// Which of its file's tests with this same `id` it is, in collection order; 0 for the
+    /// first, and so for every test whose id is its own.
+    ///
+    /// pytest joins parameter ids with `-`, so `c` + `a-b` and `c-a` + `b` are two tests called
+    /// `c-a-b`, and pytest runs both. `(id, nth)` is what names one of them to a worker. Only a
+    /// worker sets it (Tier S declines such a file), and like `record` it is never written to a
+    /// manifest or a cache.
+    #[serde(default, skip_serializing)]
+    pub nth: u32,
     /// Which tier produced this entry.  Omitted when [`Tier::Dynamic`]; see [`Tier`].
     ///
     /// Last field on purpose: every byte before it is unchanged from the schema-v2 form the
@@ -242,6 +251,7 @@ mod tests {
                     needs: Vec::new(),
                     tier: Tier::Dynamic,
                     record: None,
+                    nth: 0,
                 },
                 CollectedTest {
                     id: "tests/test_math.py::TestBox::test_method[x-1]".to_string(),
@@ -266,6 +276,7 @@ mod tests {
                     needs: Vec::new(),
                     tier: Tier::Dynamic,
                     record: None,
+                    nth: 0,
                 },
                 CollectedTest {
                     id: "tests/test_static.py::test_parsed".to_string(),
@@ -279,6 +290,7 @@ mod tests {
                     needs: Vec::new(),
                     tier: Tier::Static,
                     record: None,
+                    nth: 0,
                 },
             ],
             errors: vec![CollectionErrorEntry {
@@ -345,6 +357,7 @@ mod tests {
             needs: Vec::new(),
             tier: Tier::Static,
             record: None,
+            nth: 0,
         };
 
         let encoded = serde_json::to_string(&test).expect("test serializes");

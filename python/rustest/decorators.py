@@ -740,6 +740,9 @@ def _unique_parameterset_ids(ids: list[str]) -> list[str]:
     from collections import Counter, defaultdict
 
     counts = Counter(ids)
+    # How many entries of `resolved` hold each id. pytest builds `set(resolved)` afresh for every
+    # candidate, which is quadratic: 8,000 equal values took 16 s to collect.
+    in_use = Counter(ids)
     suffixes: defaultdict[str, int] = defaultdict(int)
     resolved = list(ids)
     for index, value in enumerate(ids):
@@ -747,9 +750,11 @@ def _unique_parameterset_ids(ids: list[str]) -> list[str]:
             continue
         suffix = "_" if value and value[-1].isdigit() else ""
         new_id = f"{value}{suffix}{suffixes[value]}"
-        while new_id in set(resolved):
+        while in_use[new_id]:
             suffixes[value] += 1
             new_id = f"{value}{suffix}{suffixes[value]}"
+        in_use[value] -= 1
+        in_use[new_id] += 1
         resolved[index] = new_id
         suffixes[value] += 1
     return resolved

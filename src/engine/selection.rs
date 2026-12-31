@@ -809,6 +809,7 @@ mod tests {
             needs: Vec::new(),
             tier: crate::engine::manifest::Tier::Dynamic,
             record: None,
+            nth: 0,
         }
     }
 
