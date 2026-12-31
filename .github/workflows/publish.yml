@@ -21,6 +21,10 @@ concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
 
+# Read-only by default; the publish and docs jobs ask for what they need.
+permissions:
+  contents: read
+
 jobs:
   check-version:
     name: Check if version should be published
@@ -31,7 +35,7 @@ jobs:
     env:
       PACKAGE_NAME: rustest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Determine publish target
         id: release
@@ -80,10 +84,10 @@ jobs:
           - {name: windows, os: windows-latest, manylinux: auto, smoke: true}
           - {name: macos, os: macos-latest, manylinux: auto, smoke: true}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
 
       # On Linux the build runs in a manylinux/musllinux container that carries its own
       # interpreters, and `3.14`/`3.14t` name them exactly. On Windows and macOS maturin is
@@ -106,7 +110,7 @@ jobs:
       # 3.14 added for #132, 3.15 and the free-threaded builds for 1.0.0. The smoke test
       # below fails the job if any interpreter's wheel is missing.
       - name: Build wheels
-        uses: PyO3/maturin-action@v1
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           args: --release --out dist --interpreter ${{ runner.os == 'Linux' && '3.12 3.13 3.14 3.15 3.14t 3.15t' || steps.interpreters.outputs.paths }}
           manylinux: ${{ matrix.manylinux }}
@@ -154,7 +158,7 @@ jobs:
           done
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wheels-${{ matrix.name }}
           path: dist
@@ -165,16 +169,16 @@ jobs:
     if: needs.check-version.outputs.should_publish == 'true' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build sdist
-        uses: PyO3/maturin-action@v1
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           command: sdist
           args: --out dist
 
       - name: Upload sdist
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sdist
           path: dist
@@ -184,19 +188,21 @@ jobs:
     needs: [check-version, build-wheels, build-sdist]
     if: needs.check-version.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    # Waits for a required reviewer's approval (Settings > Environments > pypi).
+    environment: pypi
     permissions:
       contents: read
       id-token: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           pattern: '*'
           merge-multiple: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
 
       - name: Publish to PyPI
         run: uv publish --check-url https://pypi.org/simple --trusted-publishing always dist/*
