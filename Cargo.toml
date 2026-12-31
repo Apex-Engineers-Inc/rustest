@@ -1,6 +1,6 @@
 [package]
 name = "rustest-core"
-version = "1.1.4"
+version = "1.1.5"
 edition = "2021"
 # `File::try_lock` (`src/engine/cache.rs`).
 rust-version = "1.89"

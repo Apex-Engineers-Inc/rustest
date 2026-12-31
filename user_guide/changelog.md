@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-31
+
 ### Fixed
 
 - **A test that reads or closes stdin no longer hangs or breaks the run.** Tests shared the
