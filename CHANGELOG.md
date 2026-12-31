@@ -14,6 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `reading from stdin while output is captured` error, or reads end of file under `-s`; closing
   `sys.stdin` is harmless; and a child process reads end of file. Thanks to @DBrotkatze.
   (#173, #186)
+- **A failing `self.subTest()` fails its test.** In a `unittest.TestCase`, a failure inside a
+  `subTest` block was dropped and the test passed. It now fails, and the message names every
+  subtest that failed. A skip no longer hides a failure in another subtest or in `tearDown`.
+- **Parametrized cases that share a node id each run.** pytest joins parameter ids with `-`, so
+  `c` + `a-b` and `c-a` + `b` are both `c-a-b`. rustest ran the last such case in place of every
+  other, so a failing one could be reported as passed. Each now runs under pytest's own id. If a
+  conftest's `pytest_collection_modifyitems` marks one of them or removes only some, the session
+  goes to pytest.
+- **`--report-json` does not leave an earlier run's report behind.** The file is removed as
+  soon as rustest starts, so a run that ends without a report (a conftest that does not import,
+  an unknown option) can no longer be read as the last run's result. If the file cannot be
+  removed, a line on stderr says so.
+- **`--collect-only` shows pytest's ids for a repeated value under stacked `parametrize`.** It
+  numbered the repeats after the ids were joined, not before.
+- **Many equal parameter values collect in linear time.** 8,000 equal values took 16 seconds.
+- **Runs that end at the same time keep each other's test durations**, which `-n` uses to
+  balance workers.
 
 ## [1.1.4] - 2026-12-23
 

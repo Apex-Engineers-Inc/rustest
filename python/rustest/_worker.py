@@ -133,7 +133,7 @@ from collections.abc import (
     Set as AbstractSet,
 )
 import ast
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 import contextlib
 from contextlib import AbstractContextManager
 import contextvars
@@ -323,7 +323,7 @@ __all__ = [
 #: v19: ``batch_done`` carries ``overlapped`` (how many tests ran overlapped under
 #: ``asyncio_concurrency``) and ``serial`` (``[id, why]`` for each ``concurrent``-marked test
 #: that ran alone). Both omitted when empty.
-PROTOCOL_VERSION: Final = 21
+PROTOCOL_VERSION: Final = 22
 
 #: The pytest the compat layer emulates: what ``PYTEST_VERSION`` says, which pytest sets for
 #: the whole run (:func:`handle_init`).
@@ -376,6 +376,9 @@ class CollectedTestDict(TypedDict):
     #: The ``_hookshim.ItemRecord`` as JSON (protocol v13): what a ``pytest_collection_modifyitems``
     #: hook is shown of this test (``_hookwire.build_record``); only when such a hook is registered.
     record: NotRequired[dict[str, Any]]
+    #: Which of the file's tests with this same id it is, from the second on (v22):
+    #: :func:`_number_repeated_ids`.
+    nth: NotRequired[int]
 
 
 class CollectionErrorDict(TypedDict):
@@ -1335,7 +1338,9 @@ def _parametrization(func: object) -> "list[_Case] | None":
             else ()
         )
         routed.append(cast("tuple[_Indirect, ...]", entry.get("indirect", ())))
-    return list(zip(_unique_parameterset_ids(raw_ids), valuesets, marksets, routed, strict=True))
+    # Each `parametrize` call made its own ids unique before they were joined, which is all pytest
+    # does: joined ids can still meet (`c` + `a-b`, `c-a` + `b`), and both tests keep the name.
+    return list(zip(raw_ids, valuesets, marksets, routed, strict=True))
 
 
 #: One ``parametrize`` call that routes all of its names through fixtures: the names, and the
@@ -2577,6 +2582,13 @@ class ExecutionPlan:
     #: The parameters this test draws for fixtures wider than ``function``, as ``(scope,
     #: fixture name, position)``: what :func:`_reorder_entries` groups by.
     high_scope_params: tuple[tuple[str, str, int], ...] = ()
+    #: Which of the file's tests with this same :attr:`id` it is (:func:`_number_repeated_ids`).
+    nth: int = 0
+
+    @property
+    def key(self) -> str:
+        """What this worker finds the plan by: :func:`_plan_key`."""
+        return _plan_key(self.id, self.nth)
 
     @property
     def class_name(self) -> str | None:
@@ -5716,7 +5728,35 @@ def collect_module(
                 obj, name, (), None, module_marks, registry, context, module_cases, module_indirect
             )
         )
+    _number_repeated_ids(entries, context.plans)
     return _reorder_entries(entries, context.plans), context.plans
+
+
+def _plan_key(test_id: str, nth: int) -> str:
+    """The key of the *nth* test called *test_id*: the id itself for the first. A node id is
+    source text and escaped parameter ids, so it never holds the NUL that marks the others."""
+    return f"{test_id}\0{nth}" if nth else test_id
+
+
+def _number_repeated_ids(entries: list[CollectedTestDict], plans: list[ExecutionPlan]) -> None:
+    """Number the tests that share a node id, in collection order, on both halves.
+
+    An id names a test but need not be unique: pytest joins the parameters' ids with ``-``, so
+    ``c`` + ``a-b`` and ``c-a`` + ``b`` are both ``c-a-b``. pytest runs each; addressed by id
+    alone, one would run twice in the other's place and a failure could go unseen.
+    """
+    if len({plan.id for plan in plans}) == len(plans):
+        return
+    seen: Counter[str] = Counter()
+    for entry in entries:
+        if nth := seen[entry["id"]]:
+            entry["nth"] = nth
+        seen[entry["id"]] += 1
+    seen.clear()
+    for position, plan in enumerate(plans):
+        if nth := seen[plan.id]:
+            plans[position] = replace(plan, nth=nth)
+        seen[plan.id] += 1
 
 
 #: `_pytest/fixtures.py::HIGH_SCOPES`, widest first.
@@ -5766,8 +5806,8 @@ def _reorder_entries(
     dropped when its parameter changes, so without this pass N tests over a module-scoped
     ``params=[...]`` fixture set it up N times per parameter instead of once.
     """
-    by_id = {plan.id: plan for plan in plans if plan.high_scope_params}
-    if not by_id:
+    by_key = {plan.key: plan for plan in plans if plan.high_scope_params}
+    if not by_key:
         return entries
     #: Per scope: item -> its keys, and key -> its items. An item is its position in *entries*;
     #: a key is pytest's ``ParamArgKey`` less the path, which one file makes constant.
@@ -5776,7 +5816,7 @@ def _reorder_entries(
         scope: {} for scope in _HIGH_SCOPES
     }
     for item, entry in enumerate(entries):
-        plan = by_id.get(entry["id"])
+        plan = by_key.get(_plan_key(entry["id"], entry.get("nth", 0)))
         for scope, name, index in plan.high_scope_params if plan is not None else ():
             key = (name, index, plan.owner if plan is not None and scope == "class" else None)
             keys_of[scope].setdefault(item, {})[key] = None
@@ -6733,7 +6773,9 @@ def xfail_promotion(
         return "skipped", None, str(exc)
     if outcome != "skipped" and xfailed is not None:
         if exc is not None:
-            if xfailed.raises is None or isinstance(exc, xfailed.raises):
+            # Several failed subtests are one report here: `raises=` is about each of them.
+            raised = exc.exceptions if isinstance(exc, SubtestFailures) else (exc,)
+            if xfailed.raises is None or all(isinstance(e, xfailed.raises) for e in raised):
                 return "skipped", None, xfailed.reason
             return "failed", message, None
         if phase == "call":
@@ -6771,6 +6813,16 @@ _SysExcInfo = (
 )
 
 
+class SubtestFailures(BaseExceptionGroup[BaseException]):
+    """What failed in a ``TestCase`` method that went on after a failed ``subTest``."""
+
+    __module__ = "builtins"  # so a traceback names it without this file's path
+
+
+#: Both spellings of a skip: rustest's own (``addSkip``, ``pytest.skip()``) and unittest's.
+_SKIPS: Final = (_Skipped, unittest.SkipTest)
+
+
 class _UnittestOutcomeRecorder(unittest.TestResult):
     """The ``unittest.TestResult`` this worker hands to ``TestCase(name)(result)``.
 
@@ -6803,6 +6855,11 @@ class _UnittestOutcomeRecorder(unittest.TestResult):
     ``pytest_runtest_makereport`` pops ``[0]`` (l. 370-371), so when a body fails **and**
     ``tearDown`` raises, the body's failure is what the test is reported as.  Probed: pytest
     prints ``FAILED`` then a separate teardown ``ERROR`` for exactly that shape.
+
+    **A skip never hides a failure.**  ``unittest`` goes on after a ``subTest`` that failed or
+    skipped, and runs ``tearDown`` after a skip, so an outcome list can hold both. pytest fails
+    such a session (which report carries the failure depends on its version); one status has to
+    carry it here, so the failure is it.
     """
 
     def __init__(
@@ -6814,16 +6871,40 @@ class _UnittestOutcomeRecorder(unittest.TestResult):
         super().__init__(stream, descriptions, verbosity)
         #: Callbacks converted to exceptions, in the order unittest reported them.
         self.outcomes: list[BaseException] = []
+        #: The failed ``subTest`` blocks, each noted with its message and parameters.
+        self.subtests: list[BaseException] = []
 
     def first_outcome(self) -> BaseException | None:
-        """The exception the call phase is reported as — pytest's ``_excinfo.pop(0)``."""
-        return self.outcomes[0] if self.outcomes else None
+        """The exception the call phase is reported as: every failure when a subtest failed,
+        else the first failure, else the first outcome (pytest's ``_excinfo.pop(0)``)."""
+        rest = [exc for exc in self.outcomes if not isinstance(exc, _SKIPS)]
+        failures = [*self.subtests, *rest]
+        if self.subtests and len(failures) > 1:
+            where = "in subtests and the test itself" if rest else "in subtests"
+            return SubtestFailures(f"{len(failures)} failures {where}", failures)
+        return next(iter([*failures, *self.outcomes]), None)
 
     def _record_raw(self, err: _SysExcInfo) -> None:
         value = err[1]
         if value is None:  # pragma: no cover - unittest never passes the empty triple here
             value = RuntimeError("unittest reported a failure with no exception")
         self.outcomes.append(value)
+
+    @override
+    def addSubTest(
+        self, test: unittest.TestCase, subtest: unittest.TestCase, err: _SysExcInfo | None
+    ) -> None:
+        # Called for each `subTest` block that passed (no *err*) or failed. The base class files
+        # failures under `self.failures`, which nothing here reads.
+        exc = err[1] if err is not None else None
+        if exc is None:
+            return
+        if isinstance(exc, _SKIPS):  # `pytest.skip()`, which unittest does not know for a skip
+            self.outcomes.append(exc)
+            return
+        describe = cast("Callable[[], str]", _safe_getattr(subtest, "_subDescription", None))
+        exc.add_note(f"in subTest {describe() if callable(describe) else subtest}")
+        self.subtests.append(exc)
 
     @override
     def addError(self, test: unittest.TestCase, err: _SysExcInfo) -> None:
@@ -8356,7 +8437,7 @@ def _install_warning_filters(lines: Sequence[str]) -> None:
 #: ``--cov`` must not pay an import on its shutdown path, and `False` here is the whole check.
 _coverage_started: bool = False
 
-#: Execution plans for every test this worker has collected, keyed by manifest id.
+#: Execution plans for every test this worker has collected, by :attr:`ExecutionPlan.key`.
 #: Worker-local by design: the orchestrator routes an ``execute_test`` back to the worker
 #: that collected the file (``src/engine/collect.rs`` stem-hash routing), so the plan — and the
 #: warm module object it points at — is always here.  An id that is not is a routing bug,
@@ -8385,7 +8466,7 @@ def _execution_runner() -> FixtureRunner:
 
 
 def execution_plan(test_id: str) -> ExecutionPlan:
-    """The execution plan for *test_id*, or ``KeyError`` naming the routing failure."""
+    """The execution plan for *test_id* (a plan key), or ``KeyError`` naming the routing failure."""
     try:
         return _execution_plans[test_id]
     except KeyError:
@@ -9021,7 +9102,7 @@ def commit_marks(accepted: bool) -> None:
         )
         position = plan.func_mark_count if added["append"] else 0
         marks = [*plan.marks[:position], spec, *plan.marks[position:]]
-        _execution_plans[plan.id] = replace(
+        _execution_plans[plan.key] = replace(
             plan, marks=tuple(marks), func_mark_count=plan.func_mark_count + 1
         )
 
@@ -9132,7 +9213,7 @@ def collect_file(path: str, assert_key: str | None = None) -> CollectedResponse:
                     module, file_path, state.rootdir, state.naming, registry, state.asyncio
                 )
         for plan in plans:
-            _execution_plans[plan.id] = plan
+            _execution_plans[plan.key] = plan
         _check_mark_filters(plans)
     except CollectionRefusal as exc:
         return fail(str(exc))
@@ -9230,9 +9311,9 @@ def _attach_records(
     shown (``_hookwire.build_record``), built from the plan collection already made."""
     assert _hookwire_mod is not None
     # The plans are in source order; *tests* are grouped (:func:`_reorder_entries`).
-    by_id = {plan.id: (position, plan) for position, plan in enumerate(plans)}
+    by_key = {plan.key: (position, plan) for position, plan in enumerate(plans)}
     for entry in tests:
-        position, plan = by_id.get(entry["id"], (0, None))
+        position, plan = by_key.get(_plan_key(entry["id"], entry.get("nth", 0)), (0, None))
         if plan is None:
             continue
         entry["record"] = _hookwire_mod.build_record(
@@ -9444,9 +9525,9 @@ def _same_param(left: object, right: object) -> bool:
 def _concurrency_blocker(plan: ExecutionPlan, runner: FixtureRunner) -> str | None:
     """Why *plan* cannot overlap, ``""`` when it is not marked ``concurrent``, ``None`` when it
     can. Asked once per test."""
-    if plan.id not in _blockers:
-        _blockers[plan.id] = _blocker(plan, runner)
-    return _blockers[plan.id]
+    if plan.key not in _blockers:
+        _blockers[plan.key] = _blocker(plan, runner)
+    return _blockers[plan.key]
 
 
 def _blocker(plan: ExecutionPlan, runner: FixtureRunner) -> str | None:
@@ -9549,8 +9630,8 @@ def _concurrent_results(ids: Sequence[str], k: int) -> Iterator[ResultResponse]:
             continue
         plan = _execution_plans.get(ids[index])
         reason = _concurrency_blocker(plan, runner) if plan is not None else None
-        if reason is not None and reason:
-            _serial_notes.append((ids[index], reason))
+        if plan is not None and reason is not None and reason != "":
+            _serial_notes.append((plan.id, reason))
         yield execute_test(ids[index])
         index += 1
 
@@ -9675,7 +9756,7 @@ def _overlap_window(plans: list[ExecutionPlan], k: int) -> Iterator[ResultRespon
             outcome, plan, sink = outcomes.pop(emitted), plans[emitted], sinks[emitted]
             _previous_plan = plan
             if outcome.failed:
-                result = execute_test(plan.id)
+                result = execute_test(plan.key)
                 _serial_notes.append(
                     (
                         plan.id,
@@ -9719,8 +9800,11 @@ def execute_batch(
     stop_on_handoff: bool = False,
     ship_reports: bool = False,
     session: Mapping[str, object] | None = None,
+    nth: Sequence[int] = (),
 ) -> BatchDoneResponse:
     """Run one module instance's tests, emitting one ``test_result`` each, then ``batch_done``.
+
+    ``nth`` says which test of each id is meant, where some of them share one (protocol v22).
 
     The results are *streamed* — :func:`main`'s ``emit`` is called per test rather than a
     list being returned — so the orchestrator can start reading before the batch finishes,
@@ -9754,6 +9838,8 @@ def execute_batch(
     failures = 0
     _overlapped = 0
     _serial_notes.clear()
+    if nth:
+        ids = [_plan_key(test_id, n) for test_id, n in zip(ids, nth, strict=True)]
     k = _asyncio_concurrency()
     results = _concurrent_results(ids, k) if k > 1 and not ship_reports else map(execute_test, ids)
     try:
@@ -10274,6 +10360,7 @@ def _protocol_loop(
                     cast("Mapping[str, object] | None", request.get("session"))
                     if isinstance(request.get("session"), dict)
                     else None,
+                    cast("Sequence[int]", request.get("nth", ())),
                 )
             except UnknownTestError as exc:
                 # Whatever the batch already wrote is flushed before the worker dies, so the

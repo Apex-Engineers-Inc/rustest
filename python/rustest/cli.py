@@ -1462,7 +1462,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     user_argv = list(raw)
     # Which pytest's config rules apply (pytest 9's `pytest.toml`, `[tool.pytest]`, strict
     # keys): the engine's config resolution reads this (`config.rs::pytest9`).
-    from ._fallback import pytest_major
+    from ._fallback import drop_report, pytest_major, report_path
+
+    # First of all: most ways to end early (a bad option, `--collect-only`) never reach a run.
+    drop_report(report_path(raw))
 
     # ponytail: set process-wide, so workers and tests see a variable pytest never sets; an
     # environment given to the Rust calls alone would keep it out of theirs.
