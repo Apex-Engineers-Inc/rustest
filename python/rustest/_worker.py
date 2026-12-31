@@ -1,7 +1,10 @@
 """The collection worker: one file in, collected-test data out.
 
 The Rust orchestrator spawns ``python -m rustest._worker`` and talks to it over
-stdin/stdout in JSON lines (one object per line, newline-terminated, flushed).  The
+stdin/stdout in JSON lines (one object per line, newline-terminated, flushed).  Both
+channels are moved off the public fds before any test runs — stdout via
+:func:`_detach_protocol_stream`, stdin via :func:`_detach_protocol_stdin` — so a test
+cannot block on, swallow, or close the instruction pipe (issue #173).  The
 wire contract is frozen in ``src/engine/protocol.rs`` and ``src/engine/manifest.rs``; the
 golden strings there are authority and are mirrored byte-for-byte by this module's
 tests.  Two rules are easy to violate and impossible to detect downstream:
@@ -157,6 +160,7 @@ import types
 from typing import (
     TYPE_CHECKING,
     Any,
+    BinaryIO,
     Final,
     Literal,
     NoReturn,
@@ -6999,8 +7003,10 @@ class _Capture:
 
     Structure is pytest's default capture mode, `--capture=fd`
     (`_pytest/capture.py::CaptureManager.start_global_capturing` -> ``MultiCapture`` of
-    ``FDCapture``), reduced to out and err: fd 0 is the worker's request channel and nothing
-    here may touch it.  ``rustest._builtins.FdCapture`` also redirects ``sys.stdout`` /
+    ``FDCapture``), reduced to out and err: fd 0 is the null device after
+    :func:`_detach_protocol_stdin` (the request channel lives on a private descriptor),
+    and nothing here needs to touch it.  ``rustest._builtins.FdCapture`` also redirects
+    ``sys.stdout`` /
     ``sys.stderr`` onto the same temporary file, which is what keeps a ``print()`` and a raw
     fd write in the order they happened.
 
@@ -9946,6 +9952,133 @@ def _detach_protocol_stream(stream: TextIO) -> TextIO:
     return detached
 
 
+class _DontReadFromInput(TextIO):
+    """``sys.stdin`` while output is captured: reads raise pytest's ``OSError``.
+
+    Port of ``_pytest.capture.DontReadFromInput``.  The ``TextIO`` base is part of the port: it
+    is where ``closed``, ``errors``, ``name`` and ``mode`` come from.
+    """
+
+    @property
+    @override
+    def encoding(self) -> str:
+        stdin = sys.__stdin__
+        return "utf-8" if stdin is None else stdin.encoding
+
+    @override
+    def read(self, size: int = -1) -> str:  # noqa: ARG002
+        raise OSError("pytest: reading from stdin while output is captured!  Consider using `-s`.")
+
+    readline = read
+
+    @override
+    def __next__(self) -> str:
+        return self.readline()
+
+    @override
+    def readlines(self, hint: int | None = -1) -> list[str]:  # noqa: ARG002
+        raise OSError("pytest: reading from stdin while output is captured!  Consider using `-s`.")
+
+    @override
+    def __iter__(self) -> Iterator[str]:
+        return self
+
+    @override
+    def fileno(self) -> int:
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no fileno()")
+
+    @override
+    def flush(self) -> None:
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no flush()")
+
+    @override
+    def isatty(self) -> bool:
+        return False
+
+    @override
+    def close(self) -> None:
+        pass
+
+    @override
+    def readable(self) -> bool:
+        return False
+
+    @override
+    def seek(self, offset: int, whence: int = 0) -> int:  # noqa: ARG002
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no seek(int)")
+
+    @override
+    def seekable(self) -> bool:
+        return False
+
+    @override
+    def tell(self) -> int:
+        raise io.UnsupportedOperation("redirected stdin is pseudofile, has no tell()")
+
+    @override
+    def truncate(self, size: int | None = None) -> int:  # noqa: ARG002
+        raise io.UnsupportedOperation("cannot truncate stdin")
+
+    @override
+    def write(self, data: str) -> int:  # noqa: ARG002
+        raise io.UnsupportedOperation("cannot write to stdin")
+
+    @override
+    def writelines(self, lines: Iterable[str]) -> None:  # noqa: ARG002
+        raise io.UnsupportedOperation("Cannot write to stdin")
+
+    @override
+    def writable(self) -> bool:
+        return False
+
+    @override
+    def __enter__(self) -> _DontReadFromInput:
+        return self
+
+    @override
+    def __exit__(
+        self,
+        type: type[BaseException] | None,
+        value: BaseException | None,
+        traceback: types.TracebackType | None,
+    ) -> None:
+        pass
+
+    @property
+    @override
+    def buffer(self) -> BinaryIO:
+        return cast(BinaryIO, cast(object, self))
+
+
+def _detach_protocol_stdin() -> TextIO:
+    """Move the instruction channel off **fd 0**, and point fd 0 at the null device.
+
+    The request half of :func:`_detach_protocol_stream`.  Were the protocol ``sys.stdin``
+    itself, a test calling ``input()`` would wait on the instruction pipe, one closing
+    ``sys.stdin`` would end the worker's loop, and a child process would inherit the pipe
+    (issue #173).
+
+    ``sys.stdin`` itself is left alone, and now reads end of file.  Under ``-s`` that is what a
+    test gets; under capture the ``init`` request replaces it with :class:`_DontReadFromInput`.
+    Not here: a worker started before the run is configured learns of ``-s`` only from the
+    ``environ`` request that precedes ``init`` (``src/engine/prestart.rs``).
+
+    Returns ``sys.stdin`` unchanged when it has no file descriptor, as
+    :func:`_detach_protocol_stream` does.
+    """
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):  # pragma: no cover - not a real worker
+        return cast(TextIO, sys.stdin)
+    private = os.dup(fd)
+    null = os.open(os.devnull, os.O_RDONLY)
+    try:
+        _ = os.dup2(null, fd)
+    finally:
+        os.close(null)
+    return cast(TextIO, os.fdopen(private, "r", encoding="utf-8", newline="\n"))
+
+
 def main() -> int:
     """Run the protocol loop: read a request per line, write a response per line.
 
@@ -9954,6 +10087,8 @@ def main() -> int:
     fd and repoints fd 1 at stderr, so neither a stray ``print`` nor a raw ``os.write(1, …)``
     can reach the JSON-lines stream.  ``sys.stdout`` is rebound to stderr on top of that,
     before any test module is imported, so import-time output is forwarded rather than lost.
+    stdin is reserved the same way, by :func:`_detach_protocol_stdin`, so a test cannot block
+    on, swallow, or close the instruction pipe (issue #173).
 
     **Exit codes**, and they are three distinct diagnoses:
 
@@ -9979,10 +10114,10 @@ def main() -> int:
     install_pytest_shim()
 
     _reconfigure(sys.stdout)
-    _reconfigure(sys.stdin)
     _reconfigure(sys.stderr)
     protocol_out = _detach_protocol_stream(sys.stdout)
     sys.stdout = sys.stderr
+    protocol_in = _detach_protocol_stdin()
 
     flushed_at = time.monotonic()
 
@@ -10014,7 +10149,7 @@ def main() -> int:
 
     try:
         try:
-            return _protocol_loop(emit, emit_buffered, flush)
+            return _protocol_loop(protocol_in, emit, emit_buffered, flush)
         except _Exit as exc:
             # `pytest.exit()`.  The banner is pytest's own wording
             # (`_pytest/main.py::wrap_session`:
@@ -10077,6 +10212,7 @@ def main() -> int:
 
 
 def _protocol_loop(
+    protocol_in: TextIO,
     emit: Callable[[Mapping[str, object]], None],
     emit_buffered: Callable[[Mapping[str, object]], None],
     flush: Callable[[], object],
@@ -10090,7 +10226,7 @@ def _protocol_loop(
     (results inside a batch), and ``flush`` closes a batch.  A batch that used ``emit`` would work and buy nothing; one that never called
     ``flush`` would hang."""
     while True:
-        line = sys.stdin.readline()
+        line = protocol_in.readline()
         if not line:
             return 0
         if not line.strip():
@@ -10104,6 +10240,9 @@ def _protocol_loop(
 
         op = request.get("op")
         if op == "init":
+            # Before any conftest is imported, and after the `environ` request that may set `-s`.
+            if capture_enabled():
+                sys.stdin = _DontReadFromInput()
             emit(handle_init(request))
         elif op == "environ":
             # This worker started before the run did (`src/engine/prestart.rs`): make its

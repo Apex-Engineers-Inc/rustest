@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A test that reads or closes stdin no longer hangs or breaks the run.** Tests shared the
+  worker's instruction pipe as their stdin. `input()` now fails at once with pytest's
+  `reading from stdin while output is captured` error, or reads end of file under `-s`; closing
+  `sys.stdin` is harmless; and a child process reads end of file. Thanks to @DBrotkatze.
+  (#173, #186)
 - **A failing `self.subTest()` fails its test.** In a `unittest.TestCase`, a failure inside a
   `subTest` block was dropped and the test passed. It now fails, and the message names every
   subtest that failed. A skip no longer hides a failure in another subtest or in `tearDown`.

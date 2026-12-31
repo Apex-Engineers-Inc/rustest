@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 from typing import cast, override
 import unittest
 
@@ -1893,6 +1894,220 @@ def test_a_test_that_closes_stdout_keeps_its_own_failure(tmp_path: Path) -> None
     assert result["status"] == "failed"
     assert "AssertionError" in result["message"]
     assert result["message"] != worker.CAPTURE_CLOSED_MESSAGE
+
+
+CLOSES_STDIN = """
+import sys
+
+
+def test_closes():
+    sys.stdin.close()
+
+
+def test_after():
+    assert True
+"""
+
+
+def test_a_test_that_closes_stdin_does_not_kill_the_worker(tmp_path: Path) -> None:
+    """Issue #173: sys.stdin.close() must not end the protocol loop.
+
+    Before the fix the worker shared the instruction pipe as sys.stdin, so a close
+    raised ValueError on the next readline and exited 3. pytest reports 2 passed.
+    """
+    target = write(tmp_path / "test_close_stdin.py", CLOSES_STDIN)
+    proc = _run_worker(
+        [
+            _init_line(tmp_path),
+            {"op": "collect_file", "path": target.as_posix()},
+            {"op": "execute_test", "id": "test_close_stdin.py::test_closes"},
+            {"op": "execute_test", "id": "test_close_stdin.py::test_after"},
+            {"op": "shutdown"},
+        ]
+    )
+
+    assert proc.returncode == 0, f"the worker died: {proc.stderr}"
+    messages = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert [message["op"] for message in messages] == [
+        "ready",
+        "collected",
+        "test_result",
+        "test_result",
+        "bye",
+    ], "every queued test must still be answered"
+    closer, after = messages[2:4]
+    assert (closer["id"], closer["status"]) == ("test_close_stdin.py::test_closes", "passed")
+    assert (after["id"], after["status"]) == ("test_close_stdin.py::test_after", "passed")
+
+
+def test_a_test_that_reads_stdin_fails_like_pytest_not_hangs(tmp_path: Path) -> None:
+    """Issue #173: input() must raise pytest's OSError, not hang on the pipe.
+
+    Before the fix the worker blocked forever reading the instruction channel.
+    pytest fails the test in about a second with the captured-stdin OSError.
+    """
+    target = write(
+        tmp_path / "test_asks.py",
+        """
+        def test_asks():
+            input()
+        """,
+    )
+    proc = _run_worker(
+        [
+            _init_line(tmp_path),
+            {"op": "collect_file", "path": target.as_posix()},
+            {"op": "execute_test", "id": "test_asks.py::test_asks"},
+            {"op": "shutdown"},
+        ]
+    )
+
+    assert proc.returncode == 0, f"the worker died or hung: {proc.stderr}"
+    result = json.loads(proc.stdout.splitlines()[2])
+    assert result["status"] == "failed"
+    assert "reading from stdin while output is captured" in result["message"]
+
+
+def test_a_child_process_that_reads_stdin_gets_eof_not_the_pipe(tmp_path: Path) -> None:
+    """Issue #173: a subprocess inherits the null device, not the instruction pipe.
+
+    The pipe is held open until the result is in, as the orchestrator holds it: once it is
+    closed, a child that did inherit it reads end of file too and the test proves nothing.
+    """
+    target = write(
+        tmp_path / "test_child_stdin.py",
+        """
+        import subprocess
+        import sys
+
+
+        def test_child_sees_eof():
+            child = [sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"]
+            proc = subprocess.run(child, capture_output=True, text=True, timeout=30)
+            assert proc.stdout.strip() == "''"
+        """,
+    )
+    requests: list[Mapping[str, object]] = [
+        _init_line(tmp_path),
+        {"op": "collect_file", "path": target.as_posix()},
+        {"op": "execute_test", "id": "test_child_stdin.py::test_child_sees_eof"},
+    ]
+    with subprocess.Popen(
+        [sys.executable, "-m", "rustest._worker"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as proc:
+        # Ends a worker that never answers, so that `readline` returns.
+        watchdog = threading.Timer(120, proc.kill)
+        watchdog.start()
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            _ = proc.stdin.write("".join(json.dumps(line) + "\n" for line in requests))
+            proc.stdin.flush()
+            answers = [proc.stdout.readline() for _ in requests]
+        finally:
+            watchdog.cancel()
+            proc.kill()
+
+    result = json.loads(answers[-1])
+    assert result["status"] == "passed", result
+
+
+def test_a_prestarted_worker_learns_of_no_capture_before_stdin_is_replaced(tmp_path: Path) -> None:
+    """A worker started before the run is configured is told of ``-s`` by ``environ``."""
+    target = write(
+        tmp_path / "test_eof.py",
+        """
+        import sys
+
+
+        def test_eof():
+            assert sys.stdin.read() == ""
+        """,
+    )
+    proc = _run_worker(
+        [
+            {"op": "environ", "set": {worker.CAPTURE_ENV: "no"}, "unset": []},
+            _init_line(tmp_path),
+            {"op": "collect_file", "path": target.as_posix()},
+            {"op": "execute_test", "id": "test_eof.py::test_eof"},
+            {"op": "shutdown"},
+        ]
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout.splitlines()[2])
+    assert result["status"] == "passed", result
+
+
+STDIN_CAPTURED = """
+import sys
+
+import pytest
+
+
+def test_reads_raise():
+    for read in (input, sys.stdin.read, sys.stdin.readline, sys.stdin.buffer.read):
+        with pytest.raises(OSError, match="reading from stdin while output is captured"):
+            read()
+
+
+def test_has_the_attributes_of_a_text_stream():
+    assert not sys.stdin.closed
+    assert not sys.stdin.isatty()
+    assert sys.stdin.encoding
+    assert (sys.stdin.errors, sys.stdin.name, sys.stdin.mode) == (None, None, None)
+
+
+def test_closes():
+    sys.stdin.close()
+
+
+def test_after():
+    test_reads_raise()
+"""
+
+STDIN_NOT_CAPTURED = """
+import sys
+
+import pytest
+
+
+def test_reads_end_of_file():
+    assert sys.stdin.read() == ""
+    with pytest.raises(EOFError):
+        input()
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "flags"),
+    [(STDIN_CAPTURED, []), (STDIN_NOT_CAPTURED, ["-s"])],
+    ids=["captured", "no-capture"],
+)
+@pytest.mark.parametrize(
+    "runner",
+    [["pytest", "-p", "no:cacheprovider"], ["rustest", "--no-pytest-fallback"]],
+    ids=["pytest", "rustest"],
+)
+def test_stdin_is_what_pytest_gives(
+    tmp_path: Path, runner: list[str], source: str, flags: list[str]
+) -> None:
+    """The same file passes under both runners, whole command line included."""
+    _ = write(tmp_path / "test_stdin.py", source)
+    _ = write(tmp_path / "pytest.ini", "[pytest]\n")
+    proc = subprocess.run(
+        [sys.executable, "-m", *runner, *flags, "test_stdin.py"],
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 BOUNDARY_OUTPUT = """
